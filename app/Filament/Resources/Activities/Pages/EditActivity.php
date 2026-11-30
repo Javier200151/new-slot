@@ -2284,7 +2284,6 @@ class EditActivity extends EditRecord
                     'addon_ids' => $this->record->addons['addon_ids'] ?? [],
                     'addon_preset_id' => null,
                     'addons_text' => '',
-                    'addons_json' => '',
                 ])
                 ->form([
                     Select::make('addon_preset_id')
@@ -2392,6 +2391,33 @@ class EditActivity extends EditRecord
                                     ->send();
                             }),
 
+                        Action::make('exportAddonsText')
+                            ->label('Exportar addons')
+                            ->action(function (Get $get, Set $set): void {
+                                $ids = collect($get('addon_ids') ?? [])
+                                    ->map(fn ($id): int => (int) $id)->filter()->unique()->values()->all();
+                                $text = Addon::query()->where('active', true)->whereIn('id', $ids)
+                                    ->orderBy('name')->pluck('name')->implode("\n");
+
+                                if ($text === '') {
+                                    Notification::make()->title('No hay addons seleccionados.')->warning()->send();
+                                    return;
+                                }
+
+                                $set('addons_text', $text);
+                                $encoded = \Illuminate\Support\Js::from($text)->toHtml();
+                                $this->js(<<<JS
+                                    (async () => {
+                                        try {
+                                            await navigator.clipboard.writeText($encoded);
+                                            new FilamentNotification().title('Listado de addons copiado.').success().send();
+                                        } catch (error) {
+                                            new FilamentNotification().title('No se pudo copiar automáticamente.').body('Copia el texto del campo Listado de addons.').warning().send();
+                                        }
+                                    })()
+                                    JS);
+                            }),
+
                         Action::make('downloadAddonsHtml')
                             ->label('Descargar preset para otros clanes')
                             ->action(function (Get $get) {
@@ -2411,57 +2437,6 @@ class EditActivity extends EditRecord
                             }),
 
                         
-                    ]),
-
-                    Textarea::make('addons_json')
-                        ->label('JSON de addons')
-                        ->helperText('Pega el JSON para marcar los addons del catálogo.')
-                        ->rows(3)
-                        ->maxLength(262144)
-                        ->dehydrated(false)
-                        ->columnSpanFull(),
-
-                    Actions::make([
-                        Action::make('importAddonsJson')
-                            ->label('Importar addons JSON')
-                            ->action(function (Get $get, Set $set): void {
-                                try {
-                                    $result = \App\Support\ActivityAddonsJson::import((string) $get('addons_json'));
-                                } catch (\InvalidArgumentException $e) {
-                                    Notification::make()->title($e->getMessage())->danger()->send();
-                                    return;
-                                }
-
-                                $set('addon_ids', collect($get('addon_ids') ?? [])
-                                    ->merge($result['ids'])
-                                    ->map(fn ($id): string => (string) $id)
-                                    ->unique()->values()->all());
-
-                                $notification = Notification::make()
-                                    ->title(count($result['ids']).' addons encontrados.');
-                                if ($result['missing'] !== []) {
-                                    $notification->warning()->body('No disponibles o ambiguos: '.implode(', ', array_slice($result['missing'], 0, 20))
-                                        .(count($result['missing']) > 20 ? '… ('.count($result['missing']).' en total)' : ''));
-                                } else {
-                                    $notification->success();
-                                }
-                                $notification->send();
-                            }),
-
-                        Action::make('exportAddonsJson')
-                            ->label('Exportar addons JSON')
-                            ->action(function (Get $get) {
-                                $ids = collect($get('addon_ids') ?? [])
-                                    ->map(fn ($id): int => (int) $id)->filter()->unique()->values()->all();
-                                $json = \App\Support\ActivityAddonsJson::export($ids);
-                                $filename = Str::slug($this->record->name ?: 'actividad').'-addons.json';
-
-                                return response()->streamDownload(
-                                    fn () => print $json,
-                                    $filename,
-                                    ['Content-Type' => 'application/json; charset=UTF-8']
-                                );
-                            }),
                     ]),
 
                     CheckboxList::make('addon_ids')
