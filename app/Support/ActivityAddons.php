@@ -29,6 +29,25 @@ final class ActivityAddons
         return Addon::query()->whereIn('id', $ids)->orderBy('name')->pluck('name')->all();
     }
 
+    /** Resolve the exact catalog names for a page of activities in one query. */
+    public static function namesForActivities(iterable $activities): array
+    {
+        $byActivity = [];
+        $allIds = [];
+        foreach ($activities as $activity) {
+            $ids = self::ids($activity);
+            $byActivity[(int) $activity->id] = array_fill_keys($ids, true);
+            foreach ($ids as $id) { $allIds[$id] = true; }
+        }
+        $catalog = $allIds === [] ? collect() : Addon::query()
+            ->whereIn('id', array_keys($allIds))->orderBy('name')->pluck('name', 'id');
+        $result = [];
+        foreach ($byActivity as $id => $ids) {
+            $result[$id] = $catalog->filter(fn ($name, $key) => isset($ids[$key]))->values()->all();
+        }
+        return $result;
+    }
+
     /** @return list<int> IDs that refer to deleted catalog entries. */
     public static function missingIds(Activity $activity): array
     {

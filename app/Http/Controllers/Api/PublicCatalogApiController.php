@@ -37,7 +37,10 @@ class PublicCatalogApiController extends Controller
         }
         if (isset($f['q'])) $q->where('name','like','%'.addcslashes($f['q'],'%_\\').'%');
         Api::order($q,$f,['nombre'=>'name','recientes'=>'id','fecha'=>'id'],'id');
-        return Api::pagination($request,$q,fn (Activity $a) => Api::activity($a));
+        $addons = [];
+        return Api::pagination($request, $q,
+            function (Activity $a) use (&$addons) { return Api::activity($a, false, $addons[$a->id] ?? []); },
+            function ($rows) use (&$addons) { $addons = \App\Support\ActivityAddons::namesForActivities($rows); });
     }
 
     public function activity(int $id): JsonResponse

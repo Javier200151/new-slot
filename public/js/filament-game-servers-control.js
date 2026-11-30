@@ -448,9 +448,10 @@
       serverFingerprint(server) {
         return JSON.stringify([server.id,server.startedAt,server.mission,server.pbo]);
       },
+      ocapLabel(a) { return a?.ocap === true ? 'OCAP activado' : a?.ocap === false ? 'OCAP desactivado' : 'OCAP sin configurar'; },
       launchFingerprint(a) {
         if (!a) return '';
-        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods]);
+        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods,a.ocap]);
       },
       get confirmationProblem() {
         const c = this.confirmation;
@@ -484,7 +485,7 @@
             message:a.mode === 'Campaña' ? 'Se iniciará la campaña con su progreso guardado en Mission Control.' : 'Se copiará el PBO a la carpeta del servidor y se arrancará con los addons configurados.',
             rows:[['Evento',a.name],['Fecha',a.event || 'Sin evento asociado'],['Archivo',a.pbo || a.fileLabel || '—'],
                   a.mode === 'Campaña' ? ['Campaña',(a.saveInfo || a.name).replace(/^Campaña: /,''),'highlight'] : ['Perfil',a.profile || 'Estándar'],
-                  ['Addons',String(a.addons ?? 0)],['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
+                  ['Addons',String(a.addons ?? 0)],['OCAP',this.ocapLabel(a)],['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
             accept:'Lanzar evento',danger:false
           });
         } else {

@@ -2298,7 +2298,7 @@ class EditActivity extends EditRecord
 
                     Textarea::make('addons_text')
                         ->label('Listado de addons')
-                        ->helperText('Pega aquí el listado en texto plano, un addon por línea.')
+                        ->helperText('Pega un nombre de addon por línea para añadirlo a la selección.')
                         ->rows(3)
                         ->dehydrated(false)
                         ->columnSpanFull(),
@@ -2348,7 +2348,7 @@ class EditActivity extends EditRecord
                             }),
 
                         Action::make('importAddonsHtml')
-                            ->label('Importar listado')
+                            ->label('Importar texto')
                             ->action(function (Get $get, Set $set): void {
                                 $addonNames = static::extractAddonNamesFromText($get('addons_text'));
 
@@ -2389,6 +2389,33 @@ class EditActivity extends EditRecord
                                     ->title(count($addonIds) . ' addons importados.')
                                     ->success()
                                     ->send();
+                            }),
+
+                        Action::make('exportAddonsText')
+                            ->label('Exportar addons')
+                            ->action(function (Get $get, Set $set): void {
+                                $ids = collect($get('addon_ids') ?? [])
+                                    ->map(fn ($id): int => (int) $id)->filter()->unique()->values()->all();
+                                $text = Addon::query()->where('active', true)->whereIn('id', $ids)
+                                    ->orderBy('name')->pluck('name')->implode("\n");
+
+                                if ($text === '') {
+                                    Notification::make()->title('No hay addons seleccionados.')->warning()->send();
+                                    return;
+                                }
+
+                                $set('addons_text', $text);
+                                $encoded = \Illuminate\Support\Js::from($text)->toHtml();
+                                $this->js(<<<JS
+                                    (async () => {
+                                        try {
+                                            await navigator.clipboard.writeText($encoded);
+                                            new FilamentNotification().title('Listado de addons copiado.').success().send();
+                                        } catch (error) {
+                                            new FilamentNotification().title('No se pudo copiar automáticamente.').body('Copia el texto del campo Listado de addons.').warning().send();
+                                        }
+                                    })()
+                                    JS);
                             }),
 
                         Action::make('downloadAddonsHtml')

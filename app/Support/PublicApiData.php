@@ -102,11 +102,12 @@ final class PublicApiData
         ];
     }
 
-    public static function pagination(Request $request, Builder $query, callable $serialize): JsonResponse
+    public static function pagination(Request $request, Builder $query, callable $serialize, ?callable $prepare = null): JsonResponse
     {
         $size = (int) $request->input('per_page', 20);
         $size = max(1, min(100, $size));
-        $page = $query->paginate($size);
+        $page = $query->paginate($size)->withQueryString();
+        if ($prepare !== null) { $prepare($page->getCollection()); }
         return response()->json([
             'data' => $page->getCollection()->map($serialize)->values()->all(),
             'meta' => ['pagina_actual' => $page->currentPage(), 'por_pagina' => $page->perPage(), 'total' => $page->total()],
@@ -177,7 +178,7 @@ final class PublicApiData
         ];
     }
 
-    public static function event(Event $event, bool $detailed = false): array
+    public static function event(Event $event, bool $detailed = false, ?array $addons = null): array
     {
         $event->loadMissing(['eventStatus', 'activity.activityType', 'activity.platform', 'activity.map', 'activity.campaign']);
         $activity = $event->activity;
@@ -194,6 +195,7 @@ final class PublicApiData
                 'nombre' => (string) $activity->name,
                 'tipo' => self::named($activity->activityType),
                 ...self::activityGameOptions($activity),
+                ...($addons !== null ? ['addons' => $addons] : []),
             ] : null,
             'imagen_url' => self::image($activity?->image),
             'url' => url('/eventos/'.$event->id),
@@ -331,7 +333,7 @@ final class PublicApiData
         return self::text(implode(' ', $parts), $limit);
     }
 
-    public static function activity(Activity $activity, bool $detailed = false): array
+    public static function activity(Activity $activity, bool $detailed = false, ?array $addons = null): array
     {
         $activity->loadMissing(['activityType','platform','map','pboExport']);
         $row = [
@@ -342,10 +344,12 @@ final class PublicApiData
             'plataforma' => self::named($activity->platform), 'mapa' => self::named($activity->map),
             'imagen_url' => self::image($activity->image), 'url' => url('/actividades/'.$activity->id),
             ...PublicActivityPbo::forActivity($activity),
+            'actualizado' => $activity->updated_at?->toIso8601String(),
+            ...($addons !== null ? ['addons' => $addons] : []),
         ];
         if ($detailed) {
             $row['descripcion_publica'] = self::activityDescription($activity, 5000);
-            $row['addons'] = ActivityAddons::names($activity);
+            $row['addons'] = $addons ?? ActivityAddons::names($activity);
             $row['facciones_publicas'] = $activity->enemyFactions()->orderBy('name')->pluck('name')->map(fn ($n) => ['nombre' => $n])->all();
         }
         return $row;

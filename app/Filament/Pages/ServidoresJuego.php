@@ -398,6 +398,9 @@ class ServidoresJuego extends Page
 
             if ($action === 'lanzar') {
                 $payload = app(MissionControlDashboard::class)->launchPayload($selection, $stopAcademies, $actor['id'], $actor['nombre']);
+                $ocapEnabled = $payload['actividad']['ocap'];
+                // Windows launch contract does not yet document OCAP. Keep its request unchanged.
+                unset($payload['actividad']['ocap']);
                 $checkPayload = $payload;
                 unset($checkPayload['actor']);
                 if ($force) { $checkPayload['forzar'] = true; }
@@ -437,7 +440,7 @@ class ServidoresJuego extends Page
             Cache::put($recentKey, true, now()->addSeconds(6));
             $this->logAction($actor, $server, $action, $subject, 'aceptada');
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. Consulta el estado del servidor.',
+                'lanzar' => 'Lanzando el evento. OCAP configurado en la actividad: '.($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',

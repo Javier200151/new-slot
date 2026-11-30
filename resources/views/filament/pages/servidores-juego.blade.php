@@ -202,6 +202,7 @@
                             <div class="sqa-server-panel__activity-meta">
                                 <span x-text="displayActivity.event"></span>
                                 <span x-show="displayActivity.mode" x-text="displayActivity.mode"></span>
+                                <span x-text="ocapLabel(displayActivity)"></span>
                                 <a x-show="displayActivity.webLink" :href="displayActivity.webLink" target="_blank" rel="noopener noreferrer">Ver en la web</a>
                             </div>
 
