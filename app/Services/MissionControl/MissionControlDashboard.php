@@ -240,6 +240,7 @@ final class MissionControlDashboard
             'profile' => ($isCampaign ? 'Campaña' : ($event?->multiclans ? 'Multiclán' : 'Estándar')).' · 3 HC',
             'addons' => count($addonNames),
             'addonNames' => $addonNames,
+            'ocap' => (bool) $activity->ocap,
             'missingAddons' => $missing,
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
             'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',
@@ -309,7 +310,7 @@ final class MissionControlDashboard
             throw new MissionControlException('El evento no está publicado.', 'estado_invalido');
         }
         $payload = [
-            'actividad' => ['id' => (int) $activity->id, 'nombre' => $activity->name],
+            'actividad' => ['id' => (int) $activity->id, 'nombre' => $activity->name, 'ocap' => (bool) $activity->ocap],
             'parar_academias' => $stopAcademies,
             'actor' => ['id' => $actorId, 'nombre' => $actorName],
         ];

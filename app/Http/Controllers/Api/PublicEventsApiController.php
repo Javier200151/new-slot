@@ -18,9 +18,14 @@ class PublicEventsApiController extends Controller
     {
         $f = $request->validate(Api::eventRules());
         $query = Api::filterEvents(Api::events(), $f)
-            ->with(['activity.activityType','activity.map','activity.platform','eventStatus']);
+            ->with(['activity.activityType','activity.map','activity.platform','activity.campaign','eventStatus']);
         Api::order($query, $f, ['fecha'=>'date','nombre'=>'name','recientes'=>'date'], 'date');
-        return Api::pagination($request, $query, fn (Event $e) => Api::event($e));
+        $addons = [];
+        return Api::pagination($request, $query,
+            function (Event $e) use (&$addons) { return Api::event($e, false, $addons[$e->activity_id] ?? []); },
+            function ($rows) use (&$addons) {
+                $addons = \App\Support\ActivityAddons::namesForActivities($rows->pluck('activity')->filter()->unique('id'));
+            });
     }
 
     public function show(int $event): JsonResponse
