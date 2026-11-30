@@ -25,6 +25,9 @@ Route::middleware([ForcePublicApiJson::class, 'throttle:60,1'])->group(function 
     Route::get('/grupos/{id}', [Members::class,'group'])->whereNumber('id');
     Route::get('/grupos/{id}/miembros', [Members::class,'groupMembers'])->whereNumber('id');
 
+    Route::get('/addons', [\App\Http\Controllers\Api\PublicAddonsApiController::class, 'index']);
+    Route::get('/addons/{id}', [\App\Http\Controllers\Api\PublicAddonsApiController::class, 'show'])->whereNumber('id');
+
     Route::get('/actividades', [Catalog::class,'activities']);
     Route::get('/actividades/{id}', [Catalog::class,'activity'])->whereNumber('id');
     Route::get('/actividades/{id}/eventos', [Catalog::class,'activityEvents'])->whereNumber('id');
