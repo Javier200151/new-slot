@@ -1,11 +1,11 @@
 /* ORBAT tactical numbering reverse face; scoped to the event details. */
 .event-orbat__titlebar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .orbat-flip-all{margin-left:auto;border:1px solid #d78e15;background:transparent;color:#f4b444;border-radius:7px;padding:5px 9px;font:inherit;font-size:.75rem;cursor:pointer}
-.event-orbat__group[data-orbat-flip-card]{position:relative;transition:transform .23s ease}
+.event-orbat__group[data-orbat-flip-card]{position:relative;transition:transform .45s cubic-bezier(.22,.61,.36,1),box-shadow .45s ease}
 .orbat-flip-corner{position:absolute;right:8px;top:8px;z-index:2;display:grid;place-items:center;width:27px;height:27px;border:1px solid rgba(154,173,200,.2);border-radius:9px;background:rgba(26,34,45,.74);color:#afbdd1;font-size:1rem;cursor:pointer;opacity:.7;transition:opacity .2s,color .2s,background .2s,transform .2s}
-.orbat-flip-corner:hover,.orbat-flip-corner:focus-visible{opacity:1;color:#f3bf6d;background:#26354a;transform:rotate(38deg)}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){
-  .event-orbat__group[data-orbat-flip-card]:hover:not(.is-flipping):not(.is-marking-face){transform:perspective(1000px) rotateY(-3deg) translateY(-2px);box-shadow:0 10px 25px rgba(0,0,0,.15)}
+.orbat-flip-corner:hover,.orbat-flip-corner:focus-visible{opacity:1;color:#f3bf6d;background:#26354a;transform:rotate(8deg)}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  .event-orbat__group[data-orbat-flip-card]:hover:not(.is-flipping):not(.is-marking-face){transform:translateY(-1px);box-shadow:0 5px 14px rgba(0,0,0,.10)}
   .event-orbat__group[data-orbat-flip-card]:hover .orbat-flip-corner{opacity:1}
 }
 @keyframes sqa-orbat-flip{0%{transform:perspective(900px) rotateY(0deg)}50%{transform:perspective(900px) rotateY(90deg)}100%{transform:perspective(900px) rotateY(0deg)}}
