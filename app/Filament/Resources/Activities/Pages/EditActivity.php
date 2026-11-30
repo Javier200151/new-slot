@@ -2284,6 +2284,7 @@ class EditActivity extends EditRecord
                     'addon_ids' => $this->record->addons['addon_ids'] ?? [],
                     'addon_preset_id' => null,
                     'addons_text' => '',
+                    'addons_json' => '',
                 ])
                 ->form([
                     Select::make('addon_preset_id')
@@ -2298,7 +2299,7 @@ class EditActivity extends EditRecord
 
                     Textarea::make('addons_text')
                         ->label('Listado de addons')
-                        ->helperText('Pega aquí el listado en texto plano, un addon por línea.')
+                        ->helperText('Pega un nombre de addon por línea para añadirlo a la selección.')
                         ->rows(3)
                         ->dehydrated(false)
                         ->columnSpanFull(),
@@ -2348,7 +2349,7 @@ class EditActivity extends EditRecord
                             }),
 
                         Action::make('importAddonsHtml')
-                            ->label('Importar listado')
+                            ->label('Importar texto')
                             ->action(function (Get $get, Set $set): void {
                                 $addonNames = static::extractAddonNamesFromText($get('addons_text'));
 
@@ -2410,6 +2411,57 @@ class EditActivity extends EditRecord
                             }),
 
                         
+                    ]),
+
+                    Textarea::make('addons_json')
+                        ->label('JSON de addons')
+                        ->helperText('Pega el JSON para marcar los addons del catálogo.')
+                        ->rows(3)
+                        ->maxLength(262144)
+                        ->dehydrated(false)
+                        ->columnSpanFull(),
+
+                    Actions::make([
+                        Action::make('importAddonsJson')
+                            ->label('Importar addons JSON')
+                            ->action(function (Get $get, Set $set): void {
+                                try {
+                                    $result = \App\Support\ActivityAddonsJson::import((string) $get('addons_json'));
+                                } catch (\InvalidArgumentException $e) {
+                                    Notification::make()->title($e->getMessage())->danger()->send();
+                                    return;
+                                }
+
+                                $set('addon_ids', collect($get('addon_ids') ?? [])
+                                    ->merge($result['ids'])
+                                    ->map(fn ($id): string => (string) $id)
+                                    ->unique()->values()->all());
+
+                                $notification = Notification::make()
+                                    ->title(count($result['ids']).' addons encontrados.');
+                                if ($result['missing'] !== []) {
+                                    $notification->warning()->body('No disponibles o ambiguos: '.implode(', ', array_slice($result['missing'], 0, 20))
+                                        .(count($result['missing']) > 20 ? '… ('.count($result['missing']).' en total)' : ''));
+                                } else {
+                                    $notification->success();
+                                }
+                                $notification->send();
+                            }),
+
+                        Action::make('exportAddonsJson')
+                            ->label('Exportar addons JSON')
+                            ->action(function (Get $get) {
+                                $ids = collect($get('addon_ids') ?? [])
+                                    ->map(fn ($id): int => (int) $id)->filter()->unique()->values()->all();
+                                $json = \App\Support\ActivityAddonsJson::export($ids);
+                                $filename = Str::slug($this->record->name ?: 'actividad').'-addons.json';
+
+                                return response()->streamDownload(
+                                    fn () => print $json,
+                                    $filename,
+                                    ['Content-Type' => 'application/json; charset=UTF-8']
+                                );
+                            }),
                     ]),
 
                     CheckboxList::make('addon_ids')
