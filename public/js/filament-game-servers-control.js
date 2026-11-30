@@ -80,7 +80,7 @@
       mode:'', version:'', actorName:'', checkedAt:'', error:'', catalogError:'',
       servers:{}, activities:[], selectedId:'',
       activitySearch:'', activityPickerOpen:false, activeActivityIndex:0,
-      stopAcademies:false, showAddons:false, confirmation:null, confirmationQueue:[], log:[],
+      stopAcademies:false, ocapOverride:null, showAddons:false, confirmation:null, confirmationQueue:[], log:[],
       busyServer:{}, toasts:[], toastSeq:0,
       get selectedLogFile() { return this.logFiles[this.logIndex] || null; },
       get logDownloadUrl() {
@@ -372,8 +372,8 @@
             if (!this.catalogError && Array.isArray(data.activities)) this.activities = data.activities;
             if (!this.selectedId) {
               const today = this.activities.filter(a => a.group === 'today' && a.launchable);
-              this.selectedId = today.length === 1 ? today[0].id : '';
-            } else if (!this.activities.some(a => a.id === this.selectedId)) this.selectedId = '';
+              this.selectedId = today.length === 1 ? today[0].id : ''; this.ocapOverride = null;
+            } else if (!this.activities.some(a => a.id === this.selectedId)) { this.selectedId = ''; this.ocapOverride = null; }
           }
           if (Array.isArray(data.log)) this.log = data.log;
           if (!this.canPick() && this.activityPickerOpen) this.closeActivityPicker();
@@ -412,7 +412,7 @@
         this.$nextTick(() => this.$root.querySelectorAll('.sqa-server-panel__picker-option')[this.activeActivityIndex]?.scrollIntoView({block:'nearest'}));
       },
       chooseActiveActivity() { const option = this.filteredActivities[this.activeActivityIndex] || this.filteredActivities[0]; if (option) this.chooseActivity(option); },
-      chooseActivity(activity) { if (!this.canPick()) return; this.selectedId = activity.id; this.showAddons = false; this.closeActivityPicker(true); },
+      chooseActivity(activity) { if (!this.canPick()) return; this.selectedId = activity.id; this.ocapOverride = null; this.showAddons = false; this.closeActivityPicker(true); },
       statusClass(s) { return ({ en_marcha:'sqa-server-panel__status--running',detenido:'sqa-server-panel__status--stopped',arrancando:'sqa-server-panel__status--starting',parando:'sqa-server-panel__status--starting',caido:'sqa-server-panel__status--crashed',externo:'sqa-server-panel__status--external' })[s] || 'sqa-server-panel__status--stopped'; },
       statusLabel(s) { return ({ en_marcha:'En marcha',detenido:'Detenido',arrancando:'Arrancando…',parando:'Parando…',caido:'Caído',externo:'Externo (FASTER)',sin_conexion:'Sin conexión' })[s] || str(s); },
       syncTone(s) { return s === 'ok' ? 'ok' : s === 'partial' ? 'warning' : 'danger'; },
@@ -448,10 +448,13 @@
       serverFingerprint(server) {
         return JSON.stringify([server.id,server.startedAt,server.mission,server.pbo]);
       },
+      get effectiveOcap() { return this.ocapOverride ?? (this.selectedActivity?.ocap === true); },
+      get hasOcapException() { return this.ocapOverride !== null && this.ocapOverride !== this.selectedActivity?.ocap; },
+      setLaunchOcap(value) { this.ocapOverride = value === this.selectedActivity?.ocap ? null : value; },
       ocapLabel(a) { return a?.ocap === true ? 'OCAP activado' : a?.ocap === false ? 'OCAP desactivado' : 'OCAP sin configurar'; },
       launchFingerprint(a) {
         if (!a) return '';
-        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods,a.ocap]);
+        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods,a.ocap,this.ocapOverride]);
       },
       get confirmationProblem() {
         const c = this.confirmation;
@@ -480,12 +483,12 @@
         if (action === 'lanzar') {
           const a = this.selectedActivity;
           this.openConfirm({
-            id,action,selection:a.id,stopAcademies:this.stopAcademies,force:false,forceToken:'',fingerprint:this.launchFingerprint(a),
+            id,action,selection:a.id,stopAcademies:this.stopAcademies,ocapOverride:this.ocapOverride,force:false,forceToken:'',fingerprint:this.launchFingerprint(a),
             title:'¿Lanzar el evento?',
             message:a.mode === 'Campaña' ? 'Se iniciará la campaña con su progreso guardado en Mission Control.' : 'Se copiará el PBO a la carpeta del servidor y se arrancará con los addons configurados.',
             rows:[['Evento',a.name],['Fecha',a.event || 'Sin evento asociado'],['Archivo',a.pbo || a.fileLabel || '—'],
                   a.mode === 'Campaña' ? ['Campaña',(a.saveInfo || a.name).replace(/^Campaña: /,''),'highlight'] : ['Perfil',a.profile || 'Estándar'],
-                  ['Addons',String(a.addons ?? 0)],['OCAP',this.ocapLabel(a)],['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
+                  ['Addons',String(a.addons ?? 0)],['OCAP',this.ocapLabel({ocap:this.effectiveOcap}) + (this.hasOcapException ? ' (excepcional)' : '')],['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
             accept:'Lanzar evento',danger:false
           });
         } else {
@@ -516,7 +519,7 @@
         if (command.action === 'lanzar' && this.selectedId !== command.selection) { this.notice('La misión seleccionada ha cambiado. Revísala de nuevo.','error'); return; }
         this.busyServer = {...this.busyServer,[command.id]:command.action};
         try {
-          const result = await this.$wire.controlServer(command.id,command.action,command.selection || '',!!command.stopAcademies,!!command.force,command.forceToken || '',command.warningToken || '');
+          const result = await this.$wire.controlServer(command.id,command.action,command.selection || '',!!command.stopAcademies,!!command.force,command.forceToken || '',command.warningToken || '',command.ocapOverride ?? null);
           if (result.requiresForce) {
             const n = result.players;
             this.openConfirm({
