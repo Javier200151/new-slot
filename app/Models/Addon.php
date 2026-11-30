@@ -14,6 +14,7 @@ class Addon extends Model
         'description',
         'mandatory',
         'active',
+        'external_dependencies',
     ];
 
     protected function casts(): array
@@ -21,7 +22,18 @@ class Addon extends Model
         return [
             'mandatory' => 'boolean',
             'active' => 'boolean',
+            'external_dependencies' => 'array',
         ];
+    }
+
+    public function dependencies()
+    {
+        return $this->belongsToMany(self::class, 'addon_dependencies', 'addon_id', 'dependency_id');
+    }
+
+    public function dependents()
+    {
+        return $this->belongsToMany(self::class, 'addon_dependencies', 'dependency_id', 'addon_id');
     }
 
     public function presets()
