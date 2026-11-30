@@ -24,6 +24,6 @@ class LauncherAddonsOcapContractTest extends TestCase
         $this->assertStringContainsString('ocapLabel(displayActivity)', $view);
         $this->assertStringContainsString('OCAP activado', $js);
         $this->assertStringContainsString('OCAP desactivado', $js);
-        $this->assertStringContainsString("['OCAP',this.ocapLabel(a)]", $js);
+        $this->assertStringContainsString("['OCAP',this.ocapLabel({ocap:this.effectiveOcap})", $js);
     }
 }

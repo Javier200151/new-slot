@@ -323,7 +323,7 @@ class ServidoresJuego extends Page
      * A force retry requires a short-lived token issued only after the agent's 409.
      * @return array<string,mixed>
      */
-    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = ''): array
+    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null): array
     {
         abort_unless(static::canAccess(), 403);
         $isLaunch = in_array($action, ['lanzar', 'arrancar'], true);
@@ -349,7 +349,7 @@ class ServidoresJuego extends Page
 
         // The token is deliberately tied to the user, action, and the exact launch selection.
         $confirmationKey = 'sqa-mc-force:'.$actor['id'].':'.$server.':'.$action;
-        $fingerprint = hash('sha256', $selection.'|'.($stopAcademies ? '1' : '0'));
+        $fingerprint = hash('sha256', $selection.'|'.($stopAcademies ? '1' : '0').'|'.($ocapOverride === null ? 'default' : ($ocapOverride ? '1' : '0')));
         $campaignWarningKey = 'sqa-mc-campaign-addon-warning:'.$actor['id'].':'.$server;
         if ($force) {
             $authorization = Cache::get($confirmationKey);
@@ -398,13 +398,19 @@ class ServidoresJuego extends Page
 
             if ($action === 'lanzar') {
                 $payload = app(MissionControlDashboard::class)->launchPayload($selection, $stopAcademies, $actor['id'], $actor['nombre']);
-                $ocapEnabled = $payload['actividad']['ocap'];
-                // Windows launch contract does not yet document OCAP. Keep its request unchanged.
+                $ocapDefault = $payload['actividad']['ocap'];
+                $ocapEnabled = $ocapOverride ?? $ocapDefault;
+                $ocapException = $ocapOverride !== null && $ocapOverride !== $ocapDefault;
                 unset($payload['actividad']['ocap']);
+                // Explicit, per-launch exception; never persist it on the activity.
+                if ($ocapException) { $payload['ocap'] = $ocapEnabled; }
                 $checkPayload = $payload;
                 unset($checkPayload['actor']);
                 if ($force) { $checkPayload['forzar'] = true; }
                 $preflight = $client->checkLaunch($checkPayload);
+                if ($ocapException && (! array_key_exists('ocap', $preflight) || $preflight['ocap'] !== $ocapEnabled)) {
+                    throw new MissionControlException('Mission Control no ha confirmado el cambio excepcional de OCAP. No se ha arrancado el servidor.', 'ocap_no_confirmado');
+                }
                 if (! ($preflight['ok'] ?? false)) {
                     $missing = implode(', ', (array) ($preflight['addons']['faltan'] ?? []));
                     throw new MissionControlException('No se puede lanzar: '.($missing !== '' ? 'faltan addons: '.$missing : 'revisa el PBO, la campaña y el estado del servidor.'), 'comprobacion_fallida');
@@ -440,7 +446,7 @@ class ServidoresJuego extends Page
             Cache::put($recentKey, true, now()->addSeconds(6));
             $this->logAction($actor, $server, $action, $subject, 'aceptada');
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. OCAP configurado en la actividad: '.($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
+                'lanzar' => 'Lanzando el evento. OCAP '.($ocapException ? 'excepcional solicitado: ' : 'configurado en la actividad: ').($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',

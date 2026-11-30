@@ -249,6 +249,14 @@
                             <p class="sqa-server-panel__hint-box" x-show="displayActivity.reason" x-text="displayActivity.reason"></p>
                         </div>
                         <p class="sqa-server-panel__locked" x-show="!hasSelected">Selecciona una misión para ver sus datos.</p>
+                        <div x-show="hasSelected && typeof selectedActivity?.ocap === 'boolean'" x-cloak>
+                            <label class="sqa-server-panel__check-label">
+                                <input type="checkbox" :checked="effectiveOcap" @change="setLaunchOcap($event.target.checked)" :disabled="!canLaunchSelected || !!confirmation"/>
+                                <span x-text="effectiveOcap ? 'OCAP activado para este arranque' : 'OCAP desactivado para este arranque'"></span>
+                            </label>
+                            <p class="sqa-server-panel__hint-box" x-show="hasOcapException">Cambio excepcional. No modifica la actividad.</p>
+                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOcapException" :disabled="!canLaunchSelected || !!confirmation" @click="ocapOverride = null">Restaurar configuración de la actividad</button>
+                        </div>
                         <label class="sqa-server-panel__check-label sqa-server-panel__stop-academies"><input type="checkbox" x-model="stopAcademies" :disabled="!canLaunchSelected"/><span>Parar las academias durante el evento y volver a arrancarlas al terminar</span></label>
                         <button type="button" class="sqa-server-panel__launch-button" :disabled="!canLaunchSelected" @click="command('operativos', 'operativos', 'lanzar')">
                             <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
