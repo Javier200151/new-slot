@@ -2,7 +2,7 @@
 .event-jump-nav {
     position: fixed;
     top: 96px;
-    right: max(86px, calc((100vw - 1120px) / 2 - 163px));
+    right: auto;
     left: auto;
     z-index: 68;
     width: 145px;
@@ -67,7 +67,7 @@
 /* En portátiles se conservan los nombres, con una barra más estrecha. */
 @media (max-width: 1550px) {
     .event-jump-nav {
-        right: max(86px, calc((100vw - 1120px) / 2 - 116px));
+        right: auto;
         left: auto;
         width: 108px;
         padding: 7px 4px;

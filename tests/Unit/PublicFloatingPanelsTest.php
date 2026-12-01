@@ -21,7 +21,9 @@ class PublicFloatingPanelsTest extends TestCase
         $this->assertStringContainsString("bar.classList.toggle('is-desktop-collapsed')", $quick);
         $this->assertStringContainsString('links.inert = !expanded', $quick);
         $this->assertStringContainsString('.sqa-quick-access--right.is-desktop-collapsed', $quickCss);
-        $this->assertStringContainsString('navRect.left < contentRight + 12', $jump);
+        $this->assertStringContainsString('left + nav.offsetWidth > availableRight', $jump);
+        $this->assertStringContainsString('Math.ceil(contentRight + 16)', $jump);
+        $this->assertStringContainsString('document.documentElement.clientWidth', $jump);
         $this->assertStringNotContainsString('event-jump-nav__toggle', $jump);
         $this->assertStringContainsString('(max-width: 1180px)', $jumpCss);
         $this->assertStringContainsString('.sqa-quick-access:hover .sqa-quick-access__toggle', $quickCss);

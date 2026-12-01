@@ -77,11 +77,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const content = eventPage.querySelector('.event-detail__container') || eventPage;
         const contentRight = Math.max(content.getBoundingClientRect().right,
             document.getElementById('orbat')?.getBoundingClientRect().right || 0);
-        const navRect = nav.getBoundingClientRect();
-        if (navRect.left < contentRight + 12) {
+        const left = Math.ceil(contentRight + 16);
+        const viewportRight = document.documentElement.clientWidth;
+        const quickAccess = document.querySelector('.sqa-quick-access--right');
+        const quickRect = quickAccess?.getBoundingClientRect();
+        const availableRight = quickRect && quickRect.width > 0
+            ? Math.min(viewportRight - 12, quickRect.left - 12)
+            : viewportRight - 12;
+        // Place the index in the actual free margin rather than guessing
+        // the content width from 100vw (which includes the scrollbar).
+        if (left + nav.offsetWidth > availableRight) {
             nav.hidden = true;
             return;
         }
+        nav.style.left = `${left}px`;
 
         // Calcular usando los encabezados reales evita marcar Facciones
         // cuando Comunicaciones ya está visualmente en pantalla.
