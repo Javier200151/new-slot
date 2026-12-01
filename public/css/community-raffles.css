@@ -842,6 +842,31 @@ body:has(.sqa-community-shortcuts) .sqa-fallujah__beacon {
         background:#30230f; color:#ffcf78; cursor:pointer;
         transform:none; z-index:4; pointer-events:auto;
     }
+    /* Join the handle to the banner as a single silhouette on hover.
+       Keep the independent hit target and the rounded standalone folded tab. */
+    .sqa-community-shortcuts__item:not(.is-collapsed):hover > a,
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-community-shortcuts__handle:focus-visible) > a {
+        border-top-right-radius:0;
+        border-bottom-right-radius:0;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed) .sqa-community-shortcuts__handle {
+        left:calc(100% - 1px);
+        border-left-color:transparent;
+        border-top-color:#c58925;
+        border-bottom-color:#c58925;
+        background:#543611;
+        box-shadow:none;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-raffle-shortcut) .sqa-community-shortcuts__handle {
+        background:#9c661d;
+        border-color:#cfa33f;
+        border-left-color:transparent;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-raffle-shortcut.is-closed) .sqa-community-shortcuts__handle {
+        background:#2d3645;
+        border-color:#596274;
+        border-left-color:transparent;
+    }
     .sqa-community-shortcuts__symbol { display:none; }
     .sqa-community-shortcuts__handle .sqa-community-shortcuts__chevron { display:block; width:17px; height:17px; }
     .sqa-community-shortcuts__item.is-collapsed { transform:translateX(-100%); }
