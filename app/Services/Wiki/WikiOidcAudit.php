@@ -27,7 +27,10 @@ final class WikiOidcAudit
             } else {
                 $logger->causedByAnonymous();
             }
-            $logger->log($event);
+            $activity = $logger->log($event);
+            if ($activity === null) {
+                return;
+            }
             // Suppress the generic receipt only after the specific entry was written.
             $request->attributes->set('wiki_oidc_audited', true);
         } catch (\Throwable $exception) {

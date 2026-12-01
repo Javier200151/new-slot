@@ -400,7 +400,7 @@ class AppServiceProvider extends ServiceProvider
                  */
 
                 if (! $actor instanceof Model) {
-                    $anonymousLabel = ($systemProcess !== null || app()->runningInConsole())
+                    $anonymousLabel = ($systemProcess !== null || (app()->runningInConsole() && ! request()->attributes->has('audit_correlation_id')))
                         ? 'Sistema'
                         : 'Invitado';
                     $actorType = $anonymousLabel === 'Sistema' ? 'system' : 'guest';

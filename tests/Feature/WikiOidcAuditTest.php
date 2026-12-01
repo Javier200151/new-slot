@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Support\Facades\Cache;
+use Spatie\Activitylog\Support\ActivityLogStatus;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Schema\Blueprint;
 use Spatie\Activitylog\Models\Activity;
@@ -26,11 +26,14 @@ class WikiOidcAuditTest extends TestCase
             $table->json('attribute_changes')->nullable();
             $table->timestamps();
         });
+        app(ActivityLogStatus::class)->enable();
         $this->postJson('/oauth/token', ['client_id' => 'test-wiki', 'client_secret' => 'bad-secret'])->assertUnauthorized();
         $this->postJson('/oauth/token', ['client_id' => 'test-wiki', 'client_secret' => 'test-secret',
             'grant_type' => 'authorization_code', 'redirect_uri' => 'https://wiki.example.test/callback', 'code' => 'bad-code'])->assertStatus(400);
         $logs = Activity::query()->where('event', 'wiki_oidc_exchange_rejected')->orderBy('id')->get();
         $this->assertCount(2, $logs);
+        $this->assertSame('Invitado', $logs[0]->actor_nick);
+        $this->assertSame('Wiki · BookStack', $logs[1]->actor_nick);
         $this->assertFalse($logs[0]->properties->get('client_verified'));
         $this->assertTrue($logs[1]->properties->get('client_verified'));
         $this->assertSame('invalid_code_format', $logs[1]->properties->get('reason'));
