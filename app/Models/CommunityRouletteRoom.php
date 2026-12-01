@@ -16,6 +16,20 @@ class CommunityRouletteRoom extends Model
     public const STATUS_EXPIRED = 'expired';
     public const STATUS_FAILED = 'failed';
 
+    protected static function booted(): void
+    {
+        static::saved(function (self $room): void {
+            if ($room->wasRecentlyCreated || $room->wasChanged(['status', 'active_key'])) {
+                app(\App\Services\OrbatRealtime::class)->rouletteChanged((int) $room->event_id);
+            }
+        });
+        static::deleted(function (self $room): void {
+            if ($room->locksEventRegistration()) {
+                app(\App\Services\OrbatRealtime::class)->rouletteChanged((int) $room->event_id);
+            }
+        });
+    }
+
     protected $fillable = [
         'event_id',
         'target_slot_key',

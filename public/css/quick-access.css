@@ -70,3 +70,31 @@
 @media(max-width:767px){
  .sqa-quick-access .sqa-quick-access__news-panel,.sqa-quick-access--left .sqa-quick-access__news-panel{top:auto;bottom:calc(100% + 12px);left:auto;right:0;transform:none;width:min(320px,calc(100vw - 24px));max-height:55vh}
 }
+
+/* Desktop: the handle stays at the screen edge while the bar slides away. */
+@media (min-width:768px) {
+ .sqa-quick-access { transition: transform .22s ease; }
+ .sqa-quick-access__toggle { display:flex; position:absolute; top:50%; transform:translateY(-50%); width:28px; height:48px; padding:5px; background:#171a20; border-color:#916009; }
+ .sqa-quick-access--right .sqa-quick-access__toggle { right:100%; border-radius:9px 0 0 9px; }
+ .sqa-quick-access--left .sqa-quick-access__toggle { left:100%; border-radius:0 9px 9px 0; }
+ .sqa-quick-access__toggle:hover,.sqa-quick-access__toggle:focus-visible { transform:translateY(-50%); }
+ .sqa-quick-access--right.is-desktop-collapsed { transform:translate(calc(100% + 12px),-50%); box-shadow:none; }
+ .sqa-quick-access--left.is-desktop-collapsed { transform:translate(calc(-100% - 12px),-50%); box-shadow:none; }
+ .sqa-quick-access.is-desktop-collapsed .sqa-quick-access__links { visibility:hidden; }
+}
+@media(prefers-reduced-motion:reduce){.sqa-quick-access{transition:none!important}}
+
+.sqa-quick-access .sqa-quick-access__chevron { display:none; }
+@media (min-width:768px) {
+ .sqa-quick-access .sqa-quick-access__mobile-icon { display:none; }
+ .sqa-quick-access .sqa-quick-access__chevron { display:block; }
+ .sqa-quick-access--left .sqa-quick-access__chevron,
+ .sqa-quick-access--right.is-desktop-collapsed .sqa-quick-access__chevron { transform:rotate(180deg); }
+ .sqa-quick-access--left.is-desktop-collapsed .sqa-quick-access__chevron { transform:none; }
+}
+@media (min-width:768px) and (hover:hover) and (pointer:fine) {
+ .sqa-quick-access__toggle { opacity:0; transition:opacity .16s ease; }
+ .sqa-quick-access:hover .sqa-quick-access__toggle,
+ .sqa-quick-access__toggle:focus-visible,
+ .sqa-quick-access.is-desktop-collapsed .sqa-quick-access__toggle { opacity:1; }
+}

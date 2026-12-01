@@ -203,27 +203,36 @@ class EventOrbatMarkingService
     /** 'none', 'group' or 'all' from the current user's assigned slot type. */
     public function permission(Event $event, ?User $user, string $group): bool
     {
-        if (! $user || $event->eventStatus?->name !== 'ACTIVO') return false;
+        return $this->permissionsForGroups($event, $user, [$group])[$group] ?? false;
+    }
 
-        // Este permiso global de rol es independiente de cualquier slot
-        // y permite editar todas las escuadras del evento activo.
+    /** Resolve permission once for every visible group, without per-group queries. */
+    public function permissionsForGroups(Event $event, ?User $user, array $groups): array
+    {
+        $result = array_fill_keys($groups, false);
+        if (! $user || $event->eventStatus?->name !== 'ACTIVO') return $result;
+
         if (Schema::hasTable('permissions')
             && Schema::hasTable('model_has_roles')
             && Schema::hasTable('role_has_permissions')
             && $user->can('orbat-markings.edit')) {
-            return true;
+            return array_fill_keys($groups, true);
         }
 
         $slots = EventSlot::query()
             ->where('event_id', $event->id)->where('user_id', $user->id)
             ->with('slotType')->get();
-
         if ($slots->contains(fn (EventSlot $slot): bool =>
-            ($slot->slotType?->orbat_marking_permission ?? 'none') === 'all')) return true;
-
-        return $slots->contains(fn (EventSlot $slot): bool =>
-            ($slot->slotType?->orbat_marking_permission ?? 'none') === 'group'
-            && mb_strtolower(trim((string) $slot->slot_group)) === mb_strtolower(trim($group)));
+            ($slot->slotType?->orbat_marking_permission ?? 'none') === 'all')) {
+            return array_fill_keys($groups, true);
+        }
+        $allowed = $slots->filter(fn (EventSlot $slot): bool =>
+            ($slot->slotType?->orbat_marking_permission ?? 'none') === 'group')
+            ->map(fn (EventSlot $slot): string => mb_strtolower(trim((string) $slot->slot_group)))->all();
+        foreach ($groups as $group) {
+            $result[$group] = in_array(mb_strtolower(trim($group)), $allowed, true);
+        }
+        return $result;
     }
 
     private function participantKey(EventSlot $slot): ?string

@@ -54,3 +54,7 @@ Schedule::command('sqa:mission-control-telegram')->everyMinute()->withoutOverlap
 
 // Entradas de changelog programadas: solamente publicaciones pendientes.
 Schedule::command('changelog:notify-publications')->everyMinute()->withoutOverlapping();
+
+// Complete/expire roulette rooms independently of event spectators and Reverb clients.
+Schedule::call(fn () => app(\App\Services\CommunityRouletteService::class)->refreshDueRooms())
+    ->everyTenSeconds()->name('community-roulette-lifecycle')->withoutOverlapping();

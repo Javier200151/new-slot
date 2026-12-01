@@ -153,7 +153,7 @@
                 <a class="sqa-year-shortcut{{ $clipYearShortcut->phase() === 'nominations' ? ' sqa-year-shortcut--nominations' : '' }}" href="{{ route('clips.year') }}">
                     ☠ {{ $clipYearShortcut->tabText() }}
                 </a>
-                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar Clip del año" aria-expanded="false">☠</button>
+                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar Clip del año" aria-expanded="false"><span class="sqa-community-shortcuts__symbol" aria-hidden="true">☠</span><svg class="sqa-community-shortcuts__chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
         @endif
         @if($publicRaffleShortcut && ! request()->routeIs('raffles.show'))
@@ -161,7 +161,7 @@
                 <a class="sqa-raffle-shortcut{{ $publicRaffleShortcut->status === 'closed' ? ' is-closed' : '' }}" href="{{ route('raffles.show', $publicRaffleShortcut) }}">
                     🎁 {{ $publicRaffleShortcut->title }}
                 </a>
-                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar sorteo" aria-expanded="false">🎁</button>
+                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar sorteo" aria-expanded="false"><span class="sqa-community-shortcuts__symbol" aria-hidden="true">🎁</span><svg class="sqa-community-shortcuts__chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
         @endif
     </nav>
@@ -172,14 +172,27 @@
                 document.querySelectorAll('[data-shortcut-item]').forEach(function (item) {
                     var handle = item.querySelector('[data-shortcut-handle]');
                     var link = item.querySelector('a');
+                    var desktopOpen = true;
+                    var mobileOpen = false;
                     var startX = null;
                     var startY = null;
                     var moved = false;
-                    function setOpen(open) {
+                    function renderOpen() {
+                        var open = mobile.matches ? mobileOpen : desktopOpen;
                         item.classList.toggle('is-open', open);
+                        item.classList.toggle('is-collapsed', !open);
                         handle.setAttribute('aria-expanded', String(open));
+                        link.inert = !open;
                     }
-                    handle.addEventListener('click', function () {
+                    function setOpen(open) {
+                        if (mobile.matches) mobileOpen = open;
+                        else desktopOpen = open;
+                        renderOpen();
+                    }
+                    renderOpen();
+                    handle.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
                         if (!moved) setOpen(!item.classList.contains('is-open'));
                         moved = false;
                     });
@@ -207,9 +220,7 @@
                             if (!moved) setOpen(true);
                         }
                     });
-                    window.addEventListener('resize', function () {
-                        if (!mobile.matches) setOpen(false);
-                    });
+                    mobile.addEventListener('change', renderOpen);
                 });
             });
         </script>

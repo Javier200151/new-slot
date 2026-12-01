@@ -7,8 +7,9 @@
 @if($quickAccessItems !== [])
     <link rel="stylesheet" href="{{ asset('css/quick-access.css') }}?v={{ filemtime(public_path('css/quick-access.css')) }}">
     <nav class="sqa-quick-access sqa-quick-access--{{ $quickAccessConfig['position'] }}" aria-label="Accesos rápidos" data-quick-access>
-        <button type="button" class="sqa-quick-access__toggle" data-quick-access-toggle aria-controls="sqa-quick-access-links" aria-expanded="false" aria-label="Mostrar accesos rápidos" title="Accesos rápidos">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><use href="{{ asset('images/quick-access-icons.svg') }}#sqa-squares-2x2"></use></svg>
+        <button type="button" class="sqa-quick-access__toggle" data-quick-access-toggle aria-controls="sqa-quick-access-links" aria-expanded="false" aria-label="Mostrar u ocultar accesos rápidos" title="Accesos rápidos">
+            <svg class="sqa-quick-access__mobile-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="{{ asset('images/quick-access-icons.svg') }}#sqa-squares-2x2"></use></svg>
+            <svg class="sqa-quick-access__chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <div id="sqa-quick-access-links" class="sqa-quick-access__links">
             @foreach($quickAccessItems as $quickAccessItem)

@@ -3,17 +3,31 @@
 (() => {
     'use strict';
 
+    const desktop = window.matchMedia('(min-width: 768px)');
+    const syncToggle = bar => {
+        const expanded = desktop.matches ? !bar.classList.contains('is-desktop-collapsed') : bar.classList.contains('is-open');
+        bar.querySelector('[data-quick-access-toggle]')?.setAttribute('aria-expanded', String(expanded));
+        const links = bar.querySelector('.sqa-quick-access__links');
+        if (links) links.inert = !expanded;
+    };
+    const closePanels = bar => {
+        bar.querySelectorAll('details.sqa-quick-access__server[open], details.sqa-quick-access__news[open]').forEach(detail => { detail.open = false; });
+    };
+    const syncBars = () => document.querySelectorAll('[data-quick-access]').forEach(bar => { closePanels(bar); syncToggle(bar); });
+    syncBars();
+    desktop.addEventListener('change', syncBars);
+
     document.addEventListener('click', (event) => {
         if (!(event.target instanceof Element)) return;
         const toggle = event.target.closest('[data-quick-access-toggle]');
         if (toggle) {
             const bar = toggle.closest('[data-quick-access]');
             if (!bar) return;
-            const expanded = bar.classList.toggle('is-open');
-            toggle.setAttribute('aria-expanded', String(expanded));
-            if (!expanded) {
-                bar.querySelectorAll('details.sqa-quick-access__news[open]').forEach((detail) => { detail.open = false; });
-            }
+            const expanded = desktop.matches
+                ? !bar.classList.toggle('is-desktop-collapsed')
+                : bar.classList.toggle('is-open');
+            if (!expanded) closePanels(bar);
+            syncToggle(bar);
             return;
         }
 
@@ -24,7 +38,7 @@
             const bar = top.closest('[data-quick-access]');
             if (bar) {
                 bar.classList.remove('is-open');
-                bar.querySelector('[data-quick-access-toggle]')?.setAttribute('aria-expanded', 'false');
+                syncToggle(bar);
                 bar.querySelectorAll('details.sqa-quick-access__server[open], details.sqa-quick-access__news[open]').forEach((detail) => { detail.open = false; });
             }
         }
@@ -40,7 +54,7 @@
         document.querySelectorAll('[data-quick-access]').forEach((bar) => {
             bar.querySelectorAll('details.sqa-quick-access__server[open]').forEach((detail) => { detail.open = false; });
             bar.classList.remove('is-open');
-            bar.querySelector('[data-quick-access-toggle]')?.setAttribute('aria-expanded', 'false');
+            syncToggle(bar);
         });
     });
 })();

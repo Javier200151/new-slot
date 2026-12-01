@@ -402,3 +402,25 @@
     max-width:100%;
   }
 }
+
+/* Tactical departure: destructive action has explicit contrast regardless of global .btn theme. */
+.event-unregister-dialog [data-marking-exit-clear] {
+    background: #472127 !important;
+    color: #fecaca !important;
+    border: 1px solid #b45359 !important;
+    box-shadow: none !important;
+    font-weight: 750;
+}
+.event-unregister-dialog [data-marking-exit-clear]:hover:not(:disabled) {
+    background: #642b32 !important;
+    color: #fff1f2 !important;
+    border-color: #ef6262 !important;
+}
+.event-unregister-dialog [data-marking-exit-clear]:focus-visible {
+    outline: 2px solid #ef6262;
+    outline-offset: 3px;
+}
+.event-unregister-dialog .orbat-departure-actions { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 480px) {
+    .event-unregister-dialog .orbat-departure-actions > button { flex: 1 1 100%; }
+}

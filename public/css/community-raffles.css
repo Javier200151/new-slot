@@ -819,3 +819,71 @@ body:has(.sqa-community-shortcuts) .sqa-fallujah__beacon {
 .sqa-raffle-page .sqa-raffle-stage canvas { max-width: 100%; }
 .sqa-raffle-spin-error { max-width: 580px; margin: 12px auto; line-height: 1.5; }
 .sqa-raffle-spin-error[hidden] { display: none !important; }
+
+/* Desktop community notices: stable independent toggle next to the link. */
+@media (min-width:768px) {
+    .sqa-community-shortcuts__item {
+        display:flex; align-items:stretch;
+        width:min(270px,calc(100vw - 32px));
+        isolation:isolate; transition:transform .22s ease;
+    }
+    .sqa-community-shortcuts__item > a {
+        position:relative !important; inset:auto !important;
+        flex:1 1 auto; min-width:0; width:auto; max-width:100%;
+        padding:12px 14px; margin:0 !important;
+        transform:none !important; animation:none !important;
+        z-index:0;
+    }
+    .sqa-community-shortcuts__item .sqa-community-shortcuts__handle {
+        display:grid; place-items:center;
+        position:absolute; left:100%; right:auto; top:0; bottom:0;
+        width:28px; padding:0; margin:0; box-sizing:border-box;
+        border:1px solid #c58925; border-radius:0 10px 10px 0;
+        background:#30230f; color:#ffcf78; cursor:pointer;
+        transform:none; z-index:4; pointer-events:auto;
+    }
+    /* Join the handle to the banner as a single silhouette on hover.
+       Keep the independent hit target and the rounded standalone folded tab. */
+    .sqa-community-shortcuts__item:not(.is-collapsed):hover > a,
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-community-shortcuts__handle:focus-visible) > a {
+        border-top-right-radius:0;
+        border-bottom-right-radius:0;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed) .sqa-community-shortcuts__handle {
+        left:calc(100% - 1px);
+        border-left-color:transparent;
+        border-top-color:#c58925;
+        border-bottom-color:#c58925;
+        background:#543611;
+        box-shadow:none;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-raffle-shortcut) .sqa-community-shortcuts__handle {
+        background:#9c661d;
+        border-color:#cfa33f;
+        border-left-color:transparent;
+    }
+    .sqa-community-shortcuts__item:not(.is-collapsed):has(.sqa-raffle-shortcut.is-closed) .sqa-community-shortcuts__handle {
+        background:#2d3645;
+        border-color:#596274;
+        border-left-color:transparent;
+    }
+    .sqa-community-shortcuts__symbol { display:none; }
+    .sqa-community-shortcuts__handle .sqa-community-shortcuts__chevron { display:block; width:17px; height:17px; }
+    .sqa-community-shortcuts__item.is-collapsed { transform:translateX(-100%); }
+    .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__chevron { transform:rotate(180deg); }
+    .sqa-community-shortcuts__item.is-collapsed > a { visibility:hidden; box-shadow:none; }
+}
+.sqa-community-shortcuts__handle:focus-visible { outline:2px solid #ffb52b; outline-offset:-3px; }
+@media (max-width:767px) {
+    .sqa-community-shortcuts__chevron { display:none; }
+    .sqa-community-shortcuts__handle { z-index:3; }
+}
+@media (min-width:768px) and (hover:hover) and (pointer:fine) {
+    .sqa-community-shortcuts__handle { opacity:0; transition:opacity .16s ease; }
+    .sqa-community-shortcuts__item:hover .sqa-community-shortcuts__handle,
+    .sqa-community-shortcuts__handle:focus-visible,
+    .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__handle { opacity:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+    .sqa-community-shortcuts__item,.sqa-community-shortcuts__handle { transition:none !important; }
+}

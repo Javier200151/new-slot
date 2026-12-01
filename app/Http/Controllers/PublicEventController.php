@@ -288,6 +288,283 @@ class PublicEventController extends Controller
                 )
                 ->get();
 
+        $orbatData = $this->orbatViewData($event, $isReadOnly, $eventStatusName);
+        $user = auth()->user();
+
+        $isAdmin =
+            $user?->hasRole('admin')
+            ?? false;
+
+        $canAccessFilament =
+            $isAdmin
+            || ($user?->can('filament.access') ?? false);
+
+        $canEditActivity = ! $isReadOnly &&
+            $canAccessFilament
+            && (
+                $isAdmin
+                || (
+                    $user
+                    && $event->activity
+                    && $user->can(
+                        'update',
+                        $event->activity
+                    )
+                )
+            );
+
+        $canEditEvent = ! $isReadOnly &&
+            $canAccessFilament
+            && (
+                $isAdmin
+                || (
+                    $user
+                    && $user->can(
+                        'update',
+                        $event
+                    )
+                )
+            );
+
+        $courseMetopaService = app(CourseMetopaAwardService::class);
+
+        $canAwardCourseMetopa =
+            $canEditEvent
+            && $courseMetopaService->canAwardForUser(
+                $event,
+                $user,
+            );
+
+        $courseMetopaAwardUrl = $canAwardCourseMetopa
+            ? EventResource::getUrl(
+                'edit',
+                [
+                    'record' => $event,
+                    'awardCourseMetopa' => 1,
+                ],
+            )
+            : null;
+
+        /*
+        |--------------------------------------------------------------------------
+        | Multimedia del evento
+        |--------------------------------------------------------------------------
+        */
+
+        $eventMedia =
+            EventMedia::query()
+                ->where('event_id', $event->id)
+                ->with('user')
+                ->latest('created_at')
+                ->latest('id')
+                ->get();
+
+        $eventClips =
+            $eventMedia
+                ->where(
+                    'type',
+                    EventMedia::TYPE_CLIP
+                )
+                ->values();
+
+        $eventVods =
+            $eventMedia
+                ->where(
+                    'type',
+                    EventMedia::TYPE_VOD
+                )
+                ->values();
+
+        $eventPhotos =
+            $eventMedia
+                ->where(
+                    'type',
+                    EventMedia::TYPE_PHOTO
+                )
+                ->values();
+
+        // Los clips y VODs vinculados desde sus propios apartados aparecen
+        // junto a la multimedia original, sin crear registros duplicados.
+        $linkedMedia = app(\App\Services\EventCommunityMediaService::class)->forEvent($event, $eventMedia);
+        $eventClips = $linkedMedia['clips'];
+        $eventVods = $linkedMedia['vods'];
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Permisos multimedia
+        |--------------------------------------------------------------------------
+        */
+
+        $canAddEventMedia =
+            $this->canAddEventMedia(
+                $event,
+                $user
+            );
+
+        $canModerateEventMedia =
+            $this->canModerateEventMedia(
+                $event,
+                $user
+            );
+
+        $canUseEditorMode =
+            $canEditActivity
+            || $canEditEvent;
+
+        $description = $activity->description ?? [];
+        $descriptionSections = ($activity->activityType?->usesBriefing() ?? true)
+            ? collect($description['sections'] ?? [])
+            : collect();
+
+        if ($descriptionSections->isEmpty() && filled($description['content'] ?? null)) {
+            $descriptionSections = collect([[
+                'title' => 'Descripción',
+                'content' => $description['content'],
+            ]]);
+        }
+
+        $descriptionSections = $descriptionSections
+        ->map(function (array $section): array {
+            $position = $section['image_position'] ?? 'left';
+
+            if (! in_array(
+                $position,
+                ['left', 'right', 'top', 'bottom'],
+                true
+            )) {
+                $position = 'left';
+            }
+
+            $alignment = $section['image_alignment'] ?? 'left';
+
+            if (! in_array(
+                $alignment,
+                ['left', 'center', 'right'],
+                true
+            )) {
+                $alignment = 'left';
+            }
+
+            $width = (string) ($section['image_width'] ?? '40');
+
+            if (! in_array(
+                $width,
+                ['33', '40', '50', '66', '100'],
+                true
+            )) {
+                $width = '40';
+            }
+
+            /*
+            * 100% no tiene sentido con texto al lado.
+            * Lo convertimos automáticamente en imagen superior.
+            */
+            if (
+                $width === '100'
+                && in_array($position, ['left', 'right'], true)
+            ) {
+                $position = 'top';
+            }
+
+            $images = BriefingSectionImages::forDisplay($section);
+            $firstImage = $images[0] ?? null;
+
+            return [
+                'title' => BriefingMarkup::render(
+                    $section['title'] ?? 'Descripción'
+                ),
+
+                'content' => BriefingMarkup::render(
+                    $section['content'] ?? ''
+                ),
+
+                'images' => $images,
+
+                // Compatibilidad temporal con vistas/consumidores de una imagen.
+                'image' => $firstImage['image'] ?? null,
+                'image_position' => $firstImage['image_position'] ?? $position,
+                'image_alignment' => $firstImage['image_alignment'] ?? $alignment,
+                'image_width' => $firstImage['image_width'] ?? $width,
+                'image_caption' => $firstImage['image_caption'] ?? ($section['image_caption'] ?? null),
+            ];
+        });
+
+        $radioNetworks = ($activity->activityType?->usesRadio() ?? true)
+            ? collect(RadioNetworkOrder::ordered($activity->radio['networks'] ?? []))
+                ->filter(fn (array $network): bool => (bool) ($network['visible'] ?? true))
+                ->values()
+            : collect();
+
+        $usesAddons = $activity->activityType?->usesAddons() ?? true;
+        $isReforger = $activity->platform?->isReforger() ?? false;
+
+        $addons = ($usesAddons && ! $isReforger)
+            ? Addon::query()
+                ->whereIn('id', $activity->addons['addon_ids'] ?? [])
+                ->orderBy('name')
+                ->get()
+            : collect();
+
+        $addonPackageUrl = ($usesAddons && $isReforger)
+            ? trim((string) $activity->addon_package_url)
+            : '';
+
+        $eventBriefingExtra = ($activity->activityType?->usesEventBriefing() ?? true)
+            && filled($event->briefing_extra)
+                ? BriefingMarkup::render((string) $event->briefing_extra)
+                : null;
+
+        $ancillaryData = $this->orbatAncillaryData($event);
+
+        if ($eventStatusName === 'ACTIVO' && auth()->check() && ! request()->headers->has('X-SQA-Orbat-Refresh')) {
+            $receiptKey = ['user_id' => auth()->id(), 'event_id' => $event->id];
+            $previousReceipt = DB::table('event_view_receipts')
+                ->where($receiptKey)
+                ->first();
+            $rememberedNews = app(\App\Services\EventNewsService::class)
+                ->rememberedStructure($event, $previousReceipt);
+
+            // Se guarda el resumen antes de actualizar la última visita.
+            // Así las novedades vistas siguen disponibles durante 14 días.
+            DB::table('event_view_receipts')->updateOrInsert(
+                $receiptKey,
+                ['last_viewed_at' => now(),
+                    'visible_slot_count' => $event->getOrbatSlotsCount(),
+                    'occupied_slot_count' => $event->slots->filter(fn ($slot): bool => $slot->user_id !== null || $slot->ally_id !== null)->count(),
+                    'orbat_slot_snapshot' => json_encode(EventUnreadActivity::slotSnapshot($event), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    'event_news_structure' => json_encode($rememberedNews, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ],
+            );
+        }
+
+        return view('events.show', array_merge($orbatData, $ancillaryData, compact(
+            'addons',
+            'descriptionSections',
+            'event',
+            'activity',
+            'publishedAar',
+            'radioNetworks',
+            'canEditEvent',
+            'canEditActivity',
+            'canUseEditorMode',
+            'activeEventStreams',
+            'eventClips',
+            'eventVods',
+            'eventPhotos',
+            'addonPackageUrl',
+            'eventBriefingExtra',
+            'canAddEventMedia',
+            'canModerateEventMedia',
+            'canAwardCourseMetopa',
+            'courseMetopaAwardUrl',
+            'isReadOnly',
+        )));
+    }
+
+    private function orbatViewData(Event $event, bool $isReadOnly, string $eventStatusName): array
+    {
+        $activity = $event->activity;
         $groups = ($activity->activityType?->usesOrbat() ?? true)
             ? collect($event->orbat['groups'] ?? [])
                 ->filter(fn (array $group): bool => (bool) ($group['visible'] ?? true))
@@ -437,129 +714,6 @@ class PublicEventController extends Controller
                         'image',
                     ]);
         }
-        $user = auth()->user();
-
-        $isAdmin =
-            $user?->hasRole('admin')
-            ?? false;
-
-        $canAccessFilament =
-            $isAdmin
-            || ($user?->can('filament.access') ?? false);
-
-        $canEditActivity = ! $isReadOnly &&
-            $canAccessFilament
-            && (
-                $isAdmin
-                || (
-                    $user
-                    && $event->activity
-                    && $user->can(
-                        'update',
-                        $event->activity
-                    )
-                )
-            );
-
-        $canEditEvent = ! $isReadOnly &&
-            $canAccessFilament
-            && (
-                $isAdmin
-                || (
-                    $user
-                    && $user->can(
-                        'update',
-                        $event
-                    )
-                )
-            );
-
-        $courseMetopaService = app(CourseMetopaAwardService::class);
-
-        $canAwardCourseMetopa =
-            $canEditEvent
-            && $courseMetopaService->canAwardForUser(
-                $event,
-                $user,
-            );
-
-        $courseMetopaAwardUrl = $canAwardCourseMetopa
-            ? EventResource::getUrl(
-                'edit',
-                [
-                    'record' => $event,
-                    'awardCourseMetopa' => 1,
-                ],
-            )
-            : null;
-
-        /*
-        |--------------------------------------------------------------------------
-        | Multimedia del evento
-        |--------------------------------------------------------------------------
-        */
-
-        $eventMedia =
-            EventMedia::query()
-                ->where('event_id', $event->id)
-                ->with('user')
-                ->latest('created_at')
-                ->latest('id')
-                ->get();
-
-        $eventClips =
-            $eventMedia
-                ->where(
-                    'type',
-                    EventMedia::TYPE_CLIP
-                )
-                ->values();
-
-        $eventVods =
-            $eventMedia
-                ->where(
-                    'type',
-                    EventMedia::TYPE_VOD
-                )
-                ->values();
-
-        $eventPhotos =
-            $eventMedia
-                ->where(
-                    'type',
-                    EventMedia::TYPE_PHOTO
-                )
-                ->values();
-
-        // Los clips y VODs vinculados desde sus propios apartados aparecen
-        // junto a la multimedia original, sin crear registros duplicados.
-        $linkedMedia = app(\App\Services\EventCommunityMediaService::class)->forEvent($event, $eventMedia);
-        $eventClips = $linkedMedia['clips'];
-        $eventVods = $linkedMedia['vods'];
-
-
-        /*
-        |--------------------------------------------------------------------------
-        | Permisos multimedia
-        |--------------------------------------------------------------------------
-        */
-
-        $canAddEventMedia =
-            $this->canAddEventMedia(
-                $event,
-                $user
-            );
-
-        $canModerateEventMedia =
-            $this->canModerateEventMedia(
-                $event,
-                $user
-            );
-
-        $canUseEditorMode =
-            $canEditActivity
-            || $canEditEvent;
-
         $visibleOrbatGroups = $groups
             ->map(function (array $group) use ($event, $assignments, $currentUserSlot, $factions, $isRegistrationOpen, $slotTypes, $hasPendingReserveRetutoring): array {
                 $group['faction'] = $factions->get((int) ($group['faction_id'] ?? 0));
@@ -592,109 +746,11 @@ class PublicEventController extends Controller
             })
             ->values();
 
-        $description = $activity->description ?? [];
-        $descriptionSections = ($activity->activityType?->usesBriefing() ?? true)
-            ? collect($description['sections'] ?? [])
-            : collect();
+        return compact('canManageOrbat', 'visibleOrbatGroups', 'orbatAssignableUsers', 'orbatAssignableAllies', 'rouletteLockRoom', 'eventReservations', 'canAcceptReservations', 'currentUserReservation', 'currentUserCanReserve', 'currentUserSlot', 'hasPendingReserveRetutoring');
+    }
 
-        if ($descriptionSections->isEmpty() && filled($description['content'] ?? null)) {
-            $descriptionSections = collect([[
-                'title' => 'Descripción',
-                'content' => $description['content'],
-            ]]);
-        }
-
-        $descriptionSections = $descriptionSections
-        ->map(function (array $section): array {
-            $position = $section['image_position'] ?? 'left';
-
-            if (! in_array(
-                $position,
-                ['left', 'right', 'top', 'bottom'],
-                true
-            )) {
-                $position = 'left';
-            }
-
-            $alignment = $section['image_alignment'] ?? 'left';
-
-            if (! in_array(
-                $alignment,
-                ['left', 'center', 'right'],
-                true
-            )) {
-                $alignment = 'left';
-            }
-
-            $width = (string) ($section['image_width'] ?? '40');
-
-            if (! in_array(
-                $width,
-                ['33', '40', '50', '66', '100'],
-                true
-            )) {
-                $width = '40';
-            }
-
-            /*
-            * 100% no tiene sentido con texto al lado.
-            * Lo convertimos automáticamente en imagen superior.
-            */
-            if (
-                $width === '100'
-                && in_array($position, ['left', 'right'], true)
-            ) {
-                $position = 'top';
-            }
-
-            $images = BriefingSectionImages::forDisplay($section);
-            $firstImage = $images[0] ?? null;
-
-            return [
-                'title' => BriefingMarkup::render(
-                    $section['title'] ?? 'Descripción'
-                ),
-
-                'content' => BriefingMarkup::render(
-                    $section['content'] ?? ''
-                ),
-
-                'images' => $images,
-
-                // Compatibilidad temporal con vistas/consumidores de una imagen.
-                'image' => $firstImage['image'] ?? null,
-                'image_position' => $firstImage['image_position'] ?? $position,
-                'image_alignment' => $firstImage['image_alignment'] ?? $alignment,
-                'image_width' => $firstImage['image_width'] ?? $width,
-                'image_caption' => $firstImage['image_caption'] ?? ($section['image_caption'] ?? null),
-            ];
-        });
-
-        $radioNetworks = ($activity->activityType?->usesRadio() ?? true)
-            ? collect(RadioNetworkOrder::ordered($activity->radio['networks'] ?? []))
-                ->filter(fn (array $network): bool => (bool) ($network['visible'] ?? true))
-                ->values()
-            : collect();
-
-        $usesAddons = $activity->activityType?->usesAddons() ?? true;
-        $isReforger = $activity->platform?->isReforger() ?? false;
-
-        $addons = ($usesAddons && ! $isReforger)
-            ? Addon::query()
-                ->whereIn('id', $activity->addons['addon_ids'] ?? [])
-                ->orderBy('name')
-                ->get()
-            : collect();
-
-        $addonPackageUrl = ($usesAddons && $isReforger)
-            ? trim((string) $activity->addon_package_url)
-            : '';
-
-        $eventBriefingExtra = ($activity->activityType?->usesEventBriefing() ?? true)
-            && filled($event->briefing_extra)
-                ? BriefingMarkup::render((string) $event->briefing_extra)
-                : null;
-
+    private function orbatAncillaryData(Event $event): array
+    {
         $eventComments = EventComment::query()
             ->where('event_id', $event->id)
             ->with('user.mainSqaGroup')
@@ -721,63 +777,54 @@ class PublicEventController extends Controller
             ->latest('id')
             ->get();
 
-        if ($eventStatusName === 'ACTIVO' && auth()->check()) {
-            $receiptKey = ['user_id' => auth()->id(), 'event_id' => $event->id];
-            $previousReceipt = DB::table('event_view_receipts')
-                ->where($receiptKey)
-                ->first();
-            $rememberedNews = app(\App\Services\EventNewsService::class)
-                ->rememberedStructure($event, $previousReceipt);
+        return compact('eventComments', 'commentsByParent', 'slotHistory');
+    }
 
-            // Se guarda el resumen antes de actualizar la última visita.
-            // Así las novedades vistas siguen disponibles durante 14 días.
-            DB::table('event_view_receipts')->updateOrInsert(
-                $receiptKey,
-                ['last_viewed_at' => now(),
-                    'visible_slot_count' => $event->getOrbatSlotsCount(),
-                    'occupied_slot_count' => $event->slots->filter(fn ($slot): bool => $slot->user_id !== null || $slot->ally_id !== null)->count(),
-                    'orbat_slot_snapshot' => json_encode(EventUnreadActivity::slotSnapshot($event), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    'event_news_structure' => json_encode($rememberedNews, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                ],
-            );
+    public function orbatFragment(Event $event): JsonResponse
+    {
+        return response()->json(['fragments' => $this->renderOrbatFragments($event)])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    private function renderOrbatFragments(Event $event): array
+    {
+        // Fresh authoritative state, with no briefing, streams, addons, layout or view receipt.
+        $event = Event::query()->findOrFail($event->id);
+        $event->load([
+            'eventStatus', 'activity.activityType',
+            'slots.user.mainSqaGroup', 'slots.user.status', 'slots.ally',
+            'reservations.user.mainSqaGroup',
+        ]);
+        $eventStatusName = strtoupper(trim((string) $event->eventStatus?->name));
+        abort_unless(in_array($eventStatusName, ['ACTIVO', 'FINALIZADO', 'CANCELADO', 'BORRADOR'], true), 404);
+        abort_if($event->activity === null, 404);
+        $isReadOnly = $eventStatusName === 'BORRADOR';
+        // Legacy keys are repaired on normal page visits, not on live refreshes.
+        $data = array_merge(compact('event', 'isReadOnly'), $this->orbatViewData($event, $isReadOnly, $eventStatusName), $this->orbatAncillaryData($event));
+        return [
+            'orbat' => view('events.partials.orbat', $data)->render(),
+            'reservations' => view('events.partials.orbat-reservations', $data)->render(),
+            'history' => view('events.partials.orbat-history', $data)->render(),
+            'departure' => view('events.partials.orbat-departure', $data)->render(),
+            'comments' => view('events.partials.orbat-comments', $data)->render(),
+            'roulette' => view('events.partials.orbat-roulette-lock', $data)->render(),
+            'roulette_room_id' => $data['rouletteLockRoom']?->id,
+        ];
+    }
+
+    public function orbatMutationResponse(Event $event, array $result): JsonResponse
+    {
+        // Opt-in preserves existing API clients. A failed view render must never
+        // change a successful, already committed mutation into an HTTP failure.
+        if (request()->header('X-SQA-Orbat-Fragment') === '1') {
+            try {
+                $result['fragments'] = $this->renderOrbatFragments($event);
+            } catch (\Throwable $exception) {
+                report($exception);
+                $result['fragments'] = null;
+            }
         }
-
-        return view('events.show', compact(
-            'addons',
-            'canManageOrbat',
-            'commentsByParent',
-            'descriptionSections',
-            'event',
-            'eventComments',
-            'activity',
-            'publishedAar',
-            'radioNetworks',
-            'slotHistory',
-            'visibleOrbatGroups',
-            'canEditEvent',
-            'canEditActivity',
-            'canUseEditorMode',
-            'orbatAssignableUsers',
-            'orbatAssignableAllies',
-            'activeEventStreams',
-            'eventClips',
-            'eventVods',
-            'eventPhotos',
-            'addonPackageUrl',
-            'eventBriefingExtra',
-            'canAddEventMedia',
-            'canModerateEventMedia',
-            'canAwardCourseMetopa',
-            'courseMetopaAwardUrl',
-            'isReadOnly',
-            'rouletteLockRoom',
-            'eventReservations',
-            'canAcceptReservations',
-            'currentUserReservation',
-            'currentUserCanReserve',
-            'currentUserSlot',
-            'hasPendingReserveRetutoring',
-        ));
+        return response()->json($result)->header('Cache-Control', 'private, no-store');
     }
 
     /*
@@ -972,7 +1019,7 @@ class PublicEventController extends Controller
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
-    public function reserve(Event $event, Request $request): RedirectResponse
+    public function reserve(Event $event, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
         $user = $request->user();
@@ -1040,12 +1087,18 @@ class PublicEventController extends Controller
             );
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
+        if (request()->expectsJson()) {
+            return $this->orbatMutationResponse($event, ['success' => true, 'message' => 'Te has añadido a la cola de reservas.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event).'#reservas')
             ->with('status', 'Te has añadido a la cola de reservas.');
     }
 
-    public function unreserve(Event $event, Request $request): RedirectResponse
+    public function unreserve(Event $event, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
         $user = $request->user();
@@ -1071,12 +1124,18 @@ class PublicEventController extends Controller
                 ->delete();
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
+        if (request()->expectsJson()) {
+            return $this->orbatMutationResponse($event, ['success' => true, 'message' => 'Has salido de la cola de reservas.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event).'#reservas')
             ->with('status', 'Has salido de la cola de reservas.');
     }
 
-    public function registerSlot(Event $event, string $slotKey): RedirectResponse
+    public function registerSlot(Event $event, string $slotKey): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
 
@@ -1235,12 +1294,18 @@ class PublicEventController extends Controller
                 ->delete();
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
+        if (request()->expectsJson()) {
+            return $this->orbatMutationResponse($event, ['success' => true, 'message' => 'Tu slot se ha actualizado correctamente.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Tu slot se ha actualizado correctamente.');
     }
 
-    public function unregisterSlot(Event $event, string $slotKey, Request $request): RedirectResponse
+    public function unregisterSlot(Event $event, string $slotKey, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
 
@@ -1322,6 +1387,12 @@ class PublicEventController extends Controller
             $eventSlot->delete();
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
+        if (request()->expectsJson()) {
+            return $this->orbatMutationResponse($event, ['success' => true, 'message' => 'Te has desapuntado correctamente.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Te has desapuntado correctamente.');
@@ -1377,6 +1448,9 @@ class PublicEventController extends Controller
             ]),
         ],
 
+        'expected_source_slot' => ['nullable', 'string', 'max:255'],
+        'expected_target_user_id' => ['nullable', 'integer'],
+        'expected_target_ally_id' => ['nullable', 'integer'],
         'ally_nickname' => [
             'nullable',
             'string',
@@ -1484,6 +1558,11 @@ class PublicEventController extends Controller
             ])
             ->lockForUpdate()
             ->first();
+
+        if ((array_key_exists('expected_target_user_id', $validated) && (int) $targetSlot?->user_id !== (int) $validated['expected_target_user_id'])
+            || (array_key_exists('expected_target_ally_id', $validated) && (int) $targetSlot?->ally_id !== (int) $validated['expected_target_ally_id'])) {
+            throw ValidationException::withMessages(['slot' => 'El slot ha cambiado. Comprueba el ORBAT antes de repetir la acción.']);
+        }
 
         /*
         |--------------------------------------------------------------------------
@@ -1965,6 +2044,10 @@ class PublicEventController extends Controller
         /*
          * Lo hemos soltado encima de su propio slot.
          */
+        if (isset($validated['expected_source_slot']) && $sourceSlot->slot_key !== $validated['expected_source_slot']) {
+            throw ValidationException::withMessages(['slot' => 'El ORBAT ha cambiado. Comprueba los slots antes de repetir el movimiento.']);
+        }
+
         if ($sourceSlot->slot_key === $slotKey) {
             return [
                 'action' => 'move',
@@ -2006,6 +2089,8 @@ class PublicEventController extends Controller
         |--------------------------------------------------------------------------
         */
 
+        $sourceColor = $sourceSlot->occupantStatusColor();
+
         if ($targetSlot?->user_id) {
             $targetUserId = (int) $targetSlot->user_id;
 
@@ -2021,20 +2106,22 @@ class PublicEventController extends Controller
              * Los registros EventSlot permanecen vinculados
              * a sus respectivos slots.
              */
-            $sourceColor = $sourceSlot->occupantStatusColor();
             $targetColor = $targetSlot->occupantStatusColor();
 
+            // MySQL enforces one user per event. Release the source temporarily
+            // inside the transaction, then write both final model changes.
+            DB::table('event_slots')->where('id', $sourceSlot->id)->update(['user_id' => null]);
             $sourceSlot->retainExplicitStatusColor = true;
             $targetSlot->retainExplicitStatusColor = true;
-            $sourceSlot->forceFill([
-                'status_color_snapshot' => $targetColor,
-                'user_id' => $targetUserId,
-                'ally_id' => null,
-            ])->save();
-
             $targetSlot->forceFill([
                 'status_color_snapshot' => $sourceColor,
                 'user_id' => $userId,
+                'ally_id' => null,
+            ])->save();
+
+            $sourceSlot->forceFill([
+                'status_color_snapshot' => $targetColor,
+                'user_id' => $targetUserId,
                 'ally_id' => null,
             ])->save();
 
@@ -2232,8 +2319,9 @@ class PublicEventController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    app(\App\Services\OrbatRealtime::class)->changed($event->id);
     if ($request->expectsJson()) {
-        return response()->json([
+        return $this->orbatMutationResponse($event, [
             'success' => true,
             ...$result,
         ]);

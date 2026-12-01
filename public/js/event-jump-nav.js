@@ -69,9 +69,28 @@ document.addEventListener('DOMContentLoaded', () => {
         scheduled = false;
         const headerPassed = headerNav.getBoundingClientRect().bottom < 88;
         const footerReached = footer && footer.getBoundingClientRect().top < 150;
-        const visible = desktop.matches && headerPassed && !footerReached;
-        nav.hidden = !visible;
-        if (!visible) return;
+        const eligible = desktop.matches && headerPassed && !footerReached;
+        nav.hidden = !eligible;
+        if (!eligible) return;
+        // Measure the actual content column, including ORBAT. No overlap,
+        // even at browser zoom levels or split-window widths.
+        const content = eventPage.querySelector('.event-detail__container') || eventPage;
+        const contentRight = Math.max(content.getBoundingClientRect().right,
+            document.getElementById('orbat')?.getBoundingClientRect().right || 0);
+        const left = Math.ceil(contentRight + 16);
+        const viewportRight = document.documentElement.clientWidth;
+        const quickAccess = document.querySelector('.sqa-quick-access--right');
+        const quickRect = quickAccess?.getBoundingClientRect();
+        const availableRight = quickRect && quickRect.width > 0
+            ? Math.min(viewportRight - 12, quickRect.left - 12)
+            : viewportRight - 12;
+        // Place the index in the actual free margin rather than guessing
+        // the content width from 100vw (which includes the scrollbar).
+        if (left + nav.offsetWidth > availableRight) {
+            nav.hidden = true;
+            return;
+        }
+        nav.style.left = `${left}px`;
 
         // Calcular usando los encabezados reales evita marcar Facciones
         // cuando Comunicaciones ya está visualmente en pantalla.
@@ -147,6 +166,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     window.addEventListener('hashchange', scheduleUpdate);
+    document.addEventListener('sqa:orbat-refreshed', scheduleUpdate);
     if (desktop.addEventListener) desktop.addEventListener('change', scheduleUpdate);
     update();
 });

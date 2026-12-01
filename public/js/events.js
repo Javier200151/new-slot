@@ -250,33 +250,108 @@ document.addEventListener('DOMContentLoaded', () => {
     |
     */
 
-    const refreshOrbat = async (highlightSlotKey = null) => {
-        const response = await fetch(
-            `${window.location.pathname}${window.location.search}`,
-            {
-                method: 'GET',
+    const groupMarkup = new WeakMap();
+    const orbatGroupMarkup = card => card.outerHTML;
+    const seedGroupMarkup = root => {
+        for (const card of root?.querySelectorAll('[data-orbat-flip-card]') || []) {
+            if (!groupMarkup.has(card)) groupMarkup.set(card, orbatGroupMarkup(card));
+        }
+    };
+    seedGroupMarkup(getOrbatSection());
+    document.addEventListener('sqa:orbat-markings-saved', event => {
+        if (event.detail?.card) groupMarkup.delete(event.detail.card);
+    });
+
+    // Keep unchanged group nodes and their event handlers. A changed group is
+    // replaced as a unit because tactical permissions and controls may change.
+    const patchOrbatGroups = (current, updated) => {
+        const before = current.querySelector('.event-orbat');
+        const after = updated.querySelector('.event-orbat');
+        const oldCards = before ? [...before.querySelectorAll(':scope > [data-orbat-flip-card]')] : [];
+        const newCards = after ? [...after.querySelectorAll(':scope > [data-orbat-flip-card]')] : [];
+        // Group names are not guaranteed unique. Match by ordered group index
+        // and name, and fall back safely if the structure differs.
+        if (!before || !after || oldCards.length !== newCards.length
+            || oldCards.some((card, index) => card.dataset.markingGroup !== newCards[index].dataset.markingGroup)) {
+            current.replaceChildren(...updated.childNodes);
+            seedGroupMarkup(current);
+            return;
+        }
+        for (let index = 0; index < newCards.length; index++) {
+            const oldCard = oldCards[index];
+            const newCard = newCards[index];
+            const markup = orbatGroupMarkup(newCard);
+            if (groupMarkup.get(oldCard) === markup) continue;
+            groupMarkup.set(newCard, markup);
+            oldCard.replaceWith(newCard);
+        }
+        // Header only needs replacement if the presence of tactical controls changes.
+        const oldHeader = current.querySelector(':scope > .event-orbat__titlebar');
+        const newHeader = updated.querySelector(':scope > .event-orbat__titlebar');
+        if (oldHeader && newHeader && Boolean(oldHeader.querySelector('[data-orbat-flip-all]')) !== Boolean(newHeader.querySelector('[data-orbat-flip-all]'))) {
+            oldHeader.replaceWith(newHeader);
+        }
+        const oldModal = current.querySelector('[data-orbat-assign-modal]');
+        const newModal = updated.querySelector('[data-orbat-assign-modal]');
+        if (oldModal && newModal) oldModal.replaceWith(newModal);
+        else if (oldModal) oldModal.remove();
+        else if (newModal) current.append(newModal);
+    };
+
+    const orbatHighlightDuration = 3200;
+    const orbatHighlights = new Map();
+    const highlightTimers = new WeakMap();
+    const occupancySnapshot = root => new Map(
+        [...root.querySelectorAll('.event-orbat__slot[data-orbat-occupancy][data-slot-key]')]
+            .filter(slot => slot.dataset.slotKey)
+            .map(slot => [slot.dataset.slotKey, {identity: slot.dataset.orbatOccupancy, occupied: slot.dataset.orbatOccupied === '1'}])
+    );
+
+    // Animate only occupant content, not the card, layout or status glow.
+    const orbatTransitionTargets = (root, changedKeys) =>
+        [...root.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')]
+            .filter(slot => changedKeys.has(slot.dataset.slotKey))
+            .map(slot => slot.querySelector('.event-orbat__slot-action, .orbat-marking-player'))
+            .filter(Boolean);
+
+    const animateOrbatOccupants = (root, changedKeys, entering) => {
+        if (!changedKeys.size || document.hidden
+            || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+        return orbatTransitionTargets(root, changedKeys)
+            .filter(target => target.getClientRects().length && typeof target.animate === 'function')
+            .map(target => target.animate(
+                entering ? [{opacity: 0}, {opacity: 1}] : [{opacity: 1}, {opacity: 0}],
+                {duration: entering ? 160 : 90, easing: 'ease-out', fill: entering ? 'none' : 'forwards'}
+            ));
+    };
+
+    const orbatTimingEnabled = () => new URLSearchParams(location.search).get('orbat_debug') === '1';
+    const logOrbatTiming = (phase, started) => {
+        if (orbatTimingEnabled()) console.debug(`[ORBAT] ${phase}: ${Math.round(performance.now() - started)} ms`);
+    };
+
+    const refreshOrbat = async (highlightRemote = false, fragments = null) => {
+        const refreshStarted = performance.now();
+        if (!fragments) {
+            const url = getOrbatSection()?.dataset.orbatFragmentUrl;
+            if (!url) throw new Error('No se pudo encontrar la ruta de actualización del ORBAT.');
+            const response = await fetch(url, {
                 credentials: 'same-origin',
                 cache: 'no-store',
-                headers: {
-                    'Accept': 'text/html',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-            }
-        );
-
-        if (!response.ok) {
-            throw new Error(
-                'No se pudo actualizar visualmente el ORBAT.'
-            );
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+            });
+            if (!response.ok) throw new Error('No se pudo actualizar visualmente el ORBAT.');
+            fragments = (await response.json()).fragments;
+            logOrbatTiming('GET fragmentos ORBAT', refreshStarted);
         }
-
-        const html = await response.text();
-
-        const parser = new DOMParser();
-        const documentUpdated = parser.parseFromString(
-            html,
-            'text/html'
-        );
+        if (!fragments || typeof fragments.orbat !== 'string') throw new Error('Respuesta ORBAT inválida.');
+        const renderStarted = performance.now();
+        // HTML is generated by the same permission-aware Blade templates as the page.
+        // Parse in an inert template: no images or iframes are fetched while comparing.
+        const template = document.createElement('template');
+        template.innerHTML = ['reservations', 'orbat', 'history', 'departure', 'comments']
+            .map(key => typeof fragments[key] === 'string' ? fragments[key] : '').join('');
+        const documentUpdated = template.content;
 
         const currentOrbat = getOrbatSection();
         const updatedOrbat = documentUpdated.querySelector(
@@ -294,7 +369,67 @@ document.addEventListener('DOMContentLoaded', () => {
          *
          * La página NO se recarga.
          */
-        currentOrbat.innerHTML = updatedOrbat.innerHTML;
+        const previousOccupancy = occupancySnapshot(currentOrbat);
+        const nextOccupancy = occupancySnapshot(updatedOrbat);
+        const changedKeys = new Set([...nextOccupancy]
+            .filter(([key, occupant]) => previousOccupancy.has(key)
+                && previousOccupancy.get(key).identity !== occupant.identity)
+            .map(([key]) => key));
+        const outgoing = animateOrbatOccupants(currentOrbat, changedKeys, false);
+        if (outgoing.length) {
+            // Bounded wait: hidden tabs or cancelled animations cannot block a refresh.
+            await Promise.race([
+                Promise.allSettled(outgoing.map(animation => animation.finished)),
+                new Promise(resolve => window.setTimeout(resolve, 110)),
+            ]);
+        }
+        const now = performance.now();
+        // A departure is an occupied slot becoming empty without that occupant
+        // appearing in another slot. A move highlights both ends in gold.
+        const currentIdentities = new Set([...nextOccupancy.values()]
+            .filter(occupant => occupant.occupied).map(occupant => occupant.identity));
+        const previousIdentities = new Set([...previousOccupancy.values()]
+            .filter(occupant => occupant.occupied).map(occupant => occupant.identity));
+        for (const [key, occupant] of nextOccupancy) {
+            const previous = previousOccupancy.get(key);
+            if (previous && previous.identity !== occupant.identity) {
+                if (highlightRemote === true) {
+                    const departure = previous.occupied && !occupant.occupied && !currentIdentities.has(previous.identity);
+                    const arrival = occupant.occupied && !previousIdentities.has(occupant.identity);
+                    orbatHighlights.set(key, {expiry: now + orbatHighlightDuration, departure, arrival});
+                } else orbatHighlights.delete(key);
+            }
+        }
+        for (const [key, highlight] of orbatHighlights) {
+            if (highlight.expiry <= now || !nextOccupancy.has(key)) orbatHighlights.delete(key);
+        }
+
+        const flippedGroups = [...currentOrbat.querySelectorAll('[data-orbat-flip-card].is-marking-face')]
+            .map(card => card.dataset.markingGroup);
+        const scrollX = window.scrollX;
+        const scrollY = window.scrollY;
+        patchOrbatGroups(currentOrbat, updatedOrbat);
+        document.dispatchEvent(new CustomEvent('sqa:orbat-refreshed', {detail: {flippedGroups}}));
+        animateOrbatOccupants(currentOrbat, changedKeys, true);
+        const oldMarkingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
+        const newMarkingDialog = documentUpdated.querySelector('[data-event-unregister-markings-dialog]');
+        if (oldMarkingDialog && newMarkingDialog) oldMarkingDialog.replaceWith(newMarkingDialog);
+        else if (oldMarkingDialog) oldMarkingDialog.remove();
+        else if (newMarkingDialog) document.querySelector('[data-event-unregister-dialog]')?.before(newMarkingDialog);
+        // Keep comment drafts intact, but show the new automatic departure comment.
+        const oldComments = document.querySelector('#comentarios');
+        const newComments = documentUpdated.querySelector('#comentarios');
+        if (oldComments && newComments) {
+            const count = oldComments.querySelector('.event-comments__header strong');
+            const newCount = newComments.querySelector('.event-comments__header strong');
+            const previousList = oldComments.querySelector('.event-comments__list, .events-empty');
+            const nextList = newComments.querySelector('.event-comments__list, .events-empty');
+            if (previousList && nextList && count?.textContent !== newCount?.textContent
+                && ![...previousList.querySelectorAll('textarea')].some(input => input.value || input === document.activeElement)) {
+                previousList.replaceWith(nextList);
+                if (count && newCount) count.textContent = newCount.textContent;
+            }
+        }
 
         /*
          * Actualizamos también el historial de movimientos.
@@ -308,10 +443,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (currentHistory && updatedHistory) {
             const wasOpen = currentHistory.open;
 
-            currentHistory.innerHTML =
-                updatedHistory.innerHTML;
-
-            currentHistory.open = wasOpen;
+            if (currentHistory.innerHTML !== updatedHistory.innerHTML) {
+                currentHistory.innerHTML = updatedHistory.innerHTML;
+                currentHistory.open = wasOpen;
+            }
         }
 
         /*
@@ -326,37 +461,47 @@ document.addEventListener('DOMContentLoaded', () => {
             documentUpdated.querySelector('#reservas');
 
         if (currentReservations && updatedReservations) {
-            currentReservations.replaceWith(
-                updatedReservations
-            );
+            if (currentReservations.outerHTML !== updatedReservations.outerHTML) {
+                const wasOpen = currentReservations.querySelector('details')?.open;
+                if (wasOpen && updatedReservations.querySelector('details')) updatedReservations.querySelector('details').open = true;
+                currentReservations.replaceWith(updatedReservations);
+            }
+        } else if (currentReservations) {
+            currentReservations.remove();
+        } else if (updatedReservations) {
+            currentOrbat.before(updatedReservations);
         }
 
-        /*
-         * Pequeño destello sobre el slot modificado.
-         */
-        if (highlightSlotKey) {
-            const newTarget = [
-                ...currentOrbat.querySelectorAll(
-                    '[data-orbat-slot]'
-                ),
-            ].find(
-                (slot) =>
-                    slot.dataset.slotKey ===
-                    highlightSlotKey
-            );
-
-            if (newTarget) {
-                newTarget.classList.add(
-                    'is-orbat-updated'
-                );
-
-                window.setTimeout(() => {
-                    newTarget.classList.remove(
-                        'is-orbat-updated'
-                    );
-                }, 900);
+        const rouletteWatch = document.querySelector('[data-event-roulette-watch]');
+        if (rouletteWatch && Object.hasOwn(fragments, 'roulette_room_id')) {
+            const roomId = String(fragments.roulette_room_id ?? '');
+            if (rouletteWatch.dataset.rouletteRoomId !== roomId) {
+                const container = rouletteWatch.querySelector('[data-event-roulette-container]');
+                if (container) container.innerHTML = typeof fragments.roulette === 'string' ? fragments.roulette : '';
+                rouletteWatch.dataset.rouletteRoomId = roomId;
             }
         }
+
+        window.scrollTo({left: scrollX, top: scrollY, behavior: 'instant'});
+
+        // Highlight both faces, so a swap is visible even in tactical view.
+        // Preserve the remaining duration if another refresh arrives mid-glow.
+        for (const slot of currentOrbat.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')) {
+            const highlight = orbatHighlights.get(slot.dataset.slotKey);
+            const remaining = highlight ? highlight.expiry - performance.now() : 0;
+            if (remaining <= 0) continue;
+            slot.style.setProperty('--orbat-highlight-delay', `-${Math.max(0, orbatHighlightDuration - remaining)}ms`);
+            slot.classList.toggle('is-orbat-departure', highlight.departure);
+            slot.classList.toggle('is-orbat-arrival', highlight.arrival);
+            slot.classList.add('is-orbat-updated');
+            window.clearTimeout(highlightTimers.get(slot));
+            highlightTimers.set(slot, window.setTimeout(() => {
+                slot.classList.remove('is-orbat-updated', 'is-orbat-departure', 'is-orbat-arrival');
+                slot.style.removeProperty('--orbat-highlight-delay');
+                highlightTimers.delete(slot);
+            }, remaining));
+        }
+        logOrbatTiming('Actualización DOM (incluye transición)', renderStarted);
     };
 
     /*
@@ -366,6 +511,7 @@ document.addEventListener('DOMContentLoaded', () => {
     */
 
     const getResponseError = async (response) => {
+        if (response.status >= 500) return 'Error del servidor al modificar el ORBAT. Comprueba el estado antes de repetir.';
         try {
             const data = await response.json();
 
@@ -384,7 +530,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return data.message
                 ?? 'No se pudo modificar el ORBAT.';
         } catch {
-            return 'No se pudo modificar el ORBAT.';
+            return `No se pudo modificar el ORBAT (HTTP ${response.status}).`;
         }
     };
 
@@ -393,6 +539,77 @@ document.addEventListener('DOMContentLoaded', () => {
     | PATCH al backend
     |--------------------------------------------------------------------------
     */
+
+    document.addEventListener('submit', async event => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !form.matches('[data-orbat-mutation]')) return;
+        event.preventDefault();
+        if (busy) {
+            showOrbatToast('Ya hay un cambio en curso.', true);
+            return;
+        }
+        busy = true;
+        const buttons = [...form.querySelectorAll('button')];
+        const states = buttons.map(button => ({button, disabled: button.disabled, text: button.textContent}));
+        const registration = form.querySelector('.event-orbat__register-button');
+        buttons.forEach(button => { button.disabled = true; });
+        form.setAttribute('aria-busy', 'true');
+        if (registration) registration.textContent = registration.textContent.includes('Cambiar') ? 'Cambiando…' : 'Apuntando…';
+        const mutationStarted = performance.now();
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-SQA-Orbat-Fragment': '1', 'X-Socket-ID': window.SqaOrbatRealtime?.socketId || ''},
+                body: new FormData(form),
+            });
+            if (!response.ok) throw new Error(await getResponseError(response));
+            const data = await response.json();
+            logOrbatTiming('POST confirmado', mutationStarted);
+            if (registration) registration.textContent = 'Confirmado';
+            showOrbatToast(data.message || 'ORBAT actualizado correctamente.');
+            try {
+                await refreshOrbat(false, data.fragments);
+            } catch (_) {
+                showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
+                return;
+            }
+        } catch (error) {
+            showOrbatToast(error.message || 'No se pudo confirmar el cambio.', true);
+            try { await refreshOrbat(); } catch (_) {}
+        } finally {
+            states.forEach(({button, disabled, text}) => {
+                button.disabled = disabled;
+                if (button === registration) button.textContent = text;
+            });
+            form.removeAttribute('aria-busy');
+            busy = false;
+        }
+    });
+
+    // A remote invalidation is advisory: never replace controls during editing,
+    // a drag or a pending local request. The transport retries only pending changes.
+    let remoteRefreshing = false;
+    document.addEventListener('sqa:orbat-remote-change', async event => {
+        const done = event.detail?.done;
+        if (typeof done !== 'function') return;
+        if (busy || remoteRefreshing || dragState || document.hidden
+            || document.querySelector('dialog[open], .is-marking-editing, .is-flipping')
+            || document.activeElement?.closest('[data-orbat] input, [data-orbat] select, [data-orbat] textarea, [data-orbat] [contenteditable=true]')) {
+            done(false);
+            return;
+        }
+        remoteRefreshing = true;
+        busy = true;
+        try {
+            await refreshOrbat(event.detail?.highlight === true);
+            done(true);
+        } catch (_) {
+            done(false);
+        } finally {
+            busy = false;
+            remoteRefreshing = false;
+        }
+    });
 
     const sendOrbatAction = async (
         slot,
@@ -425,9 +642,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         busy = true;
 
-        orbatSection.classList.add(
-            'is-orbat-busy'
-        );
+        slot.setAttribute('aria-busy', 'true');
+        const mutationStarted = performance.now();
 
         try {
             const response = await fetch(url, {
@@ -440,9 +656,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-CSRF-TOKEN': csrfToken,
+                    'X-SQA-Orbat-Fragment': '1',
+                    'X-Socket-ID': window.SqaOrbatRealtime?.socketId || '',
                 },
 
-                body: JSON.stringify(payload),
+                body: JSON.stringify({
+                    expected_target_user_id: slot.dataset.occupantUserId || null,
+                    expected_target_ally_id: slot.dataset.occupantAllyId || null,
+                    ...payload,
+                }),
             });
 
             if (!response.ok) {
@@ -453,20 +675,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const data =
                 await response.json();
+            logOrbatTiming('PATCH confirmado', mutationStarted);
+            showOrbatToast(data.message ?? 'ORBAT actualizado correctamente.');
 
-            await refreshOrbat(
-                highlightSlotKey
-            );
-
-            showOrbatToast(
-                data.message
-                ?? 'ORBAT actualizado correctamente.'
-            );
+            try {
+                await refreshOrbat(false, data.fragments);
+            } catch (error) {
+                showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
+                return true;
+            }
 
             return true;
 
         } catch (error) {
             console.error(error);
+            try { await refreshOrbat(); } catch (_) { /* preserve original error */ }
 
             showOrbatToast(
                 error.message
@@ -477,11 +700,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return false;
 
         } finally {
-            getOrbatSection()
-                ?.classList
-                .remove(
-                    'is-orbat-busy'
-                );
+            slot.removeAttribute('aria-busy');
 
             busy = false;
         }
@@ -875,6 +1094,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const sourceSlotKey = dragState.sourceSlotKey;
         const draggedUserId = dragState.userId;
         const draggedUserName =
             dragState.userName;
@@ -923,7 +1143,7 @@ document.addEventListener('DOMContentLoaded', () => {
             && String(targetUserId)
                 !== String(draggedUserId)
         ) {
-            const confirmed = await window.SqaDialog.confirm(
+            const confirmed = await (window.SqaDialog?.confirm ? window.SqaDialog.confirm.bind(window.SqaDialog) : window.confirm.bind(window))(
                 `¿Está seguro de intercambiar a ${draggedUserName} con ${targetName}?`
             );
 
@@ -947,6 +1167,8 @@ document.addEventListener('DOMContentLoaded', () => {
             {
                 action: 'move',
                 user_id: draggedUserId,
+                expected_source_slot: sourceSlotKey,
+                expected_target_user_id: targetUserId || null,
             },
             targetSlotKey
         );
@@ -1325,7 +1547,7 @@ document.addEventListener('DOMContentLoaded', () => {
         /*
          * Confirmación destructiva.
          */
-        const confirmed = await window.SqaDialog.confirm(
+        const confirmed = await (window.SqaDialog?.confirm ? window.SqaDialog.confirm.bind(window.SqaDialog) : window.confirm.bind(window))(
             `¿Está seguro de eliminar a ${userName} del ORBAT?`
         );
 
@@ -2423,76 +2645,68 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const rouletteWatch = document.querySelector('[data-event-roulette-watch]');
-    const rouletteLock = document.querySelector('[data-event-roulette-lock]');
-
-    if (!rouletteWatch) {
-        return;
-    }
-
+    if (!rouletteWatch) return;
     const lockStateUrl = rouletteWatch.dataset.rouletteLockStateUrl;
-    const initiallyLocked = Boolean(rouletteLock);
-    let knownLocked = initiallyLocked;
     let checking = false;
+    let timer = null;
 
-    if (rouletteLock) {
-        const close = () => {
-            rouletteLock.classList.add('is-dismissed');
-            window.setTimeout(() => rouletteLock.remove(), 180);
-        };
+    const closeRoulettePopup = () => {
+        const popup = rouletteWatch.querySelector('[data-event-roulette-lock]');
+        if (!popup) return;
+        popup.classList.add('is-dismissed');
+        window.setTimeout(() => popup.remove(), 180);
+    };
+    document.addEventListener('click', event => {
+        if (event.target.closest('[data-event-roulette-lock-close]')) closeRoulettePopup();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeRoulettePopup();
+    });
 
-        rouletteLock.querySelectorAll('[data-event-roulette-lock-close]').forEach((button) => {
-            button.addEventListener('click', close);
-        });
-
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && document.body.contains(rouletteLock)) {
-                close();
+    const realtimeConnected = () => window.SqaOrbatRealtime?.connected === true;
+    const stopFallback = () => { window.clearTimeout(timer); timer = null; };
+    const scheduleFallback = (delay = 15000 + Math.random() * 5000) => {
+        if (!lockStateUrl || timer !== null || realtimeConnected() || document.hidden) return;
+        timer = window.setTimeout(async () => {
+            timer = null;
+            if (realtimeConnected() || document.hidden) return;
+            if (!checking) {
+                checking = true;
+                try {
+                    const response = await fetch(lockStateUrl, {
+                        headers: {Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                    });
+                    if (response.ok && !realtimeConnected()) {
+                        const state = await response.json();
+                        if (String(state.room_id ?? '') !== (rouletteWatch.dataset.rouletteRoomId || '')) {
+                            await new Promise(resolve => document.dispatchEvent(new CustomEvent('sqa:orbat-remote-change', {
+                                detail: {highlight: true, done: resolve},
+                            })));
+                        }
+                    }
+                } catch (_) {
+                    // Backend still enforces the lock; retry only while disconnected.
+                } finally {
+                    checking = false;
+                }
             }
-        });
-    }
+            scheduleFallback();
+        }, delay);
+    };
+    document.addEventListener('sqa:orbat-connection', event => {
+        if (event.detail?.connected) stopFallback();
+        else scheduleFallback();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopFallback();
+        else scheduleFallback(1000 + Math.random() * 2000);
+    });
+    window.addEventListener('pagehide', stopFallback);
+    window.addEventListener('pageshow', () => scheduleFallback());
+    scheduleFallback();
 
-    if (!lockStateUrl) {
-        return;
-    }
-
-    window.setInterval(async () => {
-        if (checking || document.visibilityState === 'hidden') {
-            return;
-        }
-
-        checking = true;
-        try {
-            const response = await fetch(lockStateUrl, {
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                credentials: 'same-origin',
-                cache: 'no-store',
-            });
-
-            if (!response.ok) {
-                return;
-            }
-
-            const state = await response.json();
-            const lockedNow = state.locked === true;
-
-            if (lockedNow !== knownLocked) {
-                // Si la sala acaba de crearse, recargamos para mostrar el aviso
-                // y retirar botones del ORBAT. Si acaba de terminar, recargamos
-                // para recuperar las inscripciones sin esperar al usuario.
-                window.location.reload();
-                return;
-            }
-
-            knownLocked = lockedNow;
-        } catch {
-            // El siguiente sondeo volverá a comprobar el bloqueo.
-        } finally {
-            checking = false;
-        }
-    }, 4000);
 });
 
 /*
@@ -2548,7 +2762,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const slotLabel = dialog.querySelector('[data-event-unregister-slot]');
     const confirmButton = dialog.querySelector('[data-event-unregister-confirm]');
     const cancelButtons = dialog.querySelectorAll('[data-event-unregister-cancel]');
-    const markingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
+    const getMarkingDialog = () => document.querySelector('[data-event-unregister-markings-dialog]');
     let activeForm = null;
 
     const openReasonDialog = (form, clearMarkings = false) => {
@@ -2562,41 +2776,31 @@ document.addEventListener('DOMContentLoaded', () => {
         window.requestAnimationFrame(() => textarea?.focus());
     };
 
-    const resetGroups = (() => {
-        try {
-            const data = JSON.parse(markingDialog?.dataset.markingResetGroups || '[]');
-            return Array.isArray(data) ? data : [];
-        } catch (_) { return []; }
-    })();
-    markingDialog?.querySelector('[data-marking-exit-clear]')?.addEventListener('click', () => {
-        markingDialog.close();
-        if (activeForm) openReasonDialog(activeForm, true);
+    document.addEventListener('click', event => {
+        const markingDialog = getMarkingDialog();
+        const action = event.target.closest('[data-marking-exit-clear], [data-marking-exit-keep], [data-marking-exit-cancel]');
+        if (action && markingDialog?.contains(action)) {
+            markingDialog.close();
+            if (action.matches('[data-marking-exit-cancel]')) { activeForm = null; return; }
+            if (activeForm) openReasonDialog(activeForm, action.matches('[data-marking-exit-clear]'));
+            return;
+        }
+        const button = event.target.closest('[data-event-unregister-open]');
+        if (!button) return;
+        const form = button.closest('[data-event-unregister-form]');
+        if (!form) return;
+        let resetGroups = [];
+        try { resetGroups = JSON.parse(markingDialog?.dataset.markingResetGroups || '[]'); } catch (_) {}
+        if (markingDialog && resetGroups.length > 0) {
+            activeForm = form;
+            markingDialog.showModal();
+            return;
+        }
+        openReasonDialog(form, false);
     });
-    markingDialog?.querySelector('[data-marking-exit-keep]')?.addEventListener('click', () => {
-        markingDialog.close();
-        if (activeForm) openReasonDialog(activeForm, false);
-    });
-    markingDialog?.querySelectorAll('[data-marking-exit-cancel]').forEach(button => {
-        button.addEventListener('click', () => { activeForm = null; markingDialog.close(); });
-    });
-    markingDialog?.addEventListener('cancel', () => { activeForm = null; });
-
-    document.querySelectorAll('[data-event-unregister-open]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const form = button.closest('[data-event-unregister-form]');
-
-            if (!form) {
-                return;
-            }
-
-            if (markingDialog && resetGroups.length > 0) {
-                activeForm = form;
-                markingDialog.showModal();
-                return;
-            }
-            openReasonDialog(form, false);
-        });
-    });
+    document.addEventListener('cancel', event => {
+        if (event.target === getMarkingDialog()) activeForm = null;
+    }, true);
 
     textarea?.addEventListener('input', () => textarea.setCustomValidity(''));
 
@@ -2630,8 +2834,10 @@ document.addEventListener('DOMContentLoaded', () => {
             reasonInput.value = reason;
         }
 
-        confirmButton.disabled = true;
-        activeForm.submit();
+        const form = activeForm;
+        activeForm = null;
+        dialog.close();
+        form.requestSubmit();
     });
 });
 
