@@ -48,7 +48,7 @@ class AuditRequestContext
         $methods = \App\Support\AuditRequestPolicy::actions($request);
         $denied = in_array($status, [401, 403, 419, 429], true)
             || ($status === 404 && $name === 'pages.show');
-        if ($denied || $methods !== [] || ($status >= 500 && $request->user())) {
+        if (! $request->attributes->get('wiki_oidc_audited', false) && ($denied || $methods !== [] || ($status >= 500 && $request->user()))) {
             app(\App\Services\AuditLogger::class)->action(
                 $denied ? 'request_denied' : 'request_action',
                 [

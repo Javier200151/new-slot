@@ -400,12 +400,18 @@ class AppServiceProvider extends ServiceProvider
                  */
 
                 if (! $actor instanceof Model) {
-                    $anonymousLabel = ($systemProcess !== null || app()->runningInConsole())
+                    $anonymousLabel = ($systemProcess !== null || (app()->runningInConsole() && ! request()->attributes->has('audit_correlation_id')))
                         ? 'Sistema'
                         : 'Invitado';
+                    $actorType = $anonymousLabel === 'Sistema' ? 'system' : 'guest';
+                    if (in_array($activity->event, ['wiki_oidc_exchange_rejected', 'wiki_oidc_userinfo_rejected'], true)
+                        && ($properties['client_verified'] ?? false) === true) {
+                        $anonymousLabel = 'Wiki · BookStack';
+                        $actorType = 'service';
+                    }
                     $activity->actor_nick = $anonymousLabel;
                     $properties['actor_snapshot'] = [
-                        'type' => $anonymousLabel === 'Sistema' ? 'system' : 'guest',
+                        'type' => $actorType,
                         'id' => null,
                         'label' => $anonymousLabel,
                     ];
