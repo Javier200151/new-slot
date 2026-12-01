@@ -95,6 +95,6 @@
 @media (min-width:768px) and (hover:hover) and (pointer:fine) {
  .sqa-quick-access__toggle { opacity:0; transition:opacity .16s ease; }
  .sqa-quick-access:hover .sqa-quick-access__toggle,
- .sqa-quick-access:focus-within .sqa-quick-access__toggle,
+ .sqa-quick-access__toggle:focus-visible,
  .sqa-quick-access.is-desktop-collapsed .sqa-quick-access__toggle { opacity:1; }
 }

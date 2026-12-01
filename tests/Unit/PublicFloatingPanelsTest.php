@@ -26,7 +26,12 @@ class PublicFloatingPanelsTest extends TestCase
         $this->assertStringContainsString('(max-width: 1180px)', $jumpCss);
         $this->assertStringContainsString('.sqa-quick-access:hover .sqa-quick-access__toggle', $quickCss);
         $this->assertStringContainsString('.sqa-community-shortcuts__item:hover .sqa-community-shortcuts__handle', $community);
-        $this->assertStringContainsString('z-index: 3', $community);
+        $this->assertStringContainsString('z-index:4; pointer-events:auto', $community);
+        $this->assertStringContainsString('position:absolute; left:100%; right:auto', $community);
+        $this->assertStringContainsString('transform:none !important; animation:none !important', $community);
+        $this->assertStringContainsString('.sqa-quick-access__toggle:focus-visible', $quickCss);
+        $this->assertStringNotContainsString('.sqa-quick-access:focus-within .sqa-quick-access__toggle', $quickCss);
+        $this->assertStringNotContainsString('.sqa-community-shortcuts__item:focus-within .sqa-community-shortcuts__handle', $community);
         $this->assertStringContainsString('sqa-community-shortcuts__chevron', $header);
     }
 }

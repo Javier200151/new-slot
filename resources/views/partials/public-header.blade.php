@@ -190,7 +190,9 @@
                         renderOpen();
                     }
                     renderOpen();
-                    handle.addEventListener('click', function () {
+                    handle.addEventListener('click', function (event) {
+                        event.preventDefault();
+                        event.stopPropagation();
                         if (!moved) setOpen(!item.classList.contains('is-open'));
                         moved = false;
                     });
