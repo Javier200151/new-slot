@@ -250,7 +250,15 @@ document.addEventListener('DOMContentLoaded', () => {
     |
     */
 
-    const refreshOrbat = async (highlightSlotKey = null) => {
+    const orbatHighlightDuration = 3200;
+    const orbatHighlights = new Map();
+    const occupancySnapshot = root => new Map(
+        [...root.querySelectorAll('.event-orbat__slot[data-orbat-occupancy][data-slot-key]')]
+            .filter(slot => slot.dataset.slotKey)
+            .map(slot => [slot.dataset.slotKey, slot.dataset.orbatOccupancy])
+    );
+
+    const refreshOrbat = async () => {
         const response = await fetch(
             `${window.location.pathname}${window.location.search}`,
             {
@@ -295,6 +303,18 @@ document.addEventListener('DOMContentLoaded', () => {
          *
          * La página NO se recarga.
          */
+        const previousOccupancy = occupancySnapshot(currentOrbat);
+        const nextOccupancy = occupancySnapshot(updatedOrbat);
+        const now = performance.now();
+        for (const [key, occupant] of nextOccupancy) {
+            if (previousOccupancy.has(key) && previousOccupancy.get(key) !== occupant) {
+                orbatHighlights.set(key, now + orbatHighlightDuration);
+            }
+        }
+        for (const [key, expiry] of orbatHighlights) {
+            if (expiry <= now || !nextOccupancy.has(key)) orbatHighlights.delete(key);
+        }
+
         const flippedGroups = [...currentOrbat.querySelectorAll('[data-orbat-flip-card].is-marking-face')]
             .map(card => card.dataset.markingGroup);
         const scrollX = window.scrollX;
@@ -358,31 +378,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.scrollTo({left: scrollX, top: scrollY, behavior: 'instant'});
 
-        /*
-         * Pequeño destello sobre el slot modificado.
-         */
-        if (highlightSlotKey) {
-            const newTarget = [
-                ...currentOrbat.querySelectorAll(
-                    '[data-slot-key]'
-                ),
-            ].find(
-                (slot) =>
-                    slot.dataset.slotKey ===
-                    highlightSlotKey
-            );
-
-            if (newTarget) {
-                newTarget.classList.add(
-                    'is-orbat-updated'
-                );
-
-                window.setTimeout(() => {
-                    newTarget.classList.remove(
-                        'is-orbat-updated'
-                    );
-                }, 900);
-            }
+        // Highlight both faces, so a swap is visible even in tactical view.
+        // Preserve the remaining duration if another refresh arrives mid-glow.
+        for (const slot of currentOrbat.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')) {
+            const expiry = orbatHighlights.get(slot.dataset.slotKey);
+            const remaining = expiry ? expiry - performance.now() : 0;
+            if (remaining <= 0) continue;
+            slot.style.setProperty('--orbat-highlight-delay', `-${Math.max(0, orbatHighlightDuration - remaining)}ms`);
+            slot.classList.add('is-orbat-updated');
+            window.setTimeout(() => {
+                slot.classList.remove('is-orbat-updated');
+                slot.style.removeProperty('--orbat-highlight-delay');
+            }, remaining);
         }
     };
 
