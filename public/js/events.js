@@ -258,6 +258,24 @@ document.addEventListener('DOMContentLoaded', () => {
             .map(slot => [slot.dataset.slotKey, {identity: slot.dataset.orbatOccupancy, occupied: slot.dataset.orbatOccupied === '1'}])
     );
 
+    // Animate only occupant content, not the card, layout or status glow.
+    const orbatTransitionTargets = (root, changedKeys) =>
+        [...root.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')]
+            .filter(slot => changedKeys.has(slot.dataset.slotKey))
+            .map(slot => slot.querySelector('.event-orbat__slot-action, .orbat-marking-player'))
+            .filter(Boolean);
+
+    const animateOrbatOccupants = (root, changedKeys, entering) => {
+        if (!changedKeys.size || document.hidden
+            || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+        return orbatTransitionTargets(root, changedKeys)
+            .filter(target => target.getClientRects().length && typeof target.animate === 'function')
+            .map(target => target.animate(
+                entering ? [{opacity: 0}, {opacity: 1}] : [{opacity: 1}, {opacity: 0}],
+                {duration: entering ? 160 : 90, easing: 'ease-out', fill: entering ? 'none' : 'forwards'}
+            ));
+    };
+
     const refreshOrbat = async (highlightRemote = false) => {
         const response = await fetch(
             `${window.location.pathname}${window.location.search}`,
@@ -305,6 +323,18 @@ document.addEventListener('DOMContentLoaded', () => {
          */
         const previousOccupancy = occupancySnapshot(currentOrbat);
         const nextOccupancy = occupancySnapshot(updatedOrbat);
+        const changedKeys = new Set([...nextOccupancy]
+            .filter(([key, occupant]) => previousOccupancy.has(key)
+                && previousOccupancy.get(key).identity !== occupant.identity)
+            .map(([key]) => key));
+        const outgoing = animateOrbatOccupants(currentOrbat, changedKeys, false);
+        if (outgoing.length) {
+            // Bounded wait: hidden tabs or cancelled animations cannot block a refresh.
+            await Promise.race([
+                Promise.allSettled(outgoing.map(animation => animation.finished)),
+                new Promise(resolve => window.setTimeout(resolve, 110)),
+            ]);
+        }
         const now = performance.now();
         // A departure is an occupied slot becoming empty without that occupant
         // appearing in another slot. A move highlights both ends in gold.
@@ -332,6 +362,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const scrollY = window.scrollY;
         currentOrbat.innerHTML = updatedOrbat.innerHTML;
         document.dispatchEvent(new CustomEvent('sqa:orbat-refreshed', {detail: {flippedGroups}}));
+        animateOrbatOccupants(currentOrbat, changedKeys, true);
         const oldMarkingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
         const newMarkingDialog = documentUpdated.querySelector('[data-event-unregister-markings-dialog]');
         if (oldMarkingDialog && newMarkingDialog) oldMarkingDialog.replaceWith(newMarkingDialog);

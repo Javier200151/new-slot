@@ -29,5 +29,9 @@ class EventOrbatChangeHighlightTest extends TestCase
         $this->assertStringContainsString('orbatHighlightDuration = 3200', $js);
         $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
         $this->assertStringContainsString('animation: orbat-slot-updated 3200ms', $css);
+        $this->assertStringContainsString('animateOrbatOccupants(currentOrbat, changedKeys, false)', $js);
+        $this->assertStringContainsString('animateOrbatOccupants(currentOrbat, changedKeys, true)', $js);
+        $this->assertStringContainsString('duration: entering ? 160 : 90', $js);
+        $this->assertStringContainsString('window.setTimeout(resolve, 110)', $js);
     }
 }
