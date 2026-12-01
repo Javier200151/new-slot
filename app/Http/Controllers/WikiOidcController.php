@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\Wiki\WikiOidcAudit;
 use App\Services\Wiki\WikiAccessPolicy;
 use App\Services\Wiki\WikiOidcJwt;
 use App\Services\Wiki\WikiLinkClient;
@@ -121,28 +122,31 @@ class WikiOidcController extends Controller
         $clientId = (string) ($request->getUser() ?: $request->input('client_id', ''));
         $secret = (string) ($request->getPassword() ?: $request->input('client_secret', ''));
         if (config('wiki_oidc.client_secret') === '' || ! hash_equals(config('wiki_oidc.client_id'), $clientId) || ! hash_equals(config('wiki_oidc.client_secret'), $secret)) {
-            return $this->error('invalid_client', 401);
+            return $this->auditedError($request, 'exchange', 'invalid_client', 401, false, 'client_authentication_failed');
         }
-        if ($request->input('grant_type') !== 'authorization_code' || $request->input('redirect_uri') !== config('wiki_oidc.redirect_uri')) {
-            return $this->error('invalid_grant');
+        if ($request->input('grant_type') !== 'authorization_code') {
+            return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'unsupported_grant');
+        }
+        if ($request->input('redirect_uri') !== config('wiki_oidc.redirect_uri')) {
+            return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'redirect_mismatch');
         }
         $code = (string) $request->input('code', '');
-        if (! preg_match('/^[A-Za-z0-9_-]{43}$/D', $code)) return $this->error('invalid_grant');
+        if (! preg_match('/^[A-Za-z0-9_-]{43}$/D', $code)) return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'invalid_code_format');
         $key = 'wiki_oidc:code:'.hash('sha256', $code);
         // Serialize redemption, including requests arriving at the same instant.
         // Requires a shared cache/lock backend across all PHP workers.
         $lock = Cache::lock('wiki_oidc:redeem:'.hash('sha256', $code), 10);
         try {
-            if (! $lock->get()) return $this->error('invalid_grant');
+            if (! $lock->get()) return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'redemption_in_progress');
             $data = Cache::pull($key);
         } finally {
             optional($lock)->release();
         }
-        if (! is_array($data) || $data['client_id'] !== $clientId || $data['redirect_uri'] !== $request->input('redirect_uri')) return $this->error('invalid_grant');
+        if (! is_array($data) || $data['client_id'] !== $clientId || $data['redirect_uri'] !== $request->input('redirect_uri')) return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'code_missing_expired_or_mismatched');
         $verifier = (string) $request->input('code_verifier', '');
-        if (! preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier) || ! hash_equals($data['challenge'], WikiOidcJwt::b64(hash('sha256', $verifier, true)))) return $this->error('invalid_grant');
+        if (! preg_match('/^[A-Za-z0-9._~-]{43,128}$/D', $verifier) || ! hash_equals($data['challenge'], WikiOidcJwt::b64(hash('sha256', $verifier, true)))) return $this->auditedError($request, 'exchange', 'invalid_grant', 400, true, 'pkce_failed');
         $user = User::find($data['user_id']);
-        if (! $user || ! $policy->canAuthenticate($user)) return $this->error('access_denied', 403);
+        if (! $user || ! $policy->canAuthenticate($user)) return $this->auditedError($request, 'exchange', 'access_denied', 403, true, 'user_not_allowed', $user);
         $now = time();
         $claims = array_merge($this->claims($user, $policy), [
 			'iss' => config('wiki_oidc.issuer'),
@@ -159,6 +163,7 @@ class WikiOidcController extends Controller
 		$idToken = $jwt->encode($claims);
         $accessToken = WikiOidcJwt::b64(random_bytes(32));
         Cache::put('wiki_oidc:access:'.hash('sha256', $accessToken), $user->getKey(), now()->addMinutes(5));
+        app(WikiOidcAudit::class)->record($request, 'exchange', 200, true, $user);
         return response()->json(['access_token' => $accessToken, 'token_type' => 'Bearer', 'expires_in' => 300, 'id_token' => $idToken, 'scope' => 'openid profile email'])->header('Cache-Control', 'no-store')->header('Pragma', 'no-cache');
     }
 
@@ -166,10 +171,11 @@ class WikiOidcController extends Controller
     {
         $this->active();
         $header = (string) $request->header('Authorization', '');
-        if (! preg_match('/^Bearer ([A-Za-z0-9_-]+)$/D', $header, $m)) return $this->error('invalid_token', 401);
+        if (! preg_match('/^Bearer ([A-Za-z0-9_-]+)$/D', $header, $m)) return $this->auditedError($request, 'userinfo', 'invalid_token', 401, false, 'invalid_bearer');
         $id = Cache::get('wiki_oidc:access:'.hash('sha256', $m[1]));
         $user = $id ? User::find($id) : null;
-        if (! $user || ! $policy->canAuthenticate($user)) return $this->error('invalid_token', 401);
+        if (! $user || ! $policy->canAuthenticate($user)) return $this->auditedError($request, 'userinfo', 'invalid_token', 401, $user !== null, 'user_missing_or_not_allowed', $user);
+        app(WikiOidcAudit::class)->record($request, 'userinfo', 200, true, $user);
         return response()->json($this->claims($user, $policy))->header('Cache-Control', 'no-store');
     }
 
@@ -183,6 +189,12 @@ class WikiOidcController extends Controller
             'email_verified' => $user->hasVerifiedEmail(),
             'groups' => $policy->oidcGroups($user),
         ];
+    }
+
+    private function auditedError(Request $request, string $operation, string $error, int $status, bool $verified, string $reason, ?User $user = null): JsonResponse
+    {
+        app(WikiOidcAudit::class)->record($request, $operation, $status, $verified, $user, $reason);
+        return $this->error($error, $status);
     }
 
     private function error(string $error, int $status = 400): JsonResponse
