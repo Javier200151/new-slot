@@ -1574,6 +1574,7 @@
 
                                                 data-slot-key="{{ $slotKey }}"
                                                 data-orbat-occupancy="{{ hash('sha256', json_encode([$assignment?->user_id, $assignment?->ally_id, $assignment?->ally_nickname])) }}"
+                                                data-orbat-occupied="{{ $slot['is_occupied'] ? '1' : '0' }}"
                                                 @if($isOrbatManager)
                                                     data-orbat-slot
                                                     data-manage-url="{{ route(

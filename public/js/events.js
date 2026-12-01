@@ -255,7 +255,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const occupancySnapshot = root => new Map(
         [...root.querySelectorAll('.event-orbat__slot[data-orbat-occupancy][data-slot-key]')]
             .filter(slot => slot.dataset.slotKey)
-            .map(slot => [slot.dataset.slotKey, slot.dataset.orbatOccupancy])
+            .map(slot => [slot.dataset.slotKey, {identity: slot.dataset.orbatOccupancy, occupied: slot.dataset.orbatOccupied === '1'}])
     );
 
     const refreshOrbat = async (highlightRemote = false) => {
@@ -306,14 +306,21 @@ document.addEventListener('DOMContentLoaded', () => {
         const previousOccupancy = occupancySnapshot(currentOrbat);
         const nextOccupancy = occupancySnapshot(updatedOrbat);
         const now = performance.now();
+        // A departure is an occupied slot becoming empty without that occupant
+        // appearing in another slot. A move highlights both ends in gold.
+        const currentIdentities = new Set([...nextOccupancy.values()]
+            .filter(occupant => occupant.occupied).map(occupant => occupant.identity));
         for (const [key, occupant] of nextOccupancy) {
-            if (previousOccupancy.has(key) && previousOccupancy.get(key) !== occupant) {
-                if (highlightRemote === true) orbatHighlights.set(key, now + orbatHighlightDuration);
-                else orbatHighlights.delete(key);
+            const previous = previousOccupancy.get(key);
+            if (previous && previous.identity !== occupant.identity) {
+                if (highlightRemote === true) {
+                    const departure = previous.occupied && !occupant.occupied && !currentIdentities.has(previous.identity);
+                    orbatHighlights.set(key, {expiry: now + orbatHighlightDuration, departure});
+                } else orbatHighlights.delete(key);
             }
         }
-        for (const [key, expiry] of orbatHighlights) {
-            if (expiry <= now || !nextOccupancy.has(key)) orbatHighlights.delete(key);
+        for (const [key, highlight] of orbatHighlights) {
+            if (highlight.expiry <= now || !nextOccupancy.has(key)) orbatHighlights.delete(key);
         }
 
         const flippedGroups = [...currentOrbat.querySelectorAll('[data-orbat-flip-card].is-marking-face')]
@@ -382,13 +389,14 @@ document.addEventListener('DOMContentLoaded', () => {
         // Highlight both faces, so a swap is visible even in tactical view.
         // Preserve the remaining duration if another refresh arrives mid-glow.
         for (const slot of currentOrbat.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')) {
-            const expiry = orbatHighlights.get(slot.dataset.slotKey);
-            const remaining = expiry ? expiry - performance.now() : 0;
+            const highlight = orbatHighlights.get(slot.dataset.slotKey);
+            const remaining = highlight ? highlight.expiry - performance.now() : 0;
             if (remaining <= 0) continue;
             slot.style.setProperty('--orbat-highlight-delay', `-${Math.max(0, orbatHighlightDuration - remaining)}ms`);
+            slot.classList.toggle('is-orbat-departure', highlight.departure);
             slot.classList.add('is-orbat-updated');
             window.setTimeout(() => {
-                slot.classList.remove('is-orbat-updated');
+                slot.classList.remove('is-orbat-updated', 'is-orbat-departure');
                 slot.style.removeProperty('--orbat-highlight-delay');
             }, remaining);
         }

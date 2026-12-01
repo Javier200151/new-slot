@@ -13,12 +13,15 @@ class EventOrbatChangeHighlightTest extends TestCase
         $css = file_get_contents(public_path('css/events.css'));
         $realtime = file_get_contents(public_path('js/event-orbat-realtime.js'));
         $this->assertStringContainsString('data-orbat-occupancy=', $view);
-        $this->assertStringContainsString('previousOccupancy.get(key) !== occupant', $js);
-        $this->assertStringContainsString('if (highlightRemote === true) orbatHighlights.set(key, now + orbatHighlightDuration)', $js);
+        $this->assertStringContainsString('previous.identity !== occupant.identity', $js);
+        $this->assertStringContainsString('if (highlightRemote === true)', $js);
         $this->assertStringContainsString('refreshOrbat(event.detail?.highlight === true)', $js);
         $this->assertStringContainsString('data.socket === api.socketId', $realtime);
         $this->assertStringContainsString('invalidate(true)', $realtime);
-        $this->assertStringContainsString('--orbat-change-glow: #ef6262', $css);
+        $this->assertStringContainsString('previous.occupied && !occupant.occupied && !currentIdentities.has(previous.identity)', $js);
+        $this->assertStringContainsString('data-orbat-occupied=', $view);
+        $this->assertStringContainsString('--orbat-change-rgb: 232, 182, 92', $css);
+        $this->assertStringContainsString('--orbat-change-rgb: 239, 98, 98', $css);
         $this->assertStringContainsString('[data-marking-row][data-slot-key]', $js);
         $this->assertStringContainsString('orbatHighlightDuration = 3200', $js);
         $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
