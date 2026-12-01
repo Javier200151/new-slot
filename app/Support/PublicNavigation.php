@@ -53,7 +53,7 @@ class PublicNavigation
         try {
             if (Schema::hasTable('pages')) {
                 Page::query()
-                    ->select(['title', 'slug', 'template', 'is_published'])
+                    ->select(['title', 'slug', 'is_published', ... (Schema::hasColumn('pages', 'template') ? ['template'] : []), ... (Schema::hasColumn('pages', 'visible_to') ? ['visible_to'] : [])])
                     ->orderBy('title')
                     ->get()
                     ->each(function (Page $page) use (&$destinations): void {
@@ -65,13 +65,12 @@ class PublicNavigation
 
                         // Normativa and FAQs already have historical fixed
                         // destinations, so avoid showing them twice.
-                        if (in_array($slug, ['normativa', 'faqs'], true)) {
-                            return;
-                        }
-
-                        $destinations['page:' . $slug] = [
+                        $key = in_array($slug, ['normativa', 'faqs'], true) ? $slug : 'page:' . $slug;
+                        $destinations[$key] = [
                             'label' => trim((string) $page->title) ?: $slug,
-                            'dynamic' => true,
+                            'dynamic' => ! in_array($slug, ['normativa', 'faqs'], true),
+                            'page_record' => true,
+                            'visible_to' => $page->visible_to,
                             'slug' => $slug,
                             'published' => (bool) $page->is_published,
                             'template' => (string) ($page->template ?? 'content'),
@@ -703,8 +702,12 @@ class PublicNavigation
 
         // Dynamic Filament pages may be prepared in the header before they
         // are published, but they must not produce a public 404 menu link.
-        if (! empty($definition['dynamic'])) {
+        if (! empty($definition['page_record'])) {
             if (! (bool) ($definition['published'] ?? false)) {
+                return false;
+            }
+
+            if (is_array($definition['visible_to'] ?? null) && ! in_array(self::currentAudience(), $definition['visible_to'], true)) {
                 return false;
             }
 

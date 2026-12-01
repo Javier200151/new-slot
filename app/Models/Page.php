@@ -17,6 +17,7 @@ class Page extends Model
         'template',
         'content',
         'is_published',
+        'visible_to',
         'created_by',
         'updated_by',
     ];
@@ -25,6 +26,7 @@ class Page extends Model
     {
         return [
             'is_published' => 'boolean',
+            'visible_to' => 'array',
         ];
     }
 
@@ -42,6 +44,24 @@ class Page extends Model
                 $page->updated_by = Auth::id();
             }
         });
+    }
+
+    public function canView(?User $user): bool
+    {
+        if (! $this->is_published) {
+            return false;
+        }
+
+        // Null is the legacy/public default. An empty list denies everyone.
+        if ($this->visible_to === null) {
+            return true;
+        }
+
+        $audience = $user
+            ? strtoupper(trim((string) $user->status?->name))
+            : \App\Support\PublicNavigation::AUDIENCE_GUEST;
+
+        return $audience !== '' && in_array($audience, $this->visible_to, true);
     }
 
     public function createdBy()

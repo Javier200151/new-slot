@@ -24,6 +24,8 @@ class PublicNavigationDynamicPagesTest extends TestCase
             $table->string('slug')->unique();
             $table->longText('content');
             $table->boolean('is_published')->default(false);
+            $table->string('template')->nullable();
+            $table->json('visible_to')->nullable();
             $table->timestamps();
             $table->softDeletes();
             $table->unsignedBigInteger('created_by')->nullable();
@@ -111,6 +113,20 @@ class PublicNavigationDynamicPagesTest extends TestCase
         $this->assertSame(route('pages.show', 'historia'), PublicNavigation::itemUrl($published));
         $this->assertTrue(PublicNavigation::canDisplayNavigationItem($published));
         $this->assertFalse(PublicNavigation::canDisplayNavigationItem($unpublished));
+    }
+
+    public function test_restricted_page_links_are_hidden_for_guests_even_for_fixed_destinations(): void
+    {
+        foreach (['normativa', 'faqs', 'interna'] as $slug) {
+            Page::query()->create([
+                'title' => $slug, 'slug' => $slug, 'content' => 'Privado',
+                'is_published' => true, 'visible_to' => ['ACTIVO'],
+            ]);
+        }
+
+        foreach (['normativa', 'faqs', 'page:interna'] as $destination) {
+            $this->assertFalse(PublicNavigation::canDisplayDestination($destination));
+        }
     }
 
     public function test_normativa_and_faqs_are_not_duplicated_as_dynamic_catalogue_pages(): void

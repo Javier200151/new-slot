@@ -60,6 +60,32 @@ class PublicPageTest extends TestCase
         $this->get('/privada')->assertNotFound();
     }
 
+    public function test_page_access_is_enforced_by_status_and_guest_selection(): void
+    {
+        $page = new Page([
+            'title' => 'Interna', 'slug' => 'interna', 'content' => 'Contenido restringido',
+            'is_published' => true, 'visible_to' => ['ACTIVO'],
+        ]);
+        Route::bind('page', fn () => $page);
+        $this->get('/interna')->assertNotFound();
+        $active = new \App\Models\User();
+        $active->setRelation('status', new \App\Models\Status(['name' => 'ACTIVO']));
+        $recruit = new \App\Models\User();
+        $recruit->setRelation('status', new \App\Models\Status(['name' => 'RECLUTA']));
+        $this->assertTrue($page->canView($active));
+        $this->assertFalse($page->canView($recruit));
+        $this->assertFalse($page->canView(new \App\Models\User()));
+        $page->visible_to = ['__guest__'];
+        $this->get('/interna')->assertOk()->assertSee('Contenido restringido');
+        $this->assertFalse($page->canView($active));
+        $page->visible_to = [];
+        $this->get('/interna')->assertNotFound();
+        $this->assertFalse($page->canView($active));
+        $page->visible_to = null;
+        $this->get('/interna')->assertOk();
+        $this->assertTrue($page->canView($recruit));
+    }
+
     public function test_specific_application_routes_take_priority_over_dynamic_pages(): void
     {
         $routes = app('router')->getRoutes();
