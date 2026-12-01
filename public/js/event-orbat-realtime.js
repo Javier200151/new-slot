@@ -2,7 +2,12 @@
     const root = document.querySelector('[data-orbat-realtime]');
     if (!root || !window.WebSocket) return;
     const channel = 'sqa.orbat.' + root.dataset.orbatRealtime;
-    const api = window.SqaOrbatRealtime = {socketId: ''};
+    const api = window.SqaOrbatRealtime = {socketId: '', connected: false};
+    const setConnected = connected => {
+        if (api.connected === connected) return;
+        api.connected = connected;
+        document.dispatchEvent(new CustomEvent('sqa:orbat-connection', {detail: {connected}}));
+    };
     let socket, reconnectTimer, refreshTimer, heartbeatTimer;
     let pending = false, highlightPending = false, running = false, subscribed = false, stopped = false;
     let retry = 1000, lastRefresh = 0;
@@ -56,10 +61,13 @@
                 send('pusher:subscribe', {channel});
             } else if (message.event === 'pusher_internal:subscription_succeeded' && message.channel === channel) {
                 subscribed = true;
+                setConnected(true);
                 retry = 1000;
                 invalidate(); // Recover changes missed while disconnected.
             } else if (message.event === 'pusher:ping') {
                 send('pusher:pong');
+            } else if (message.event === 'roulette.changed' && message.channel === channel && subscribed) {
+                invalidate(true);
             } else if (message.event === 'orbat.changed' && message.channel === channel && subscribed) {
                 if (data?.socket && data.socket === api.socketId) return;
                 invalidate(true);
@@ -70,6 +78,7 @@
             socket = null;
             api.socketId = '';
             subscribed = false;
+            setConnected(false);
             clearTimeout(heartbeatTimer);
             if (!stopped && !document.hidden) {
                 clearTimeout(reconnectTimer);

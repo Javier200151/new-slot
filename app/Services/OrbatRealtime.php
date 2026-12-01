@@ -19,6 +19,16 @@ final class OrbatRealtime
 
     public function changed(int $eventId): void
     {
+        $this->publish($eventId, 'orbat.changed');
+    }
+
+    public function rouletteChanged(int $eventId): void
+    {
+        $this->publish($eventId, 'roulette.changed');
+    }
+
+    private function publish(int $eventId, string $eventName): void
+    {
         if (! $this->enabled()) return;
 
         $socket = (string) request()->header('X-Socket-ID', '');
@@ -26,12 +36,12 @@ final class OrbatRealtime
 
         // Never notify before commit, and never make an already committed
         // inscription fail because the optional WebSocket server is offline.
-        DB::afterCommit(function () use ($eventId, $socket): void {
-            app()->terminating(function () use ($eventId, $socket): void {
+        DB::afterCommit(function () use ($eventId, $socket, $eventName): void {
+            $broadcast = function () use ($eventId, $socket, $eventName): void {
                 try {
                     Broadcast::connection('orbat_reverb')->broadcast(
                         ['sqa.orbat.'.$eventId],
-                        'orbat.changed',
+                        $eventName,
                         ['socket' => $socket, 'event_id' => $eventId],
                     );
                 } catch (\Throwable $exception) {
@@ -42,7 +52,12 @@ final class OrbatRealtime
                         }
                     } catch (\Throwable) {}
                 }
-            });
+            };
+            if (app()->runningInConsole() && ! app()->runningUnitTests() && ! request()->attributes->has('audit_correlation_id')) {
+                $broadcast();
+            } else {
+                app()->terminating($broadcast);
+            }
         });
     }
 }

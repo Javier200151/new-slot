@@ -807,6 +807,8 @@ class PublicEventController extends Controller
             'history' => view('events.partials.orbat-history', $data)->render(),
             'departure' => view('events.partials.orbat-departure', $data)->render(),
             'comments' => view('events.partials.orbat-comments', $data)->render(),
+            'roulette' => view('events.partials.orbat-roulette-lock', $data)->render(),
+            'roulette_room_id' => $data['rouletteLockRoom']?->id,
         ];
     }
 

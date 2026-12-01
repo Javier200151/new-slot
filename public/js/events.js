@@ -472,6 +472,16 @@ document.addEventListener('DOMContentLoaded', () => {
             currentOrbat.before(updatedReservations);
         }
 
+        const rouletteWatch = document.querySelector('[data-event-roulette-watch]');
+        if (rouletteWatch && Object.hasOwn(fragments, 'roulette_room_id')) {
+            const roomId = String(fragments.roulette_room_id ?? '');
+            if (rouletteWatch.dataset.rouletteRoomId !== roomId) {
+                const container = rouletteWatch.querySelector('[data-event-roulette-container]');
+                if (container) container.innerHTML = typeof fragments.roulette === 'string' ? fragments.roulette : '';
+                rouletteWatch.dataset.rouletteRoomId = roomId;
+            }
+        }
+
         window.scrollTo({left: scrollX, top: scrollY, behavior: 'instant'});
 
         // Highlight both faces, so a swap is visible even in tactical view.
@@ -2635,76 +2645,68 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const rouletteWatch = document.querySelector('[data-event-roulette-watch]');
-    const rouletteLock = document.querySelector('[data-event-roulette-lock]');
-
-    if (!rouletteWatch) {
-        return;
-    }
-
+    if (!rouletteWatch) return;
     const lockStateUrl = rouletteWatch.dataset.rouletteLockStateUrl;
-    const initiallyLocked = Boolean(rouletteLock);
-    let knownLocked = initiallyLocked;
     let checking = false;
+    let timer = null;
 
-    if (rouletteLock) {
-        const close = () => {
-            rouletteLock.classList.add('is-dismissed');
-            window.setTimeout(() => rouletteLock.remove(), 180);
-        };
+    const closeRoulettePopup = () => {
+        const popup = rouletteWatch.querySelector('[data-event-roulette-lock]');
+        if (!popup) return;
+        popup.classList.add('is-dismissed');
+        window.setTimeout(() => popup.remove(), 180);
+    };
+    document.addEventListener('click', event => {
+        if (event.target.closest('[data-event-roulette-lock-close]')) closeRoulettePopup();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeRoulettePopup();
+    });
 
-        rouletteLock.querySelectorAll('[data-event-roulette-lock-close]').forEach((button) => {
-            button.addEventListener('click', close);
-        });
-
-        document.addEventListener('keydown', (event) => {
-            if (event.key === 'Escape' && document.body.contains(rouletteLock)) {
-                close();
+    const realtimeConnected = () => window.SqaOrbatRealtime?.connected === true;
+    const stopFallback = () => { window.clearTimeout(timer); timer = null; };
+    const scheduleFallback = (delay = 15000 + Math.random() * 5000) => {
+        if (!lockStateUrl || timer !== null || realtimeConnected() || document.hidden) return;
+        timer = window.setTimeout(async () => {
+            timer = null;
+            if (realtimeConnected() || document.hidden) return;
+            if (!checking) {
+                checking = true;
+                try {
+                    const response = await fetch(lockStateUrl, {
+                        headers: {Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                    });
+                    if (response.ok && !realtimeConnected()) {
+                        const state = await response.json();
+                        if (String(state.room_id ?? '') !== (rouletteWatch.dataset.rouletteRoomId || '')) {
+                            await new Promise(resolve => document.dispatchEvent(new CustomEvent('sqa:orbat-remote-change', {
+                                detail: {highlight: true, done: resolve},
+                            })));
+                        }
+                    }
+                } catch (_) {
+                    // Backend still enforces the lock; retry only while disconnected.
+                } finally {
+                    checking = false;
+                }
             }
-        });
-    }
+            scheduleFallback();
+        }, delay);
+    };
+    document.addEventListener('sqa:orbat-connection', event => {
+        if (event.detail?.connected) stopFallback();
+        else scheduleFallback();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopFallback();
+        else scheduleFallback(1000 + Math.random() * 2000);
+    });
+    window.addEventListener('pagehide', stopFallback);
+    window.addEventListener('pageshow', () => scheduleFallback());
+    scheduleFallback();
 
-    if (!lockStateUrl) {
-        return;
-    }
-
-    window.setInterval(async () => {
-        if (checking || document.visibilityState === 'hidden') {
-            return;
-        }
-
-        checking = true;
-        try {
-            const response = await fetch(lockStateUrl, {
-                headers: {
-                    Accept: 'application/json',
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                credentials: 'same-origin',
-                cache: 'no-store',
-            });
-
-            if (!response.ok) {
-                return;
-            }
-
-            const state = await response.json();
-            const lockedNow = state.locked === true;
-
-            if (lockedNow !== knownLocked) {
-                // Si la sala acaba de crearse, recargamos para mostrar el aviso
-                // y retirar botones del ORBAT. Si acaba de terminar, recargamos
-                // para recuperar las inscripciones sin esperar al usuario.
-                window.location.reload();
-                return;
-            }
-
-            knownLocked = lockedNow;
-        } catch {
-            // El siguiente sondeo volverá a comprobar el bloqueo.
-        } finally {
-            checking = false;
-        }
-    }, 4000);
 });
 
 /*
