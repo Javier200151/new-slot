@@ -308,9 +308,16 @@ document.addEventListener('DOMContentLoaded', () => {
         // Keep comment drafts intact, but show the new automatic departure comment.
         const oldComments = document.querySelector('#comentarios');
         const newComments = documentUpdated.querySelector('#comentarios');
-        if (oldComments && newComments && !oldComments.querySelector('textarea:focus')) {
-            const draft = oldComments.querySelector('#event-comment-new')?.value || '';
-            if (!draft) oldComments.replaceWith(newComments);
+        if (oldComments && newComments) {
+            const count = oldComments.querySelector('.event-comments__header strong');
+            const newCount = newComments.querySelector('.event-comments__header strong');
+            const previousList = oldComments.querySelector('.event-comments__list, .events-empty');
+            const nextList = newComments.querySelector('.event-comments__list, .events-empty');
+            if (previousList && nextList && count?.textContent !== newCount?.textContent
+                && ![...previousList.querySelectorAll('textarea')].some(input => input.value || input === document.activeElement)) {
+                previousList.replaceWith(nextList);
+                if (count && newCount) count.textContent = newCount.textContent;
+            }
         }
 
         /*
@@ -385,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
     */
 
     const getResponseError = async (response) => {
+        if (response.status >= 500) return 'Error del servidor al modificar el ORBAT. Comprueba el estado antes de repetir.';
         try {
             const data = await response.json();
 
@@ -480,9 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         busy = true;
 
-        orbatSection.classList.add(
-            'is-orbat-busy'
-        );
+        slot.setAttribute('aria-busy', 'true');
 
         try {
             const response = await fetch(url, {
@@ -497,7 +503,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     'X-CSRF-TOKEN': csrfToken,
                 },
 
-                body: JSON.stringify(payload),
+                body: JSON.stringify({
+                    expected_target_user_id: slot.dataset.occupantUserId || null,
+                    expected_target_ally_id: slot.dataset.occupantAllyId || null,
+                    ...payload,
+                }),
             });
 
             if (!response.ok) {
@@ -536,11 +546,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return false;
 
         } finally {
-            getOrbatSection()
-                ?.classList
-                .remove(
-                    'is-orbat-busy'
-                );
+            slot.removeAttribute('aria-busy');
 
             busy = false;
         }
@@ -983,7 +989,7 @@ document.addEventListener('DOMContentLoaded', () => {
             && String(targetUserId)
                 !== String(draggedUserId)
         ) {
-            const confirmed = await window.SqaDialog.confirm(
+            const confirmed = await (window.SqaDialog?.confirm ? window.SqaDialog.confirm.bind(window.SqaDialog) : window.confirm.bind(window))(
                 `¿Está seguro de intercambiar a ${draggedUserName} con ${targetName}?`
             );
 
@@ -1387,7 +1393,7 @@ document.addEventListener('DOMContentLoaded', () => {
         /*
          * Confirmación destructiva.
          */
-        const confirmed = await window.SqaDialog.confirm(
+        const confirmed = await (window.SqaDialog?.confirm ? window.SqaDialog.confirm.bind(window.SqaDialog) : window.confirm.bind(window))(
             `¿Está seguro de eliminar a ${userName} del ORBAT?`
         );
 

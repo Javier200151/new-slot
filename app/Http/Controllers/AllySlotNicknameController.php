@@ -13,11 +13,14 @@ final class AllySlotNicknameController extends Controller
 {
     public function update(Request $request, Event $event, string $slotKey): RedirectResponse|JsonResponse
     {
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($request, $event, $slotKey) {
+        $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+        app(\App\Services\CommunityRouletteService::class)->assertEventUnlocked($event);
         // Nunca autorizar por un ally_id o evento aportado en el cuerpo de la petición.
         $slot = EventSlot::query()
             ->where('event_id', $event->getKey())
             ->where('slot_key', $slotKey)
-            ->firstOrFail();
+            ->lockForUpdate()->firstOrFail();
 
         abort_unless($event->eventStatus?->name === 'ACTIVO', 403);
         abort_unless(AllyNicknameAccess::canEdit($request->user(), $slot), 403);
@@ -36,5 +39,6 @@ final class AllySlotNicknameController extends Controller
 
         return redirect()->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Nombre de aliado actualizado.');
+        });
     }
 }

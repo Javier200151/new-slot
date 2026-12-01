@@ -33,6 +33,33 @@ class EventParticipationRegressionTest extends TestCase
         $this->assertDatabaseCount('event_slots', 1);
     }
 
+    public function test_manager_swaps_two_players_under_unique_constraint_and_rejects_stale_drag(): void
+    {
+        $this->insertVerifiedUser(11, 'Second User');
+        $this->insertVerifiedUser(12, 'Manager');
+        $orbat = json_decode(DB::table('events')->where('id', 1)->value('orbat'), true);
+        $orbat['groups'][0]['slots'][] = ['slot_key' => 'slot-alpha-2', 'name' => 'Fusilero 2', 'slot_type_id' => 1, 'visible' => true];
+        DB::table('events')->where('id', 1)->update(['orbat' => json_encode($orbat)]);
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))->assertOk();
+        $this->actingAs(User::findOrFail(11))->postJson(route('events.slots.register', [1, 'slot-alpha-2']))->assertOk();
+        \Illuminate\Support\Facades\Notification::fake();
+        $manager = User::findOrFail(12);
+        $manager->setRelation('roles', collect([(new \App\Models\Role())->forceFill(['name' => 'admin', 'guard_name' => 'web'])]));
+        $url = route('events.slots.manage', [1, 'slot-alpha-2']);
+        $this->actingAs($manager)->patchJson($url, [
+            'action' => 'move', 'user_id' => 10, 'expected_source_slot' => 'slot-alpha-1',
+            'expected_target_user_id' => 11,
+        ])->assertOk()->assertJsonPath('swapped', true);
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'slot_key' => 'slot-alpha-2', 'user_id' => 10]);
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'slot_key' => 'slot-alpha-1', 'user_id' => 11]);
+        $this->assertDatabaseHas('event_slot_history', ['user_id' => 10, 'action' => 'moved', 'to_slot_key' => 'slot-alpha-2']);
+        $this->assertDatabaseHas('event_slot_history', ['user_id' => 11, 'action' => 'moved', 'to_slot_key' => 'slot-alpha-1']);
+        $this->patchJson($url, [
+            'action' => 'move', 'user_id' => 10, 'expected_source_slot' => 'slot-alpha-1', 'expected_target_user_id' => 11,
+        ])->assertUnprocessable()->assertJsonValidationErrors('slot');
+        $this->assertDatabaseCount('event_slots', 2);
+    }
+
     public function test_reservation_is_removed_when_user_takes_a_visible_slot(): void
     {
         $user = User::query()->findOrFail(10);

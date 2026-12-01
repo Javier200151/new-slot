@@ -1575,6 +1575,7 @@
                                                         ]
                                                     ) }}"
                                                     data-occupant-user-id="{{ $assignment?->user_id }}"
+                                                    data-occupant-ally-id="{{ $assignment?->ally_id }}"
                                                     data-occupant-name="{{ $occupantName }}"
                                                 @endif
                                             >

@@ -1395,6 +1395,7 @@ class PublicEventController extends Controller
 
         'expected_source_slot' => ['nullable', 'string', 'max:255'],
         'expected_target_user_id' => ['nullable', 'integer'],
+        'expected_target_ally_id' => ['nullable', 'integer'],
         'ally_nickname' => [
             'nullable',
             'string',
@@ -1502,6 +1503,11 @@ class PublicEventController extends Controller
             ])
             ->lockForUpdate()
             ->first();
+
+        if ((array_key_exists('expected_target_user_id', $validated) && (int) $targetSlot?->user_id !== (int) $validated['expected_target_user_id'])
+            || (array_key_exists('expected_target_ally_id', $validated) && (int) $targetSlot?->ally_id !== (int) $validated['expected_target_ally_id'])) {
+            throw ValidationException::withMessages(['slot' => 'El slot ha cambiado. Comprueba el ORBAT antes de repetir la acción.']);
+        }
 
         /*
         |--------------------------------------------------------------------------
@@ -1983,8 +1989,7 @@ class PublicEventController extends Controller
         /*
          * Lo hemos soltado encima de su propio slot.
          */
-        if ((isset($validated['expected_source_slot']) && $sourceSlot->slot_key !== $validated['expected_source_slot'])
-            || (array_key_exists('expected_target_user_id', $validated) && (int) $targetSlot?->user_id !== (int) $validated['expected_target_user_id'])) {
+        if (isset($validated['expected_source_slot']) && $sourceSlot->slot_key !== $validated['expected_source_slot']) {
             throw ValidationException::withMessages(['slot' => 'El ORBAT ha cambiado. Comprueba los slots antes de repetir el movimiento.']);
         }
 
