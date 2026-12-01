@@ -32,7 +32,7 @@ class AuditRequestContext
             'correlation_id' => $correlationId,
             'ip' => $request->ip(),
             'method' => $request->method(),
-            'path' => $request->path(),
+            'path' => $request->route()?->uri() ?? '[unresolved]',
         ]);
 
         $response =
@@ -42,6 +42,25 @@ class AuditRequestContext
          * Muy útil para localizar errores desde
          * las herramientas del navegador.
          */
+        $status = $response->getStatusCode();
+        $route = $request->route();
+        $name = $route?->getName();
+        $methods = \App\Support\AuditRequestPolicy::actions($request);
+        $denied = in_array($status, [401, 403, 419, 429], true)
+            || ($status === 404 && $name === 'pages.show');
+        if ($denied || $methods !== [] || ($status >= 500 && $request->user())) {
+            app(\App\Services\AuditLogger::class)->action(
+                $denied ? 'request_denied' : 'request_action',
+                [
+                    'status' => $status,
+                    'result' => $status >= 400 ? 'rejected' : ($status >= 300 ? 'redirected' : 'responded'),
+                    'route' => $name,
+                    'actions' => $methods,
+                ],
+                security: $denied,
+            );
+        }
+
         $response->headers->set(
             'X-Correlation-ID',
             $correlationId

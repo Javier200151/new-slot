@@ -170,6 +170,9 @@ class ProfileController extends Controller
                     "profile-images/{$user->id}",
                     'public',
                 );
+            if (is_string($newImage) && $newImage !== '') {
+                app(\App\Services\FileAuditService::class)->uploaded($request->file('image')->getClientOriginalName(), 'public', $newImage, $user, 'image');
+            }
         }
 
         try {
@@ -196,7 +199,7 @@ class ProfileController extends Controller
             $user->save();
         } catch (Throwable $exception) {
             if ($newImage !== null) {
-                Storage::disk('public')->delete($newImage);
+                app(\App\Services\FileAuditService::class)->delete('public', $newImage, $user, 'image');
             }
 
             throw $exception;
@@ -207,7 +210,7 @@ class ProfileController extends Controller
             && filled($oldImage)
             && $oldImage !== $newImage
         ) {
-            Storage::disk('public')->delete($oldImage);
+            app(\App\Services\FileAuditService::class)->delete('public', $oldImage, $user, 'image');
         }
 
         if ($emailChanged) {
@@ -289,7 +292,7 @@ class ProfileController extends Controller
         $user = $request->user();
 
         if (filled($user->image)) {
-            Storage::disk('public')->delete($user->image);
+            app(\App\Services\FileAuditService::class)->delete('public', $user->image, $user, 'image');
 
             $user->forceFill([
                 'image' => null,

@@ -26,6 +26,10 @@ final class MissionControlLogDownloadController extends Controller
                 'No se pudo descargar el log solicitado.');
         }
 
+        app(\App\Services\AuditLogger::class)->action('server_log_download_started', [
+            'server' => $server, 'source' => $source, 'stored_name' => $file,
+        ]);
+
         return response()->stream(static function () use ($stream): void {
             try {
                 while (! $stream->eof()) {

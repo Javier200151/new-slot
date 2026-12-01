@@ -169,7 +169,26 @@ class AppServiceProvider extends ServiceProvider
         // Filtro central de notificaciones: cubre servicios, comandos y controladores.
         Event::listen(NotificationSending::class, [FilterInternalNotification::class, 'handle']);
 
+        \Filament\Forms\Components\FileUpload::configureUsing(function (\Filament\Forms\Components\FileUpload $component): void {
+            $component->saveUploadedFileUsing(static function (\Filament\Forms\Components\BaseFileUpload $component, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile $file): ?string {
+                $path = $component->saveUploadedFile($file);
+                if (is_string($path) && $path !== '' && $component->getDisk()->exists($path)) {
+                    $record = $component->getRecord();
+                    app(\App\Services\FileAuditService::class)->uploaded(
+                        $file->getClientOriginalName(), $component->getDiskName(), $path,
+                        $record instanceof Model && $record->exists ? $record : null,
+                        $component->getName(),
+                    );
+                }
+                return $path;
+            });
+        });
+
         $this->registerActivityEnrichment();
+
+        Event::listen(\Illuminate\Auth\Events\PasswordReset::class, function ($event): void {
+            app(AuditLogger::class)->security('password_reset', $event->user);
+        });
 
         $this->registerAuthenticationAudit();
 
@@ -219,7 +238,7 @@ class AppServiceProvider extends ServiceProvider
                  |--------------------------------------------------------------------------
                  */
 
-                if (app()->runningInConsole()) {
+                if (app()->runningInConsole() && ! request()->attributes->has('audit_correlation_id')) {
                     $activity->source =
                         ($systemProcess !== null || $automaticCommand)
                             ? 'system'
@@ -426,8 +445,10 @@ class AppServiceProvider extends ServiceProvider
                     ];
                 }
 
-                $activity->properties =
-                    collect($properties);
+                $activity->properties = collect(\App\Support\AuditRedactor::clean($properties));
+                $activity->attribute_changes = collect(\App\Support\AuditRedactor::clean(
+                    $activity->attribute_changes?->toArray() ?? []
+                ));
             }
         );
     }

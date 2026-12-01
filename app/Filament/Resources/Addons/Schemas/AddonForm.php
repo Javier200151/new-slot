@@ -39,6 +39,15 @@ class AddonForm
                     ->multiple()
                     ->relationship('dependencies', 'name', modifyQueryUsing: fn (Builder $query, ?Addon $record) => $query
                         ->when($record?->exists, fn (Builder $q) => $q->where('addons.id', '!=', $record->id)))
+                    ->saveRelationshipsUsing(function (Addon $record, $state): void {
+                        $before = $record->dependencies()->orderBy('addons.id')->pluck('addons.id')->map(fn ($id) => (int) $id)->all();
+                        $record->dependencies()->sync((array) $state);
+                        $after = $record->dependencies()->orderBy('addons.id')->pluck('addons.id')->map(fn ($id) => (int) $id)->all();
+                        if ($before !== $after) {
+                            app(\App\Services\AuditLogger::class)->change($record, 'addon_dependencies_changed',
+                                ['dependency_ids' => $before], ['dependency_ids' => $after]);
+                        }
+                    })
                     ->searchable()
                     ->preload()
                     ->helperText('Addons que deben cargarse junto a este addon.')

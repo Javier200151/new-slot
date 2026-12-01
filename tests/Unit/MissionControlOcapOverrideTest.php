@@ -13,7 +13,9 @@ class MissionControlOcapOverrideTest extends TestCase
         $view = file_get_contents(resource_path('views/filament/pages/servidores-juego.blade.php'));
         $this->assertStringContainsString('?bool $ocapOverride = null', $page);
         $this->assertStringContainsString('$ocapEnabled = $ocapOverride ?? $ocapDefault;', $page);
-        $this->assertStringContainsString("if (\$ocapException) { \$payload['ocap'] = \$ocapEnabled; }", $page);
+        $this->assertMatchesRegularExpression('~if\s*\(\$ocapException\)\s*\{\s*\$payload\[\'ocap\'\]\s*=\s*\$ocapEnabled\s*;~', $page);
+        $this->assertStringContainsString("'server_ocap_override_requested'", $page);
+        $this->assertStringContainsString("\$preflight['ocap'] !== \$ocapEnabled", $page);
         $this->assertStringContainsString("'ocap_no_confirmado'", $page);
         $this->assertStringContainsString('command.ocapOverride ?? null', $js);
         $this->assertStringContainsString('this.selectedId = activity.id; this.ocapOverride = null;', $js);

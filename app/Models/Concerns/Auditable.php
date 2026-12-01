@@ -9,6 +9,19 @@ trait Auditable
 {
     use LogsActivity;
 
+    protected static function bootAuditable(): void
+    {
+        static::created(function ($model): void {
+            app(\App\Services\FileAuditService::class)->recordChanges($model, false, true);
+        });
+        static::updated(function ($model): void {
+            app(\App\Services\FileAuditService::class)->recordChanges($model, false);
+        });
+        static::deleted(function ($model): void {
+            app(\App\Services\FileAuditService::class)->recordChanges($model, true);
+        });
+    }
+
     public function getActivitylogOptions(): LogOptions
     {
         return LogOptions::defaults()
