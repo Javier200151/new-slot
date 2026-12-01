@@ -3,7 +3,8 @@
 namespace App\Filament\Resources\Pages\Schemas;
 
 use App\Filament\Forms\BbcodeTextarea;
-use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\CheckboxList;
+use App\Support\PublicNavigation;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -40,6 +41,23 @@ class PageForm
                 Toggle::make('is_published')
                     ->label('Publicada')
                     ->default(false),
+
+                CheckboxList::make('visible_to')
+                    ->label('Quién puede ver esta página')
+                    ->options(fn (): array => PublicNavigation::audienceOptions())
+                    ->default(fn (): array => array_keys(PublicNavigation::audienceOptions()))
+                    ->afterStateHydrated(function (CheckboxList $component, mixed $state): void {
+                        if ($state === null) {
+                            $component->state(array_keys(PublicNavigation::audienceOptions()));
+                        }
+                    })
+                    ->bulkToggleable()
+                    ->columns(3)
+                    ->helperText('Solo los estados seleccionados podrán acceder a la página.')
+                    ->dehydrateStateUsing(fn (?array $state): array => array_values(array_intersect(
+                        $state ?? [], array_keys(PublicNavigation::audienceOptions())
+                    )))
+                    ->columnSpanFull(),
 
                 BbcodeTextarea::make('content')
                     ->label('Contenido')

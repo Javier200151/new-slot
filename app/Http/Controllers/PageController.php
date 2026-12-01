@@ -14,7 +14,7 @@ class PageController extends Controller
 {
     public function show(Page $page, Request $request, TreasuryService $treasuryService): View
     {
-        abort_unless($page->is_published, 404);
+        abort_unless($page->canView($request->user()), 404);
 
         $content = BbcodeMarkup::render($page->content);
 
