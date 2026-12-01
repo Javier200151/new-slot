@@ -841,6 +841,10 @@ class PublicEventController extends Controller
                 'public',
             );
 
+            if (is_string($filePath) && $filePath !== '') {
+                app(\App\Services\FileAuditService::class)->uploaded($request->file('photo')->getClientOriginalName(), 'public', $filePath, $event, 'photo');
+            }
+
             $parsed = [
                 'provider' => EventMedia::PROVIDER_LOCAL,
                 'external_id' => null,
@@ -936,7 +940,7 @@ class PublicEventController extends Controller
 
 
         if ($eventMedia->isPhoto() && filled($eventMedia->file_path)) {
-            Storage::disk('public')->delete($eventMedia->file_path);
+            app(\App\Services\FileAuditService::class)->delete('public', $eventMedia->file_path, $eventMedia, 'file_path');
         }
 
         $eventMedia->delete();

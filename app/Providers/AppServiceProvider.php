@@ -169,6 +169,21 @@ class AppServiceProvider extends ServiceProvider
         // Filtro central de notificaciones: cubre servicios, comandos y controladores.
         Event::listen(NotificationSending::class, [FilterInternalNotification::class, 'handle']);
 
+        \Filament\Forms\Components\FileUpload::configureUsing(function (\Filament\Forms\Components\FileUpload $component): void {
+            $component->saveUploadedFileUsing(static function (\Filament\Forms\Components\BaseFileUpload $component, \Livewire\Features\SupportFileUploads\TemporaryUploadedFile $file): ?string {
+                $path = $component->saveUploadedFile($file);
+                if (is_string($path) && $path !== '' && $component->getDisk()->exists($path)) {
+                    $record = $component->getRecord();
+                    app(\App\Services\FileAuditService::class)->uploaded(
+                        $file->getClientOriginalName(), $component->getDiskName(), $path,
+                        $record instanceof Model && $record->exists ? $record : null,
+                        $component->getName(),
+                    );
+                }
+                return $path;
+            });
+        });
+
         $this->registerActivityEnrichment();
 
         $this->registerAuthenticationAudit();
