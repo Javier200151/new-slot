@@ -83,6 +83,13 @@
     try {
       const result = await request(clip.candidate.vote_url, 'POST', {skulls: value});
       clip.candidate.previous_vote = Number(result.skulls);
+      // Update the gallery even if the viewer has moved to another clip.
+      document.querySelectorAll('[data-year-vote-status]').forEach(status => {
+        if (status.dataset.yearVoteStatus === String(clip.candidate.nomination_id)) {
+          status.textContent = `${result.skulls}/5 calaveras`;
+          status.classList.add('is-voted');
+        }
+      });
       if (clip === clips[index]) {
         voteLabel.textContent = `${result.skulls}/5`;
         voteSaved.hidden = false;

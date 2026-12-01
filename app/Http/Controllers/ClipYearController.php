@@ -44,7 +44,12 @@ class ClipYearController extends Controller
                 ->where('user_id', $request->user()->id)->first()
             : null;
 
-        return view('clips.year', compact('contest', 'phase', 'nominations', 'myNomination'));
+        $myVotes = $request->user() && $phase === 'voting'
+            ? ClipYearVote::query()->where('user_id', $request->user()->id)
+                ->whereIn('nomination_id', $nominations->pluck('id'))->pluck('skulls', 'nomination_id')
+            : collect();
+
+        return view('clips.year', compact('contest', 'phase', 'nominations', 'myNomination', 'myVotes'));
     }
     public function nominate(Request $request, CommunityClipService $service): RedirectResponse
     {
