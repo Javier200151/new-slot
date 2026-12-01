@@ -33,6 +33,7 @@ final class AllySlotNicknameController extends Controller
             'ally_nickname' => trim((string) ($validated['ally_nickname'] ?? '')) ?: null,
         ]);
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
         if ($request->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Nombre de aliado actualizado.']);
         }

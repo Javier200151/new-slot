@@ -44,6 +44,8 @@ class EventOrbatMarkingController extends Controller
             $validated['color_team_titles'] ?? null,
         );
 
+        if ($changed) app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
         return response()->json([
             'saved' => true,
             'changed' => $changed,

@@ -260,6 +260,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 headers: {
                     'Accept': 'text/html',
                     'X-Requested-With': 'XMLHttpRequest',
+                    'X-SQA-Orbat-Refresh': '1',
                 },
             }
         );
@@ -436,7 +437,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const response = await fetch(form.action, {
                 method: 'POST', credentials: 'same-origin',
-                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-Socket-ID': window.SqaOrbatRealtime?.socketId || ''},
                 body: new FormData(form),
             });
             if (!response.ok) throw new Error(await getResponseError(response));
@@ -454,6 +455,31 @@ document.addEventListener('DOMContentLoaded', () => {
         } finally {
             buttons.forEach(button => { button.disabled = false; });
             busy = false;
+        }
+    });
+
+    // A remote invalidation is advisory: never replace controls during editing,
+    // a drag or a pending local request. The transport retries only pending changes.
+    let remoteRefreshing = false;
+    document.addEventListener('sqa:orbat-remote-change', async event => {
+        const done = event.detail?.done;
+        if (typeof done !== 'function') return;
+        if (busy || remoteRefreshing || dragState || document.hidden
+            || document.querySelector('dialog[open], .is-marking-editing, .is-flipping')
+            || document.activeElement?.closest('[data-orbat] input, [data-orbat] select, [data-orbat] textarea, [data-orbat] [contenteditable=true]')) {
+            done(false);
+            return;
+        }
+        remoteRefreshing = true;
+        busy = true;
+        try {
+            await refreshOrbat();
+            done(true);
+        } catch (_) {
+            done(false);
+        } finally {
+            busy = false;
+            remoteRefreshing = false;
         }
     });
 
@@ -501,6 +527,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     'Content-Type': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
                     'X-CSRF-TOKEN': csrfToken,
+                    'X-Socket-ID': window.SqaOrbatRealtime?.socketId || '',
                 },
 
                 body: JSON.stringify({

@@ -38,6 +38,9 @@
 @push('scripts')
     <script src="{{ asset('js/events.js') }}?v={{ filemtime(public_path('js/events.js')) }}" defer></script>
     <script src="{{ asset('js/event-orbat-markings.js') }}?v={{ filemtime(public_path('js/event-orbat-markings.js')) }}" defer></script>
+    @if($event->eventStatus?->name === 'ACTIVO' && app(\App\Services\OrbatRealtime::class)->enabled())
+        <script src="{{ asset('js/event-orbat-realtime.js') }}?v={{ filemtime(public_path('js/event-orbat-realtime.js')) }}" defer></script>
+    @endif
     <script src="{{ asset('js/event-jump-nav.js') }}?v={{ filemtime(public_path('js/event-jump-nav.js')) }}" defer></script>
 @endpush
 
@@ -1356,6 +1359,11 @@
                 aria-labelledby="event-orbat-title"
                 data-orbat
                 data-csrf-token="{{ csrf_token() }}"
+                @if($event->eventStatus?->name === 'ACTIVO' && app(\App\Services\OrbatRealtime::class)->enabled())
+                    data-orbat-realtime="{{ $event->id }}"
+                    data-reverb-key="{{ config('orbat_realtime.key') }}"
+                    data-reverb-url="{{ config('orbat_realtime.public_url') }}"
+                @endif
             >
                 <header class="event-orbat__titlebar">
                     <span id="event-orbat-title">ORBAT</span>

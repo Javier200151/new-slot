@@ -721,7 +721,7 @@ class PublicEventController extends Controller
             ->latest('id')
             ->get();
 
-        if ($eventStatusName === 'ACTIVO' && auth()->check()) {
+        if ($eventStatusName === 'ACTIVO' && auth()->check() && ! request()->headers->has('X-SQA-Orbat-Refresh')) {
             $receiptKey = ['user_id' => auth()->id(), 'event_id' => $event->id];
             $previousReceipt = DB::table('event_view_receipts')
                 ->where($receiptKey)
@@ -1040,6 +1040,8 @@ class PublicEventController extends Controller
             );
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
         if (request()->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Te has añadido a la cola de reservas.']);
         }
@@ -1074,6 +1076,8 @@ class PublicEventController extends Controller
                 ->where('user_id', $user->id)
                 ->delete();
         });
+
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
 
         if (request()->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Has salido de la cola de reservas.']);
@@ -1243,6 +1247,8 @@ class PublicEventController extends Controller
                 ->delete();
         });
 
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
+
         if (request()->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Tu slot se ha actualizado correctamente.']);
         }
@@ -1333,6 +1339,8 @@ class PublicEventController extends Controller
 
             $eventSlot->delete();
         });
+
+        app(\App\Services\OrbatRealtime::class)->changed($event->id);
 
         if (request()->expectsJson()) {
             return response()->json(['success' => true, 'message' => 'Te has desapuntado correctamente.']);
@@ -2264,6 +2272,7 @@ class PublicEventController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    app(\App\Services\OrbatRealtime::class)->changed($event->id);
     if ($request->expectsJson()) {
         return response()->json([
             'success' => true,
