@@ -250,8 +250,57 @@ document.addEventListener('DOMContentLoaded', () => {
     |
     */
 
+    const groupMarkup = new WeakMap();
+    const orbatGroupMarkup = card => card.outerHTML;
+    const seedGroupMarkup = root => {
+        for (const card of root?.querySelectorAll('[data-orbat-flip-card]') || []) {
+            if (!groupMarkup.has(card)) groupMarkup.set(card, orbatGroupMarkup(card));
+        }
+    };
+    seedGroupMarkup(getOrbatSection());
+    document.addEventListener('sqa:orbat-markings-saved', event => {
+        if (event.detail?.card) groupMarkup.delete(event.detail.card);
+    });
+
+    // Keep unchanged group nodes and their event handlers. A changed group is
+    // replaced as a unit because tactical permissions and controls may change.
+    const patchOrbatGroups = (current, updated) => {
+        const before = current.querySelector('.event-orbat');
+        const after = updated.querySelector('.event-orbat');
+        const oldCards = before ? [...before.querySelectorAll(':scope > [data-orbat-flip-card]')] : [];
+        const newCards = after ? [...after.querySelectorAll(':scope > [data-orbat-flip-card]')] : [];
+        // Group names are not guaranteed unique. Match by ordered group index
+        // and name, and fall back safely if the structure differs.
+        if (!before || !after || oldCards.length !== newCards.length
+            || oldCards.some((card, index) => card.dataset.markingGroup !== newCards[index].dataset.markingGroup)) {
+            current.replaceChildren(...updated.childNodes);
+            seedGroupMarkup(current);
+            return;
+        }
+        for (let index = 0; index < newCards.length; index++) {
+            const oldCard = oldCards[index];
+            const newCard = newCards[index];
+            const markup = orbatGroupMarkup(newCard);
+            if (groupMarkup.get(oldCard) === markup) continue;
+            groupMarkup.set(newCard, markup);
+            oldCard.replaceWith(newCard);
+        }
+        // Header only needs replacement if the presence of tactical controls changes.
+        const oldHeader = current.querySelector(':scope > .event-orbat__titlebar');
+        const newHeader = updated.querySelector(':scope > .event-orbat__titlebar');
+        if (oldHeader && newHeader && Boolean(oldHeader.querySelector('[data-orbat-flip-all]')) !== Boolean(newHeader.querySelector('[data-orbat-flip-all]'))) {
+            oldHeader.replaceWith(newHeader);
+        }
+        const oldModal = current.querySelector('[data-orbat-assign-modal]');
+        const newModal = updated.querySelector('[data-orbat-assign-modal]');
+        if (oldModal && newModal) oldModal.replaceWith(newModal);
+        else if (oldModal) oldModal.remove();
+        else if (newModal) current.append(newModal);
+    };
+
     const orbatHighlightDuration = 3200;
     const orbatHighlights = new Map();
+    const highlightTimers = new WeakMap();
     const occupancySnapshot = root => new Map(
         [...root.querySelectorAll('.event-orbat__slot[data-orbat-occupancy][data-slot-key]')]
             .filter(slot => slot.dataset.slotKey)
@@ -359,7 +408,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .map(card => card.dataset.markingGroup);
         const scrollX = window.scrollX;
         const scrollY = window.scrollY;
-        currentOrbat.innerHTML = updatedOrbat.innerHTML;
+        patchOrbatGroups(currentOrbat, updatedOrbat);
         document.dispatchEvent(new CustomEvent('sqa:orbat-refreshed', {detail: {flippedGroups}}));
         animateOrbatOccupants(currentOrbat, changedKeys, true);
         const oldMarkingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
@@ -394,10 +443,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (currentHistory && updatedHistory) {
             const wasOpen = currentHistory.open;
 
-            currentHistory.innerHTML =
-                updatedHistory.innerHTML;
-
-            currentHistory.open = wasOpen;
+            if (currentHistory.innerHTML !== updatedHistory.innerHTML) {
+                currentHistory.innerHTML = updatedHistory.innerHTML;
+                currentHistory.open = wasOpen;
+            }
         }
 
         /*
@@ -412,7 +461,11 @@ document.addEventListener('DOMContentLoaded', () => {
             documentUpdated.querySelector('#reservas');
 
         if (currentReservations && updatedReservations) {
-            currentReservations.replaceWith(updatedReservations);
+            if (currentReservations.outerHTML !== updatedReservations.outerHTML) {
+                const wasOpen = currentReservations.querySelector('details')?.open;
+                if (wasOpen && updatedReservations.querySelector('details')) updatedReservations.querySelector('details').open = true;
+                currentReservations.replaceWith(updatedReservations);
+            }
         } else if (currentReservations) {
             currentReservations.remove();
         } else if (updatedReservations) {
@@ -431,10 +484,12 @@ document.addEventListener('DOMContentLoaded', () => {
             slot.classList.toggle('is-orbat-departure', highlight.departure);
             slot.classList.toggle('is-orbat-arrival', highlight.arrival);
             slot.classList.add('is-orbat-updated');
-            window.setTimeout(() => {
+            window.clearTimeout(highlightTimers.get(slot));
+            highlightTimers.set(slot, window.setTimeout(() => {
                 slot.classList.remove('is-orbat-updated', 'is-orbat-departure', 'is-orbat-arrival');
                 slot.style.removeProperty('--orbat-highlight-delay');
-            }, remaining);
+                highlightTimers.delete(slot);
+            }, remaining));
         }
         logOrbatTiming('Actualización DOM (incluye transición)', renderStarted);
     };

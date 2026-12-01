@@ -4,9 +4,12 @@
                 $savedMarkings = $markingsReady ? $markingService->markings($event) : [];
                 $savedGroupSettings = $markingsReady ? $markingService->groupSettings($event) : [];
                 $viewer = auth()->user();
+                $groupPermissions = $markingsReady
+                    ? $markingService->permissionsForGroups($event, $viewer, $visibleOrbatGroups->map(fn ($g) => (string) ($g['name'] ?? 'Grupo sin nombre'))->all())
+                    : [];
                 $hasMarkingCards = false;
                 foreach ($visibleOrbatGroups as $markingGroup) {
-                    $groupCanEdit = $markingsReady && $markingService->permission($event, $viewer, (string) ($markingGroup['name'] ?? ''));
+                    $groupCanEdit = $groupPermissions[(string) ($markingGroup['name'] ?? 'Grupo sin nombre')] ?? false;
                     $groupHasSaved = isset($savedGroupSettings[(string) ($markingGroup['name'] ?? '')])
                         || collect($markingGroup['slots'] ?? [])->contains(fn ($s) => isset($savedMarkings[$s['slot_key'] ?? '']));
                     if (($groupCanEdit || $groupHasSaved) && collect($markingGroup['slots'] ?? [])->isNotEmpty()) { $hasMarkingCards = true; break; }
@@ -42,7 +45,7 @@
                                 $groupName = (string) ($group['name'] ?? 'Grupo sin nombre');
                                 $groupSetting = $savedGroupSettings[$groupName] ?? null;
                                 $secondInCommandKey = $groupSetting['second_in_command_key'] ?? null;
-                                $canEditMarkings = $markingsReady && $markingService->permission($event, $viewer, $groupName);
+                                $canEditMarkings = $groupPermissions[$groupName] ?? false;
                                 $hasSavedMarkings = $groupSetting !== null
                                     || collect($group['slots'])->contains(fn ($slot) => isset($savedMarkings[$slot['slot_key'] ?? '']));
                                 $showMarkingFlip = ($canEditMarkings || $hasSavedMarkings) && $group['slots']->isNotEmpty();

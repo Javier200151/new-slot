@@ -1,12 +1,12 @@
 function initializeEventOrbatMarkings(event) {
     const root = document.querySelector('[data-orbat]');
     if (!root) return;
-    const cards = [...root.querySelectorAll('[data-orbat-flip-card]')]
+    const getCards = () => [...root.querySelectorAll('[data-orbat-flip-card]')]
         .filter(card => card.querySelector('[data-orbat-flip]'));
+    const cards = getCards();
     const allButton = root.querySelector('[data-orbat-flip-all]');
-    if (!cards.length) return;
-    if (cards.every(card => card.dataset.markingInitialized === '1')) return;
-    cards.forEach(card => { card.dataset.markingInitialized = '1'; });
+    const newCards = cards.filter(card => card.dataset.markingInitialized !== '1');
+    newCards.forEach(card => { card.dataset.markingInitialized = '1'; });
 
     const colors = {white: 'Blanco', green: 'Verde', yellow: 'Amarillo', red: 'Rojo', blue: 'Azul'};
     const colorOrder = ['red', 'blue', 'yellow', 'green', 'white'];
@@ -200,10 +200,12 @@ function initializeEventOrbatMarkings(event) {
     }
 
     function refreshGlobalButton() {
-        if (!allButton) return;
-        const all = cards.every(card => card.classList.contains('is-marking-face'));
-        allButton.textContent = all ? 'Ver ORBAT normal' : 'Ver todas las numeraciones y colores';
-        allButton.setAttribute('aria-pressed', String(all));
+        const button = root.querySelector('[data-orbat-flip-all]');
+        if (!button) return;
+        const liveCards = getCards();
+        const all = liveCards.length > 0 && liveCards.every(card => card.classList.contains('is-marking-face'));
+        button.textContent = all ? 'Ver ORBAT normal' : 'Ver todas las numeraciones y colores';
+        button.setAttribute('aria-pressed', String(all));
     }
 
     function flip(card, show, immediate = false) {
@@ -235,7 +237,7 @@ function initializeEventOrbatMarkings(event) {
         }
     }
 
-    cards.forEach(card => {
+    newCards.forEach(card => {
         const flipButton = card.querySelector('[data-orbat-flip]');
         flipButton?.addEventListener('click', () => {
             flip(card, !card.classList.contains('is-marking-face'));
@@ -353,6 +355,7 @@ function initializeEventOrbatMarkings(event) {
                     if (card.classList.contains('is-marking-face')) front.hidden = true;
                 }
                 setEditor(card, false);
+                document.dispatchEvent(new CustomEvent('sqa:orbat-markings-saved', {detail: {card}}));
                 status.textContent = data.message || 'Cambios guardados.';
             } catch (_) {
                 status.textContent = 'Error de conexión. Vuelve a intentarlo.';
@@ -361,13 +364,17 @@ function initializeEventOrbatMarkings(event) {
             }
         });
     });
-    allButton?.addEventListener('click', () => {
-        const toBack = !cards.every(card => card.classList.contains('is-marking-face'));
-        cards.forEach(card => flip(card, toBack));
-    });
+    if (allButton && allButton.dataset.markingInitialized !== '1') {
+        allButton.dataset.markingInitialized = '1';
+        allButton.addEventListener('click', () => {
+            const liveCards = getCards();
+            const toBack = !liveCards.every(card => card.classList.contains('is-marking-face'));
+            liveCards.forEach(card => flip(card, toBack));
+        });
+    }
     if (event?.type === 'sqa:orbat-refreshed') {
         const previous = new Set(event.detail?.flippedGroups || []);
-        cards.forEach(card => {
+        newCards.forEach(card => {
             if (previous.has(card.dataset.markingGroup)) flip(card, true, true);
         });
     } else if (window.location.hash === '#orbat-numeraciones') {

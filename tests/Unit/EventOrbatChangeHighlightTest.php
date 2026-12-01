@@ -33,6 +33,8 @@ class EventOrbatChangeHighlightTest extends TestCase
         $this->assertStringContainsString('animateOrbatOccupants(currentOrbat, changedKeys, true)', $js);
         $this->assertStringContainsString('duration: entering ? 160 : 90', $js);
         $this->assertStringContainsString('window.setTimeout(resolve, 110)', $js);
+        $this->assertStringContainsString('patchOrbatGroups(currentOrbat, updatedOrbat)', $js);
+        $this->assertStringContainsString('groupMarkup.get(oldCard) === markup', $js);
         $this->assertStringContainsString('Apuntando…', $js);
         $this->assertStringContainsString("logOrbatTiming('POST confirmado', mutationStarted)", $js);
         $this->assertStringContainsString("logOrbatTiming('GET fragmentos ORBAT', refreshStarted)", $js);
