@@ -9,7 +9,7 @@ class EventOrbatChangeHighlightTest extends TestCase
     public function test_all_occupancy_changes_are_highlighted_on_both_faces(): void
     {
         $js = file_get_contents(public_path('js/events.js'));
-        $view = file_get_contents(resource_path('views/events/show.blade.php'));
+        $view = file_get_contents(resource_path('views/events/partials/orbat.blade.php'));
         $css = file_get_contents(public_path('css/events.css'));
         $realtime = file_get_contents(public_path('js/event-orbat-realtime.js'));
         $this->assertStringContainsString('data-orbat-occupancy=', $view);
@@ -35,7 +35,7 @@ class EventOrbatChangeHighlightTest extends TestCase
         $this->assertStringContainsString('window.setTimeout(resolve, 110)', $js);
         $this->assertStringContainsString('Apuntando…', $js);
         $this->assertStringContainsString("logOrbatTiming('POST confirmado', mutationStarted)", $js);
-        $this->assertStringContainsString("logOrbatTiming('GET HTML', refreshStarted)", $js);
+        $this->assertStringContainsString("logOrbatTiming('GET fragmentos ORBAT', refreshStarted)", $js);
         $this->assertStringContainsString('[data-marking-exit-clear]', file_get_contents(public_path('css/event-orbat-markings.css')));
     }
 }

@@ -36,7 +36,7 @@ class EventOrbatMobileLayoutTest extends TestCase
 
     public function test_compact_comment_label_preserves_full_accessible_name(): void
     {
-        $view = file_get_contents(resource_path('views/events/show.blade.php'));
+        $view = file_get_contents(resource_path('views/events/partials/orbat.blade.php'));
 
         $this->assertIsString($view);
         $this->assertStringContainsString('data-marking-comment aria-label="Comentar esta numeración"', $view);

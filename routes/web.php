@@ -327,6 +327,9 @@ Route::get('/eventos/{event}/orbat/numeraciones.pdf',
     [\App\Http\Controllers\EventOrbatMarkingController::class, 'download'])
     ->name('events.orbat.markings.pdf');
 
+Route::get('/eventos/{event}/orbat/fragmento', [PublicEventController::class, 'orbatFragment'])
+    ->name('events.orbat.fragment');
+
 Route::get('/eventos/{event}', [PublicEventController::class, 'show'])
     ->name('events.show');
 

@@ -13,7 +13,7 @@ final class AllySlotNicknameController extends Controller
 {
     public function update(Request $request, Event $event, string $slotKey): RedirectResponse|JsonResponse
     {
-        return \Illuminate\Support\Facades\DB::transaction(function () use ($request, $event, $slotKey) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $event, $slotKey): void {
         $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
         app(\App\Services\CommunityRouletteService::class)->assertEventUnlocked($event);
         // Nunca autorizar por un ally_id o evento aportado en el cuerpo de la petición.
@@ -33,13 +33,14 @@ final class AllySlotNicknameController extends Controller
             'ally_nickname' => trim((string) ($validated['ally_nickname'] ?? '')) ?: null,
         ]);
 
+        });
+
         app(\App\Services\OrbatRealtime::class)->changed($event->id);
         if ($request->expectsJson()) {
-            return response()->json(['success' => true, 'message' => 'Nombre de aliado actualizado.']);
+            return app(PublicEventController::class)->orbatMutationResponse($event, ['success' => true, 'message' => 'Nombre de aliado actualizado.']);
         }
 
         return redirect()->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Nombre de aliado actualizado.');
-        });
     }
 }

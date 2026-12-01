@@ -1240,6 +1240,32 @@ class PublicEventsPageTest extends TestCase
             ->assertSee('rel="noopener noreferrer"', escape: false);
     }
 
+    public function test_orbat_fragment_and_mutation_return_only_permission_aware_sections(): void
+    {
+        $this->seedSlotRegistrationConfiguration();
+        DB::table('users')->insert(['id' => 11, 'nick' => 'Fragment User', 'status_id' => 1]);
+        $user = User::query()->findOrFail(11);
+
+        $this->getJson(route('events.orbat.fragment', 1))
+            ->assertOk()->assertJsonStructure(['fragments' => ['orbat', 'reservations', 'history', 'departure', 'comments']]);
+        $response = $this->actingAs($user)->withHeader('X-SQA-Orbat-Fragment', '1')
+            ->postJson(route('events.slots.register', [1, 'slot-alpha']));
+        $response->assertOk()->assertJsonPath('success', true);
+        $html = $response->json('fragments.orbat');
+        $this->assertIsString($html);
+        $this->assertStringContainsString('Fragment User', $html);
+        $this->assertStringContainsString('Desapuntarme', $html);
+        $this->assertStringNotContainsString('slot-hidden', $html);
+        $this->assertStringNotContainsString('<html', $html);
+        $this->assertStringNotContainsString('id="comentarios"', $html);
+        $this->assertDatabaseMissing('event_view_receipts', ['user_id' => 11, 'event_id' => 1]);
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'slot_key' => 'slot-alpha', 'user_id' => 11]);
+        auth()->logout();
+        $guest = $this->getJson(route('events.orbat.fragment', 1))->assertOk()->json('fragments.orbat');
+        $this->assertStringNotContainsString('data-event-unregister-form', $guest);
+        $this->assertStringNotContainsString('data-orbat-assign-modal', $guest);
+    }
+
     public function test_eligible_user_can_register_and_move_between_visible_slots(): void
     {
         $this->seedSlotRegistrationConfiguration();
