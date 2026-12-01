@@ -153,7 +153,7 @@
                 <a class="sqa-year-shortcut{{ $clipYearShortcut->phase() === 'nominations' ? ' sqa-year-shortcut--nominations' : '' }}" href="{{ route('clips.year') }}">
                     ☠ {{ $clipYearShortcut->tabText() }}
                 </a>
-                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar Clip del año" aria-expanded="false">☠</button>
+                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar Clip del año" aria-expanded="false"><span class="sqa-community-shortcuts__symbol" aria-hidden="true">☠</span><svg class="sqa-community-shortcuts__chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
         @endif
         @if($publicRaffleShortcut && ! request()->routeIs('raffles.show'))
@@ -161,7 +161,7 @@
                 <a class="sqa-raffle-shortcut{{ $publicRaffleShortcut->status === 'closed' ? ' is-closed' : '' }}" href="{{ route('raffles.show', $publicRaffleShortcut) }}">
                     🎁 {{ $publicRaffleShortcut->title }}
                 </a>
-                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar sorteo" aria-expanded="false">🎁</button>
+                <button type="button" class="sqa-community-shortcuts__handle" data-shortcut-handle aria-label="Mostrar u ocultar sorteo" aria-expanded="false"><span class="sqa-community-shortcuts__symbol" aria-hidden="true">🎁</span><svg class="sqa-community-shortcuts__chevron" aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             </div>
         @endif
     </nav>

@@ -831,9 +831,19 @@ body:has(.sqa-community-shortcuts) .sqa-fallujah__beacon {
         border: 1px solid #c58925; border-radius: 0 13px 13px 0;
         background: #30230f; color: #ffcf78; cursor: pointer;
     }
-    .sqa-community-shortcuts__handle::after { content: '‹'; font-size: 15px; line-height: 1; }
-    .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__handle::after { content: '›'; }
+    .sqa-community-shortcuts__handle { z-index: 3; box-sizing:border-box; }
+    .sqa-community-shortcuts__symbol { display:none; }
+    .sqa-community-shortcuts__handle .sqa-community-shortcuts__chevron { display:block; width:17px; height:17px; }
+    .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__chevron { transform:rotate(180deg); }
     .sqa-community-shortcuts__item.is-collapsed > a { animation: none !important; box-shadow: none; }
 }
 .sqa-community-shortcuts__handle:focus-visible { outline: 2px solid #ffb52b; outline-offset: -3px; }
 @media (prefers-reduced-motion: reduce) { .sqa-community-shortcuts__item { transition: none !important; } }
+
+@media (max-width:767px) { .sqa-community-shortcuts__chevron { display:none; } .sqa-community-shortcuts__handle { z-index:3; } }
+@media (min-width:768px) and (hover:hover) and (pointer:fine) {
+ .sqa-community-shortcuts__handle { opacity:0; transition:opacity .16s ease; }
+ .sqa-community-shortcuts__item:hover .sqa-community-shortcuts__handle,
+ .sqa-community-shortcuts__item:focus-within .sqa-community-shortcuts__handle,
+ .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__handle { opacity:1; }
+}

@@ -29,25 +29,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = document.createElement('span');
     title.className = 'event-jump-nav__title';
     title.textContent = 'SECCIONES';
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'event-jump-nav__toggle';
-    toggle.textContent = '›';
-    toggle.setAttribute('aria-label', 'Ocultar secciones del evento');
-    toggle.setAttribute('aria-expanded', 'true');
-    const links = document.createElement('div');
-    links.className = 'event-jump-nav__links';
-    links.id = 'event-jump-nav-links';
-    toggle.setAttribute('aria-controls', links.id);
-    nav.append(toggle, links);
-    links.append(title);
-    toggle.addEventListener('click', () => {
-        const collapsed = nav.classList.toggle('is-collapsed');
-        toggle.textContent = collapsed ? '‹' : '›';
-        toggle.setAttribute('aria-expanded', String(!collapsed));
-        toggle.setAttribute('aria-label', collapsed ? 'Mostrar secciones del evento' : 'Ocultar secciones del evento');
-        links.inert = collapsed;
-    });
+    nav.append(title);
 
     // Las secciones tienen padding-top (62px), por lo que alinear el nodo
     // completo deja el título demasiado abajo. Alineamos su cabecera visible.
@@ -60,7 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const topOffset = () => window.matchMedia('(max-width: 700px)').matches ? 92 : 108;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const desktop = window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)');
+    const desktop = window.matchMedia('(min-width: 1181px) and (hover: hover) and (pointer: fine)');
     const footer = document.querySelector('.landing-footer');
     let scheduled = false;
     let navigatingTo = null;
@@ -77,7 +59,7 @@ document.addEventListener('DOMContentLoaded', () => {
         full.className = 'event-jump-nav__label';
         full.textContent = section.label;
         link.append(full);
-        links.append(link);
+        nav.append(link);
         return { ...section, link, heading: visibleHeading(section.target) };
     });
 
@@ -87,9 +69,19 @@ document.addEventListener('DOMContentLoaded', () => {
         scheduled = false;
         const headerPassed = headerNav.getBoundingClientRect().bottom < 88;
         const footerReached = footer && footer.getBoundingClientRect().top < 150;
-        const visible = desktop.matches && headerPassed && !footerReached;
-        nav.hidden = !visible;
-        if (!visible) return;
+        const eligible = desktop.matches && headerPassed && !footerReached;
+        nav.hidden = !eligible;
+        if (!eligible) return;
+        // Measure the actual content column, including ORBAT. No overlap,
+        // even at browser zoom levels or split-window widths.
+        const content = eventPage.querySelector('.event-detail__container') || eventPage;
+        const contentRight = Math.max(content.getBoundingClientRect().right,
+            document.getElementById('orbat')?.getBoundingClientRect().right || 0);
+        const navRect = nav.getBoundingClientRect();
+        if (navRect.left < contentRight + 12) {
+            nav.hidden = true;
+            return;
+        }
 
         // Calcular usando los encabezados reales evita marcar Facciones
         // cuando Comunicaciones ya está visualmente en pantalla.
@@ -165,6 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
     window.addEventListener('hashchange', scheduleUpdate);
+    document.addEventListener('sqa:orbat-refreshed', scheduleUpdate);
     if (desktop.addEventListener) desktop.addEventListener('change', scheduleUpdate);
     update();
 });
