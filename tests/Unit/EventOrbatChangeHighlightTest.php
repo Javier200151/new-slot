@@ -22,6 +22,9 @@ class EventOrbatChangeHighlightTest extends TestCase
         $this->assertStringContainsString('data-orbat-occupied=', $view);
         $this->assertStringContainsString('--orbat-change-rgb: 232, 182, 92', $css);
         $this->assertStringContainsString('--orbat-change-rgb: 239, 98, 98', $css);
+        $this->assertStringContainsString('occupant.occupied && !previousIdentities.has(occupant.identity)', $js);
+        $this->assertStringContainsString("slot.classList.toggle('is-orbat-arrival', highlight.arrival)", $js);
+        $this->assertStringContainsString('--orbat-change-rgb: 82, 190, 132', $css);
         $this->assertStringContainsString('[data-marking-row][data-slot-key]', $js);
         $this->assertStringContainsString('orbatHighlightDuration = 3200', $js);
         $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);

@@ -3560,6 +3560,11 @@ border-radius: 10px;
     --orbat-change-rgb: 239, 98, 98;
 }
 
+#orbat .event-orbat__slot.is-orbat-arrival,
+#orbat .orbat-marking-row.is-orbat-arrival {
+    --orbat-change-rgb: 82, 190, 132;
+}
+
 @keyframes orbat-slot-updated {
     0%, 15% {
         box-shadow: inset 0 0 0 1px var(--orbat-change-glow),

@@ -310,12 +310,15 @@ document.addEventListener('DOMContentLoaded', () => {
         // appearing in another slot. A move highlights both ends in gold.
         const currentIdentities = new Set([...nextOccupancy.values()]
             .filter(occupant => occupant.occupied).map(occupant => occupant.identity));
+        const previousIdentities = new Set([...previousOccupancy.values()]
+            .filter(occupant => occupant.occupied).map(occupant => occupant.identity));
         for (const [key, occupant] of nextOccupancy) {
             const previous = previousOccupancy.get(key);
             if (previous && previous.identity !== occupant.identity) {
                 if (highlightRemote === true) {
                     const departure = previous.occupied && !occupant.occupied && !currentIdentities.has(previous.identity);
-                    orbatHighlights.set(key, {expiry: now + orbatHighlightDuration, departure});
+                    const arrival = occupant.occupied && !previousIdentities.has(occupant.identity);
+                    orbatHighlights.set(key, {expiry: now + orbatHighlightDuration, departure, arrival});
                 } else orbatHighlights.delete(key);
             }
         }
@@ -394,9 +397,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (remaining <= 0) continue;
             slot.style.setProperty('--orbat-highlight-delay', `-${Math.max(0, orbatHighlightDuration - remaining)}ms`);
             slot.classList.toggle('is-orbat-departure', highlight.departure);
+            slot.classList.toggle('is-orbat-arrival', highlight.arrival);
             slot.classList.add('is-orbat-updated');
             window.setTimeout(() => {
-                slot.classList.remove('is-orbat-updated', 'is-orbat-departure');
+                slot.classList.remove('is-orbat-updated', 'is-orbat-departure', 'is-orbat-arrival');
                 slot.style.removeProperty('--orbat-highlight-delay');
             }, remaining);
         }
