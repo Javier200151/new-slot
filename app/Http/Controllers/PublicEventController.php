@@ -972,7 +972,7 @@ class PublicEventController extends Controller
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
-    public function reserve(Event $event, Request $request): RedirectResponse
+    public function reserve(Event $event, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
         $user = $request->user();
@@ -1040,12 +1040,16 @@ class PublicEventController extends Controller
             );
         });
 
+        if (request()->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Te has añadido a la cola de reservas.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event).'#reservas')
             ->with('status', 'Te has añadido a la cola de reservas.');
     }
 
-    public function unreserve(Event $event, Request $request): RedirectResponse
+    public function unreserve(Event $event, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
         $user = $request->user();
@@ -1071,12 +1075,16 @@ class PublicEventController extends Controller
                 ->delete();
         });
 
+        if (request()->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Has salido de la cola de reservas.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event).'#reservas')
             ->with('status', 'Has salido de la cola de reservas.');
     }
 
-    public function registerSlot(Event $event, string $slotKey): RedirectResponse
+    public function registerSlot(Event $event, string $slotKey): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
 
@@ -1235,12 +1243,16 @@ class PublicEventController extends Controller
                 ->delete();
         });
 
+        if (request()->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Tu slot se ha actualizado correctamente.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Tu slot se ha actualizado correctamente.');
     }
 
-    public function unregisterSlot(Event $event, string $slotKey, Request $request): RedirectResponse
+    public function unregisterSlot(Event $event, string $slotKey, Request $request): RedirectResponse|JsonResponse
     {
         app(CommunityRouletteService::class)->assertEventUnlocked($event);
 
@@ -1322,6 +1334,10 @@ class PublicEventController extends Controller
             $eventSlot->delete();
         });
 
+        if (request()->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Te has desapuntado correctamente.']);
+        }
+
         return redirect()
             ->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Te has desapuntado correctamente.');
@@ -1377,6 +1393,8 @@ class PublicEventController extends Controller
             ]),
         ],
 
+        'expected_source_slot' => ['nullable', 'string', 'max:255'],
+        'expected_target_user_id' => ['nullable', 'integer'],
         'ally_nickname' => [
             'nullable',
             'string',
@@ -1965,6 +1983,11 @@ class PublicEventController extends Controller
         /*
          * Lo hemos soltado encima de su propio slot.
          */
+        if ((isset($validated['expected_source_slot']) && $sourceSlot->slot_key !== $validated['expected_source_slot'])
+            || (array_key_exists('expected_target_user_id', $validated) && (int) $targetSlot?->user_id !== (int) $validated['expected_target_user_id'])) {
+            throw ValidationException::withMessages(['slot' => 'El ORBAT ha cambiado. Comprueba los slots antes de repetir el movimiento.']);
+        }
+
         if ($sourceSlot->slot_key === $slotKey) {
             return [
                 'action' => 'move',
@@ -2006,6 +2029,8 @@ class PublicEventController extends Controller
         |--------------------------------------------------------------------------
         */
 
+        $sourceColor = $sourceSlot->occupantStatusColor();
+
         if ($targetSlot?->user_id) {
             $targetUserId = (int) $targetSlot->user_id;
 
@@ -2021,20 +2046,22 @@ class PublicEventController extends Controller
              * Los registros EventSlot permanecen vinculados
              * a sus respectivos slots.
              */
-            $sourceColor = $sourceSlot->occupantStatusColor();
             $targetColor = $targetSlot->occupantStatusColor();
 
+            // MySQL enforces one user per event. Release the source temporarily
+            // inside the transaction, then write both final model changes.
+            DB::table('event_slots')->where('id', $sourceSlot->id)->update(['user_id' => null]);
             $sourceSlot->retainExplicitStatusColor = true;
             $targetSlot->retainExplicitStatusColor = true;
-            $sourceSlot->forceFill([
-                'status_color_snapshot' => $targetColor,
-                'user_id' => $targetUserId,
-                'ally_id' => null,
-            ])->save();
-
             $targetSlot->forceFill([
                 'status_color_snapshot' => $sourceColor,
                 'user_id' => $userId,
+                'ally_id' => null,
+            ])->save();
+
+            $sourceSlot->forceFill([
+                'status_color_snapshot' => $targetColor,
+                'user_id' => $targetUserId,
                 'ally_id' => null,
             ])->save();
 

@@ -1,10 +1,12 @@
-document.addEventListener('DOMContentLoaded', () => {
+function initializeEventOrbatMarkings(event) {
     const root = document.querySelector('[data-orbat]');
     if (!root) return;
     const cards = [...root.querySelectorAll('[data-orbat-flip-card]')]
         .filter(card => card.querySelector('[data-orbat-flip]'));
     const allButton = root.querySelector('[data-orbat-flip-all]');
     if (!cards.length) return;
+    if (cards.every(card => card.dataset.markingInitialized === '1')) return;
+    cards.forEach(card => { card.dataset.markingInitialized = '1'; });
 
     const colors = {white: 'Blanco', green: 'Verde', yellow: 'Amarillo', red: 'Rojo', blue: 'Azul'};
     const colorOrder = ['red', 'blue', 'yellow', 'green', 'white'];
@@ -204,7 +206,7 @@ document.addEventListener('DOMContentLoaded', () => {
         allButton.setAttribute('aria-pressed', String(all));
     }
 
-    function flip(card, show) {
+    function flip(card, show, immediate = false) {
         const back = backOf(card);
         if (!back || card.classList.contains('is-flipping')) return;
         if (!show && editing(card)) restoreEditor(card);
@@ -224,7 +226,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             refreshGlobalButton();
         };
-        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (immediate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             finish();
         } else {
             card.classList.add('is-flipping');
@@ -362,8 +364,16 @@ document.addEventListener('DOMContentLoaded', () => {
         const toBack = !cards.every(card => card.classList.contains('is-marking-face'));
         cards.forEach(card => flip(card, toBack));
     });
-    if (window.location.hash === '#orbat-numeraciones') {
+    if (event?.type === 'sqa:orbat-refreshed') {
+        const previous = new Set(event.detail?.flippedGroups || []);
+        cards.forEach(card => {
+            if (previous.has(card.dataset.markingGroup)) flip(card, true, true);
+        });
+    } else if (window.location.hash === '#orbat-numeraciones') {
         cards.forEach(card => flip(card, true));
         document.getElementById('orbat')?.scrollIntoView();
     }
-});
+    refreshGlobalButton();
+}
+document.addEventListener('DOMContentLoaded', initializeEventOrbatMarkings);
+document.addEventListener('sqa:orbat-refreshed', initializeEventOrbatMarkings);

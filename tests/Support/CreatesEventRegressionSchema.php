@@ -112,6 +112,7 @@ trait CreatesEventRegressionSchema
             $table->foreignId('updated_by')->nullable();
             $table->timestamps();
             $table->unique(['event_id', 'slot_key']);
+            $table->unique(['event_id', 'user_id']);
         });
 
         Schema::create('event_orbat_markings', function (Blueprint $table): void {

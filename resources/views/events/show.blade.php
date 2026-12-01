@@ -1269,13 +1269,13 @@
                                         @if($currentUserSlot)
                                             <span class="event-reservations__already">Ya estás apuntado en el ORBAT</span>
                                         @elseif($currentUserReservation)
-                                            <form method="POST" action="{{ route('events.reservations.destroy', $event) }}">
+                                            <form method="POST" action="{{ route('events.reservations.destroy', $event) }}" data-orbat-mutation>
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="event-reservations__button event-reservations__button--outline">Salir de reserva</button>
                                             </form>
                                         @elseif($canAcceptReservations && $currentUserCanReserve)
-                                            <form method="POST" action="{{ route('events.reservations.store', $event) }}">
+                                            <form method="POST" action="{{ route('events.reservations.store', $event) }}" data-orbat-mutation>
                                                 @csrf
                                                 <button type="submit" class="event-reservations__button">Reservar</button>
                                             </form>
@@ -1564,9 +1564,9 @@
                                                     'is-owned' => $slot['is_owned_by_user'],
                                                 ])
 
+                                                data-slot-key="{{ $slotKey }}"
                                                 @if($isOrbatManager)
                                                     data-orbat-slot
-                                                    data-slot-key="{{ $slotKey }}"
                                                     data-manage-url="{{ route(
                                                         'events.slots.manage',
                                                         [
@@ -1639,7 +1639,7 @@
                                                                                 $slotKey,
                                                                             ]
                                                                         ) }}"
-                                                                        data-event-unregister-form
+                                                                        data-event-unregister-form data-orbat-mutation
                                                                         data-slot-name="{{ $slot['name'] ?? 'Slot sin nombre' }}"
                                                                         class="event-orbat__self-unregister-form"
                                                                     >
@@ -1701,7 +1701,7 @@
                                                                     </span>
                                                                     <span class="sr-only">Editar nick de aliado {{ $assignment->ally->name }}</span>
                                                                 </summary>
-                                                                <form action="{{ route('events.slots.ally-nickname', [$event, $slotKey]) }}" method="POST" class="event-orbat__ally-nickname-form" style="display:flex;align-items:center;gap:5px;margin-top:7px;flex-wrap:wrap;">
+                                                                <form action="{{ route('events.slots.ally-nickname', [$event, $slotKey]) }}" method="POST" data-orbat-mutation class="event-orbat__ally-nickname-form" style="display:flex;align-items:center;gap:5px;margin-top:7px;flex-wrap:wrap;">
                                                                     @csrf
                                                                     @method('PATCH')
                                                                     <label class="sr-only" for="ally-nickname-{{ $assignment->id }}">Nombre del jugador de {{ $assignment->ally->name }}</label>
@@ -1782,7 +1782,7 @@
                                                                             $slotKey,
                                                                         ]
                                                                     ) }}"
-                                                                    data-event-unregister-form
+                                                                    data-event-unregister-form data-orbat-mutation
                                                                     data-slot-name="{{ $slot['name'] ?? 'Slot sin nombre' }}"
                                                                 >
                                                                     @csrf
@@ -1815,6 +1815,7 @@
                                                                         $slotKey,
                                                                     ]
                                                                 ) }}"
+                                                                data-orbat-mutation
                                                             >
                                                                 @csrf
 

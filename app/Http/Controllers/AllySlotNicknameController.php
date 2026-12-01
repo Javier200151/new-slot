@@ -6,11 +6,12 @@ use App\Models\Event;
 use App\Models\EventSlot;
 use App\Support\AllyNicknameAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 final class AllySlotNicknameController extends Controller
 {
-    public function update(Request $request, Event $event, string $slotKey): RedirectResponse
+    public function update(Request $request, Event $event, string $slotKey): RedirectResponse|JsonResponse
     {
         // Nunca autorizar por un ally_id o evento aportado en el cuerpo de la petición.
         $slot = EventSlot::query()
@@ -28,6 +29,10 @@ final class AllySlotNicknameController extends Controller
         $slot->update([
             'ally_nickname' => trim((string) ($validated['ally_nickname'] ?? '')) ?: null,
         ]);
+
+        if ($request->expectsJson()) {
+            return response()->json(['success' => true, 'message' => 'Nombre de aliado actualizado.']);
+        }
 
         return redirect()->to(route('events.show', $event) . '#orbat')
             ->with('status', 'Nombre de aliado actualizado.');

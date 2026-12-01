@@ -294,7 +294,24 @@ document.addEventListener('DOMContentLoaded', () => {
          *
          * La página NO se recarga.
          */
+        const flippedGroups = [...currentOrbat.querySelectorAll('[data-orbat-flip-card].is-marking-face')]
+            .map(card => card.dataset.markingGroup);
+        const scrollX = window.scrollX;
+        const scrollY = window.scrollY;
         currentOrbat.innerHTML = updatedOrbat.innerHTML;
+        document.dispatchEvent(new CustomEvent('sqa:orbat-refreshed', {detail: {flippedGroups}}));
+        const oldMarkingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
+        const newMarkingDialog = documentUpdated.querySelector('[data-event-unregister-markings-dialog]');
+        if (oldMarkingDialog && newMarkingDialog) oldMarkingDialog.replaceWith(newMarkingDialog);
+        else if (oldMarkingDialog) oldMarkingDialog.remove();
+        else if (newMarkingDialog) document.querySelector('[data-event-unregister-dialog]')?.before(newMarkingDialog);
+        // Keep comment drafts intact, but show the new automatic departure comment.
+        const oldComments = document.querySelector('#comentarios');
+        const newComments = documentUpdated.querySelector('#comentarios');
+        if (oldComments && newComments && !oldComments.querySelector('textarea:focus')) {
+            const draft = oldComments.querySelector('#event-comment-new')?.value || '';
+            if (!draft) oldComments.replaceWith(newComments);
+        }
 
         /*
          * Actualizamos también el historial de movimientos.
@@ -331,13 +348,15 @@ document.addEventListener('DOMContentLoaded', () => {
             );
         }
 
+        window.scrollTo({left: scrollX, top: scrollY, behavior: 'instant'});
+
         /*
          * Pequeño destello sobre el slot modificado.
          */
         if (highlightSlotKey) {
             const newTarget = [
                 ...currentOrbat.querySelectorAll(
-                    '[data-orbat-slot]'
+                    '[data-slot-key]'
                 ),
             ].find(
                 (slot) =>
@@ -384,7 +403,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return data.message
                 ?? 'No se pudo modificar el ORBAT.';
         } catch {
-            return 'No se pudo modificar el ORBAT.';
+            return `No se pudo modificar el ORBAT (HTTP ${response.status}).`;
         }
     };
 
@@ -393,6 +412,42 @@ document.addEventListener('DOMContentLoaded', () => {
     | PATCH al backend
     |--------------------------------------------------------------------------
     */
+
+    document.addEventListener('submit', async event => {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !form.matches('[data-orbat-mutation]')) return;
+        event.preventDefault();
+        if (busy) {
+            showOrbatToast('Ya hay un cambio en curso.', true);
+            return;
+        }
+        busy = true;
+        const buttons = [...form.querySelectorAll('button')];
+        buttons.forEach(button => { button.disabled = true; });
+        const slotKey = form.closest('.event-orbat__slot')?.dataset.slotKey || null;
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', credentials: 'same-origin',
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                body: new FormData(form),
+            });
+            if (!response.ok) throw new Error(await getResponseError(response));
+            const data = await response.json();
+            try {
+                await refreshOrbat(slotKey);
+            } catch (_) {
+                showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
+                return;
+            }
+            showOrbatToast(data.message || 'ORBAT actualizado correctamente.');
+        } catch (error) {
+            try { await refreshOrbat(); } catch (_) {}
+            showOrbatToast(error.message || 'No se pudo confirmar el cambio.', true);
+        } finally {
+            buttons.forEach(button => { button.disabled = false; });
+            busy = false;
+        }
+    });
 
     const sendOrbatAction = async (
         slot,
@@ -454,9 +509,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const data =
                 await response.json();
 
-            await refreshOrbat(
-                highlightSlotKey
-            );
+            try {
+                await refreshOrbat(highlightSlotKey);
+            } catch (error) {
+                showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
+                return true;
+            }
 
             showOrbatToast(
                 data.message
@@ -467,6 +525,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         } catch (error) {
             console.error(error);
+            try { await refreshOrbat(); } catch (_) { /* preserve original error */ }
 
             showOrbatToast(
                 error.message
@@ -875,6 +934,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const sourceSlotKey = dragState.sourceSlotKey;
         const draggedUserId = dragState.userId;
         const draggedUserName =
             dragState.userName;
@@ -947,6 +1007,8 @@ document.addEventListener('DOMContentLoaded', () => {
             {
                 action: 'move',
                 user_id: draggedUserId,
+                expected_source_slot: sourceSlotKey,
+                expected_target_user_id: targetUserId || null,
             },
             targetSlotKey
         );
@@ -2548,7 +2610,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const slotLabel = dialog.querySelector('[data-event-unregister-slot]');
     const confirmButton = dialog.querySelector('[data-event-unregister-confirm]');
     const cancelButtons = dialog.querySelectorAll('[data-event-unregister-cancel]');
-    const markingDialog = document.querySelector('[data-event-unregister-markings-dialog]');
+    const getMarkingDialog = () => document.querySelector('[data-event-unregister-markings-dialog]');
     let activeForm = null;
 
     const openReasonDialog = (form, clearMarkings = false) => {
@@ -2562,41 +2624,31 @@ document.addEventListener('DOMContentLoaded', () => {
         window.requestAnimationFrame(() => textarea?.focus());
     };
 
-    const resetGroups = (() => {
-        try {
-            const data = JSON.parse(markingDialog?.dataset.markingResetGroups || '[]');
-            return Array.isArray(data) ? data : [];
-        } catch (_) { return []; }
-    })();
-    markingDialog?.querySelector('[data-marking-exit-clear]')?.addEventListener('click', () => {
-        markingDialog.close();
-        if (activeForm) openReasonDialog(activeForm, true);
+    document.addEventListener('click', event => {
+        const markingDialog = getMarkingDialog();
+        const action = event.target.closest('[data-marking-exit-clear], [data-marking-exit-keep], [data-marking-exit-cancel]');
+        if (action && markingDialog?.contains(action)) {
+            markingDialog.close();
+            if (action.matches('[data-marking-exit-cancel]')) { activeForm = null; return; }
+            if (activeForm) openReasonDialog(activeForm, action.matches('[data-marking-exit-clear]'));
+            return;
+        }
+        const button = event.target.closest('[data-event-unregister-open]');
+        if (!button) return;
+        const form = button.closest('[data-event-unregister-form]');
+        if (!form) return;
+        let resetGroups = [];
+        try { resetGroups = JSON.parse(markingDialog?.dataset.markingResetGroups || '[]'); } catch (_) {}
+        if (markingDialog && resetGroups.length > 0) {
+            activeForm = form;
+            markingDialog.showModal();
+            return;
+        }
+        openReasonDialog(form, false);
     });
-    markingDialog?.querySelector('[data-marking-exit-keep]')?.addEventListener('click', () => {
-        markingDialog.close();
-        if (activeForm) openReasonDialog(activeForm, false);
-    });
-    markingDialog?.querySelectorAll('[data-marking-exit-cancel]').forEach(button => {
-        button.addEventListener('click', () => { activeForm = null; markingDialog.close(); });
-    });
-    markingDialog?.addEventListener('cancel', () => { activeForm = null; });
-
-    document.querySelectorAll('[data-event-unregister-open]').forEach((button) => {
-        button.addEventListener('click', () => {
-            const form = button.closest('[data-event-unregister-form]');
-
-            if (!form) {
-                return;
-            }
-
-            if (markingDialog && resetGroups.length > 0) {
-                activeForm = form;
-                markingDialog.showModal();
-                return;
-            }
-            openReasonDialog(form, false);
-        });
-    });
+    document.addEventListener('cancel', event => {
+        if (event.target === getMarkingDialog()) activeForm = null;
+    }, true);
 
     textarea?.addEventListener('input', () => textarea.setCustomValidity(''));
 
@@ -2630,8 +2682,10 @@ document.addEventListener('DOMContentLoaded', () => {
             reasonInput.value = reason;
         }
 
-        confirmButton.disabled = true;
-        activeForm.submit();
+        const form = activeForm;
+        activeForm = null;
+        dialog.close();
+        form.requestSubmit();
     });
 });
 

@@ -22,6 +22,17 @@ class EventParticipationRegressionTest extends TestCase
         $this->insertActiveEvent();
     }
 
+    public function test_json_registration_keeps_first_occupant_and_returns_conflict(): void
+    {
+        $this->insertVerifiedUser(11, 'Second User');
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))
+            ->assertOk()->assertJsonPath('success', true);
+        $this->actingAs(User::findOrFail(11))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))
+            ->assertUnprocessable()->assertJsonValidationErrors('slot');
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'slot_key' => 'slot-alpha-1', 'user_id' => 10]);
+        $this->assertDatabaseCount('event_slots', 1);
+    }
+
     public function test_reservation_is_removed_when_user_takes_a_visible_slot(): void
     {
         $user = User::query()->findOrFail(10);
