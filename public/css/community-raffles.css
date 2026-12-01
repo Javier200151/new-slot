@@ -819,3 +819,21 @@ body:has(.sqa-community-shortcuts) .sqa-fallujah__beacon {
 .sqa-raffle-page .sqa-raffle-stage canvas { max-width: 100%; }
 .sqa-raffle-spin-error { max-width: 580px; margin: 12px auto; line-height: 1.5; }
 .sqa-raffle-spin-error[hidden] { display: none !important; }
+
+/* Desktop community notices: slide to the left without hiding their handle. */
+@media (min-width: 768px) {
+    .sqa-community-shortcuts__item { transition: transform .22s ease; }
+    .sqa-community-shortcuts__item.is-collapsed { transform: translateX(calc(-100% + 28px)); }
+    .sqa-community-shortcuts__item > a { padding-right: 40px; }
+    .sqa-community-shortcuts__handle {
+        display: grid; place-items: center; position: absolute;
+        inset: 0 0 0 auto; width: 28px; padding: 0;
+        border: 1px solid #c58925; border-radius: 0 13px 13px 0;
+        background: #30230f; color: #ffcf78; cursor: pointer;
+    }
+    .sqa-community-shortcuts__handle::after { content: '‹'; font-size: 15px; line-height: 1; }
+    .sqa-community-shortcuts__item.is-collapsed .sqa-community-shortcuts__handle::after { content: '›'; }
+    .sqa-community-shortcuts__item.is-collapsed > a { animation: none !important; box-shadow: none; }
+}
+.sqa-community-shortcuts__handle:focus-visible { outline: 2px solid #ffb52b; outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) { .sqa-community-shortcuts__item { transition: none !important; } }

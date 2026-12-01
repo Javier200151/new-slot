@@ -75,9 +75,18 @@
     .event-jump-nav__title { padding-inline: 6px; }
     .event-jump-nav__link { padding: 6px; font-size: 10px; min-height: 31px; }
 }
-@media (max-width: 1180px), (hover: none), (pointer: coarse) {
+@media (max-width: 767px), (hover: none), (pointer: coarse) {
     .event-jump-nav { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {
     .event-jump-nav, .event-jump-nav__link { transition: none; }
 }
+
+/* Independent desktop section tab. Keep scrolling inside links, not the handle. */
+.event-jump-nav { overflow:visible; transition:transform .22s ease, opacity .2s ease, border-color .2s ease; }
+.event-jump-nav__links { display:flex; flex-direction:column; gap:4px; max-height:min(65vh,calc(100vh - 130px)); overflow:auto; scrollbar-width:thin; }
+.event-jump-nav__toggle { position:absolute; right:100%; top:8px; width:26px; height:44px; padding:0; border:1px solid #485263; border-radius:8px 0 0 8px; background:#10151d; color:#e7bd72; font:700 19px/1 system-ui; cursor:pointer; }
+.event-jump-nav__toggle:focus-visible { outline:2px solid #e9a12e; outline-offset:-3px; }
+.event-jump-nav.is-collapsed { right:0; transform:translateX(100%); box-shadow:none; opacity:1; }
+.event-jump-nav.is-collapsed .event-jump-nav__links { visibility:hidden; }
+@media(prefers-reduced-motion:reduce){.event-jump-nav{transition:none!important}}

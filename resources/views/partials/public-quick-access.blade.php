@@ -7,7 +7,7 @@
 @if($quickAccessItems !== [])
     <link rel="stylesheet" href="{{ asset('css/quick-access.css') }}?v={{ filemtime(public_path('css/quick-access.css')) }}">
     <nav class="sqa-quick-access sqa-quick-access--{{ $quickAccessConfig['position'] }}" aria-label="Accesos rápidos" data-quick-access>
-        <button type="button" class="sqa-quick-access__toggle" data-quick-access-toggle aria-controls="sqa-quick-access-links" aria-expanded="false" aria-label="Mostrar accesos rápidos" title="Accesos rápidos">
+        <button type="button" class="sqa-quick-access__toggle" data-quick-access-toggle aria-controls="sqa-quick-access-links" aria-expanded="false" aria-label="Mostrar u ocultar accesos rápidos" title="Accesos rápidos">
             <svg aria-hidden="true" viewBox="0 0 24 24"><use href="{{ asset('images/quick-access-icons.svg') }}#sqa-squares-2x2"></use></svg>
         </button>
         <div id="sqa-quick-access-links" class="sqa-quick-access__links">

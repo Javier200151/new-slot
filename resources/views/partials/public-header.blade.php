@@ -172,13 +172,24 @@
                 document.querySelectorAll('[data-shortcut-item]').forEach(function (item) {
                     var handle = item.querySelector('[data-shortcut-handle]');
                     var link = item.querySelector('a');
+                    var desktopOpen = true;
+                    var mobileOpen = false;
                     var startX = null;
                     var startY = null;
                     var moved = false;
-                    function setOpen(open) {
+                    function renderOpen() {
+                        var open = mobile.matches ? mobileOpen : desktopOpen;
                         item.classList.toggle('is-open', open);
+                        item.classList.toggle('is-collapsed', !open);
                         handle.setAttribute('aria-expanded', String(open));
+                        link.inert = !open;
                     }
+                    function setOpen(open) {
+                        if (mobile.matches) mobileOpen = open;
+                        else desktopOpen = open;
+                        renderOpen();
+                    }
+                    renderOpen();
                     handle.addEventListener('click', function () {
                         if (!moved) setOpen(!item.classList.contains('is-open'));
                         moved = false;
@@ -207,9 +218,7 @@
                             if (!moved) setOpen(true);
                         }
                     });
-                    window.addEventListener('resize', function () {
-                        if (!mobile.matches) setOpen(false);
-                    });
+                    mobile.addEventListener('change', renderOpen);
                 });
             });
         </script>

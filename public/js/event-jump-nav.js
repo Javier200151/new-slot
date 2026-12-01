@@ -29,7 +29,25 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = document.createElement('span');
     title.className = 'event-jump-nav__title';
     title.textContent = 'SECCIONES';
-    nav.append(title);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'event-jump-nav__toggle';
+    toggle.textContent = '›';
+    toggle.setAttribute('aria-label', 'Ocultar secciones del evento');
+    toggle.setAttribute('aria-expanded', 'true');
+    const links = document.createElement('div');
+    links.className = 'event-jump-nav__links';
+    links.id = 'event-jump-nav-links';
+    toggle.setAttribute('aria-controls', links.id);
+    nav.append(toggle, links);
+    links.append(title);
+    toggle.addEventListener('click', () => {
+        const collapsed = nav.classList.toggle('is-collapsed');
+        toggle.textContent = collapsed ? '‹' : '›';
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+        toggle.setAttribute('aria-label', collapsed ? 'Mostrar secciones del evento' : 'Ocultar secciones del evento');
+        links.inert = collapsed;
+    });
 
     // Las secciones tienen padding-top (62px), por lo que alinear el nodo
     // completo deja el título demasiado abajo. Alineamos su cabecera visible.
@@ -42,7 +60,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const topOffset = () => window.matchMedia('(max-width: 700px)').matches ? 92 : 108;
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const desktop = window.matchMedia('(min-width: 1181px) and (hover: hover) and (pointer: fine)');
+    const desktop = window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)');
     const footer = document.querySelector('.landing-footer');
     let scheduled = false;
     let navigatingTo = null;
@@ -59,7 +77,7 @@ document.addEventListener('DOMContentLoaded', () => {
         full.className = 'event-jump-nav__label';
         full.textContent = section.label;
         link.append(full);
-        nav.append(link);
+        links.append(link);
         return { ...section, link, heading: visibleHeading(section.target) };
     });
 
