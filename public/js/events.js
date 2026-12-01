@@ -276,7 +276,13 @@ document.addEventListener('DOMContentLoaded', () => {
             ));
     };
 
+    const orbatTimingEnabled = () => new URLSearchParams(location.search).get('orbat_debug') === '1';
+    const logOrbatTiming = (phase, started) => {
+        if (orbatTimingEnabled()) console.debug(`[ORBAT] ${phase}: ${Math.round(performance.now() - started)} ms`);
+    };
+
     const refreshOrbat = async (highlightRemote = false) => {
+        const refreshStarted = performance.now();
         const response = await fetch(
             `${window.location.pathname}${window.location.search}`,
             {
@@ -298,6 +304,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const html = await response.text();
+        logOrbatTiming('GET HTML', refreshStarted);
+        const renderStarted = performance.now();
 
         const parser = new DOMParser();
         const documentUpdated = parser.parseFromString(
@@ -435,6 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 slot.style.removeProperty('--orbat-highlight-delay');
             }, remaining);
         }
+        logOrbatTiming('Actualización DOM (incluye transición)', renderStarted);
     };
 
     /*
@@ -483,8 +492,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         busy = true;
         const buttons = [...form.querySelectorAll('button')];
+        const states = buttons.map(button => ({button, disabled: button.disabled, text: button.textContent}));
+        const registration = form.querySelector('.event-orbat__register-button');
         buttons.forEach(button => { button.disabled = true; });
-        const slotKey = form.closest('.event-orbat__slot')?.dataset.slotKey || null;
+        form.setAttribute('aria-busy', 'true');
+        if (registration) registration.textContent = registration.textContent.includes('Cambiar') ? 'Cambiando…' : 'Apuntando…';
+        const mutationStarted = performance.now();
         try {
             const response = await fetch(form.action, {
                 method: 'POST', credentials: 'same-origin',
@@ -493,18 +506,24 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             if (!response.ok) throw new Error(await getResponseError(response));
             const data = await response.json();
+            logOrbatTiming('POST confirmado', mutationStarted);
+            if (registration) registration.textContent = 'Confirmado';
+            showOrbatToast(data.message || 'ORBAT actualizado correctamente.');
             try {
                 await refreshOrbat();
             } catch (_) {
                 showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
                 return;
             }
-            showOrbatToast(data.message || 'ORBAT actualizado correctamente.');
         } catch (error) {
-            try { await refreshOrbat(); } catch (_) {}
             showOrbatToast(error.message || 'No se pudo confirmar el cambio.', true);
+            try { await refreshOrbat(); } catch (_) {}
         } finally {
-            buttons.forEach(button => { button.disabled = false; });
+            states.forEach(({button, disabled, text}) => {
+                button.disabled = disabled;
+                if (button === registration) button.textContent = text;
+            });
+            form.removeAttribute('aria-busy');
             busy = false;
         }
     });
@@ -566,6 +585,7 @@ document.addEventListener('DOMContentLoaded', () => {
         busy = true;
 
         slot.setAttribute('aria-busy', 'true');
+        const mutationStarted = performance.now();
 
         try {
             const response = await fetch(url, {
@@ -596,6 +616,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const data =
                 await response.json();
+            logOrbatTiming('PATCH confirmado', mutationStarted);
+            showOrbatToast(data.message ?? 'ORBAT actualizado correctamente.');
 
             try {
                 await refreshOrbat();
@@ -603,11 +625,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
                 return true;
             }
-
-            showOrbatToast(
-                data.message
-                ?? 'ORBAT actualizado correctamente.'
-            );
 
             return true;
 
