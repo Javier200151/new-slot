@@ -258,7 +258,7 @@ document.addEventListener('DOMContentLoaded', () => {
             .map(slot => [slot.dataset.slotKey, slot.dataset.orbatOccupancy])
     );
 
-    const refreshOrbat = async () => {
+    const refreshOrbat = async (highlightRemote = false) => {
         const response = await fetch(
             `${window.location.pathname}${window.location.search}`,
             {
@@ -308,7 +308,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const now = performance.now();
         for (const [key, occupant] of nextOccupancy) {
             if (previousOccupancy.has(key) && previousOccupancy.get(key) !== occupant) {
-                orbatHighlights.set(key, now + orbatHighlightDuration);
+                if (highlightRemote === true) orbatHighlights.set(key, now + orbatHighlightDuration);
+                else orbatHighlights.delete(key);
             }
         }
         for (const [key, expiry] of orbatHighlights) {
@@ -450,7 +451,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!response.ok) throw new Error(await getResponseError(response));
             const data = await response.json();
             try {
-                await refreshOrbat(slotKey);
+                await refreshOrbat();
             } catch (_) {
                 showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
                 return;
@@ -480,7 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
         remoteRefreshing = true;
         busy = true;
         try {
-            await refreshOrbat();
+            await refreshOrbat(event.detail?.highlight === true);
             done(true);
         } catch (_) {
             done(false);
@@ -554,7 +555,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 await response.json();
 
             try {
-                await refreshOrbat(highlightSlotKey);
+                await refreshOrbat();
             } catch (error) {
                 showOrbatToast('Cambio guardado, pero no se pudo actualizar la vista. Recarga antes de repetir.', true);
                 return true;

@@ -4,26 +4,28 @@
     const channel = 'sqa.orbat.' + root.dataset.orbatRealtime;
     const api = window.SqaOrbatRealtime = {socketId: ''};
     let socket, reconnectTimer, refreshTimer, heartbeatTimer;
-    let pending = false, running = false, subscribed = false, stopped = false;
+    let pending = false, highlightPending = false, running = false, subscribed = false, stopped = false;
     let retry = 1000, lastRefresh = 0;
     const schedule = (delay = 1500 + Math.random() * 2000) => {
         if (!pending || running || refreshTimer || document.hidden || stopped) return;
         refreshTimer = setTimeout(() => {
             refreshTimer = null;
             if (document.hidden || stopped) return;
+            const highlight = highlightPending;
             pending = false;
+            highlightPending = false;
             running = true;
             document.dispatchEvent(new CustomEvent('sqa:orbat-remote-change', {
-                detail: {done: success => {
+                detail: {highlight, done: success => {
                     running = false;
                     if (success) lastRefresh = Date.now();
-                    else pending = true;
+                    else { pending = true; highlightPending ||= highlight; }
                     schedule(success ? undefined : 5000 + Math.random() * 2000);
                 }}
             }));
         }, Math.max(delay, 5000 - (Date.now() - lastRefresh)));
     };
-    const invalidate = () => { pending = true; schedule(); };
+    const invalidate = (highlight = false) => { pending = true; highlightPending ||= highlight; schedule(); };
     const send = (event, data = {}) => {
         if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({event, data}));
     };
@@ -59,7 +61,8 @@
             } else if (message.event === 'pusher:ping') {
                 send('pusher:pong');
             } else if (message.event === 'orbat.changed' && message.channel === channel && subscribed) {
-                invalidate();
+                if (data?.socket && data.socket === api.socketId) return;
+                invalidate(true);
             }
         };
         socket.onerror = () => socket?.close();

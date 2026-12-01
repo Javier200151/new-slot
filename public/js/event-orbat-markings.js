@@ -308,6 +308,7 @@ function initializeEventOrbatMarkings(event) {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json',
                         'X-CSRF-TOKEN': root.dataset.csrfToken,
+                        'X-Socket-ID': window.SqaOrbatRealtime?.socketId || '',
                     },
                     body: JSON.stringify({
                         group: card.dataset.markingGroup,

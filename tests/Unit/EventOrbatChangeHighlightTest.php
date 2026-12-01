@@ -11,9 +11,14 @@ class EventOrbatChangeHighlightTest extends TestCase
         $js = file_get_contents(public_path('js/events.js'));
         $view = file_get_contents(resource_path('views/events/show.blade.php'));
         $css = file_get_contents(public_path('css/events.css'));
+        $realtime = file_get_contents(public_path('js/event-orbat-realtime.js'));
         $this->assertStringContainsString('data-orbat-occupancy=', $view);
         $this->assertStringContainsString('previousOccupancy.get(key) !== occupant', $js);
-        $this->assertStringContainsString('orbatHighlights.set(key, now + orbatHighlightDuration)', $js);
+        $this->assertStringContainsString('if (highlightRemote === true) orbatHighlights.set(key, now + orbatHighlightDuration)', $js);
+        $this->assertStringContainsString('refreshOrbat(event.detail?.highlight === true)', $js);
+        $this->assertStringContainsString('data.socket === api.socketId', $realtime);
+        $this->assertStringContainsString('invalidate(true)', $realtime);
+        $this->assertStringContainsString('--orbat-change-glow: #ef6262', $css);
         $this->assertStringContainsString('[data-marking-row][data-slot-key]', $js);
         $this->assertStringContainsString('orbatHighlightDuration = 3200', $js);
         $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
