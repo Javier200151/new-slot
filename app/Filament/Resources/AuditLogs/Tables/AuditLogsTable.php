@@ -54,6 +54,16 @@ class AuditLogsTable
                     ->label('Elemento')
                     ->searchable(),
 
+                TextColumn::make('properties.stored_name')
+                    ->label('Archivo almacenado')
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('properties.original_name')
+                    ->label('Archivo original')
+                    ->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('properties.result')
+                    ->label('Resultado')
+                    ->toggleable(isToggledHiddenByDefault: true),
+
                 TextColumn::make('subject_id')
                     ->label('ID')
                     ->sortable(),
@@ -153,6 +163,8 @@ class AuditLogsTable
                             ->label('Dirección IP'),
                         TextInput::make('correlation_id')
                             ->label('Correlation ID'),
+                        TextInput::make('filename')
+                            ->label('Nombre o ruta de archivo'),
                         TextInput::make('changed_field')
                             ->label('Campo modificado')
                             ->placeholder('comment, status_id…'),
@@ -210,6 +222,13 @@ class AuditLogsTable
                                 fn (Builder $query, string $value): Builder => $query
                                     ->where('correlation_id', trim($value)),
                             )
+                            ->when($data['filename'] ?? null, function (Builder $query, string $value): Builder {
+                                return $query->where(function (Builder $q) use ($value): void {
+                                    foreach (['original_name', 'stored_name', 'stored_path'] as $field) {
+                                        $q->orWhere('properties->'.$field, 'like', '%'.trim($value).'%');
+                                    }
+                                });
+                            })
                             ->when(
                                 $data['changed_field'] ?? null,
                                 fn (Builder $query, string $value): Builder => $query

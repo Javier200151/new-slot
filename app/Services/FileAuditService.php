@@ -29,17 +29,17 @@ class FileAuditService
     }
 
     // A removed model reference is NOT proof of physical deletion.
-    public function recordChanges(Model $model, bool $deleted): void
+    public function recordChanges(Model $model, bool $deleted, bool $created = false): void
     {
         foreach ($model->getAttributes() as $field => $value) {
             if (! preg_match('/(?:^|_)(?:image|images|photo|photos|file|files|attachment|attachments|document|documents|pbo|logo|icon|banner|pdf|path)(?:_|$)/i', $field)
                 && ! in_array($field, ['briefing_sections', 'description_sections'], true)) {
                 continue;
             }
-            if (! $deleted && ! $model->wasChanged($field)) {
+            if (! $deleted && ! $created && ! $model->wasChanged($field)) {
                 continue;
             }
-            $before = self::paths($deleted ? $model->getAttribute($field) : $model->getOriginal($field));
+            $before = $created ? [] : self::paths($deleted ? $model->getAttribute($field) : $model->getOriginal($field));
             $after = $deleted ? [] : self::paths($model->getAttribute($field));
             foreach (array_diff($before, $after) as $path) {
                 $this->record('file_detached', $this->diskFor($path), $path, $model, $field, ['result' => 'reference_removed']);

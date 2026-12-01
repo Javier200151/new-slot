@@ -297,7 +297,11 @@ class ServidoresJuego extends Page
         }
 
         try {
-            return ['ok' => true, 'data' => app(MissionControlClient::class)->logChunk($server, $source, $file, $from)];
+            $data = app(MissionControlClient::class)->logChunk($server, $source, $file, $from);
+            if ($from === null) {
+                app(\App\Services\AuditLogger::class)->action('server_log_opened', ['server' => $server, 'source' => $source, 'stored_name' => $file]);
+            }
+            return ['ok' => true, 'data' => $data];
         } catch (MissionControlException $e) {
             return ['ok' => false, 'message' => $e->getMessage()];
         } catch (Throwable $e) {
@@ -335,6 +339,11 @@ class ServidoresJuego extends Page
             return ['ok' => false, 'message' => 'Acción o servidor no válido.'];
         }
 
+        app(\App\Services\AuditLogger::class)->action('server_order_requested', [
+            'server' => $server, 'action' => $action,
+            'selection' => preg_match('/\A(?:event|activity):[1-9][0-9]{0,9}\z/D', $selection) ? $selection : null,
+            'force' => $force, 'ocap_override' => $ocapOverride, 'stop_academies' => $stopAcademies,
+        ]);
         $recentKey = 'sqa-mc-recent-action:'.$server;
         if (Cache::has($recentKey)) {
             return ['ok' => false, 'message' => 'El servidor acaba de recibir una orden. Comprueba el estado antes de enviar otra.'];
@@ -403,7 +412,13 @@ class ServidoresJuego extends Page
                 $ocapException = $ocapOverride !== null && $ocapOverride !== $ocapDefault;
                 unset($payload['actividad']['ocap']);
                 // Explicit, per-launch exception; never persist it on the activity.
-                if ($ocapException) { $payload['ocap'] = $ocapEnabled; }
+                if ($ocapException) {
+                    $payload['ocap'] = $ocapEnabled;
+                    app(\App\Services\AuditLogger::class)->action('server_ocap_override_requested', [
+                        'activity_id' => $payload['actividad']['id'], 'original' => $ocapDefault,
+                        'requested' => $ocapEnabled, 'force' => $force,
+                    ]);
+                }
                 $checkPayload = $payload;
                 unset($checkPayload['actor']);
                 if ($force) { $checkPayload['forzar'] = true; }
@@ -445,6 +460,12 @@ class ServidoresJuego extends Page
 
             Cache::put($recentKey, true, now()->addSeconds(6));
             $this->logAction($actor, $server, $action, $subject, 'aceptada');
+            if ($action === 'lanzar') {
+                app(\App\Services\AuditLogger::class)->action('server_launch_accepted', [
+                    'activity_id' => $payload['actividad']['id'], 'ocap_original' => $ocapDefault,
+                    'ocap_requested' => $ocapEnabled, 'ocap_exception' => $ocapException, 'force' => $force,
+                ]);
+            }
             return ['ok' => true, 'message' => match ($action) {
                 'lanzar' => 'Lanzando el evento. OCAP '.($ocapException ? 'excepcional solicitado: ' : 'configurado en la actividad: ').($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
@@ -525,6 +546,9 @@ class ServidoresJuego extends Page
 
     private function logAction(array $actor, string $server, string $action, string $subject, string $result, ?string $detail = null): void
     {
+        app(\App\Services\AuditLogger::class)->action('server_order_result', [
+            'server' => $server, 'action' => $action, 'subject' => mb_substr($subject, 0, 255), 'result' => $result,
+        ]);
         try {
             GameServerActionLog::query()->create([
                 'user_id' => $actor['id'], 'actor' => $actor['nombre'], 'server_id' => $server,

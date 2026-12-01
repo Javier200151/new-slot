@@ -10,6 +10,26 @@ use Spatie\Activitylog\Contracts\Activity as ActivityContract;
 
 class AuditLogger
 {
+    /** A request/operation receipt, not a claim that its business transaction succeeded. */
+    public function action(string $event, array $properties = [], ?Model $subject = null, bool $security = false): void
+    {
+        try {
+            $logger = activity($security ? 'security' : 'audit')->event($event)
+                ->withProperties(\App\Support\AuditRedactor::clean($properties));
+            if ($subject !== null) {
+                $logger->performedOn($subject);
+            }
+            if (Auth::user() instanceof Model) {
+                $logger->causedBy(Auth::user());
+            } else {
+                $logger->causedByAnonymous();
+            }
+            $logger->log($event);
+        } catch (\Throwable $exception) {
+            Log::error('No se pudo guardar un registro de auditoría.', ['event' => $event, 'exception' => $exception::class]);
+        }
+    }
+
     public function change(
         Model $subject,
         string $event,
@@ -20,7 +40,7 @@ class AuditLogger
         $logger = activity('audit')
             ->event($event)
             ->performedOn($subject)
-            ->withProperties($properties);
+            ->withProperties(\App\Support\AuditRedactor::clean($properties));
 
         $causer = Auth::user();
 
@@ -60,7 +80,7 @@ class AuditLogger
     ): void {
         $logger = activity('security')
             ->event($event)
-            ->withProperties($properties);
+            ->withProperties(\App\Support\AuditRedactor::clean($properties));
 
         if ($subject !== null) {
             $logger->performedOn($subject);
@@ -93,7 +113,7 @@ class AuditLogger
                     'correlation_id' =>
                         app(AuditContext::class)->id(),
 
-                    ...$properties,
+                    ...\App\Support\AuditRedactor::clean($properties),
                 ]
             );
     }
@@ -109,7 +129,7 @@ class AuditLogger
             $logger = activity('system')
                 ->event($event)
                 ->causedByAnonymous()
-                ->withProperties($properties);
+                ->withProperties(\App\Support\AuditRedactor::clean($properties));
 
             if ($subject !== null) {
                 $logger->performedOn($subject);
@@ -121,7 +141,7 @@ class AuditLogger
         Log::info('Automatización: ' . $event, [
             'correlation_id' => app(AuditContext::class)->id(),
             'process' => $process,
-            ...$properties,
+            ...\App\Support\AuditRedactor::clean($properties),
         ]);
     }
 
@@ -133,7 +153,7 @@ class AuditLogger
         app(AuditContext::class)->asSystem('system-event', function () use ($event, $properties, $subject): void {
             $logger = activity('system')
                 ->event($event)
-                ->withProperties($properties)
+                ->withProperties(\App\Support\AuditRedactor::clean($properties))
                 ->causedByAnonymous();
 
             if ($subject !== null) {
@@ -146,7 +166,7 @@ class AuditLogger
         // Los errores reales siguen registrándose como errores en el fichero.
         Log::error($event, [
             'correlation_id' => app(AuditContext::class)->id(),
-            ...$properties,
+            ...\App\Support\AuditRedactor::clean($properties),
         ]);
     }
 

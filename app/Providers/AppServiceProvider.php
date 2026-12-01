@@ -186,6 +186,10 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerActivityEnrichment();
 
+        Event::listen(\Illuminate\Auth\Events\PasswordReset::class, function ($event): void {
+            app(AuditLogger::class)->security('password_reset', $event->user);
+        });
+
         $this->registerAuthenticationAudit();
 
         $this->registerPermissionAudit();
@@ -234,7 +238,7 @@ class AppServiceProvider extends ServiceProvider
                  |--------------------------------------------------------------------------
                  */
 
-                if (app()->runningInConsole()) {
+                if (app()->runningInConsole() && ! request()->attributes->has('audit_correlation_id')) {
                     $activity->source =
                         ($systemProcess !== null || $automaticCommand)
                             ? 'system'
@@ -441,8 +445,10 @@ class AppServiceProvider extends ServiceProvider
                     ];
                 }
 
-                $activity->properties =
-                    collect($properties);
+                $activity->properties = collect(\App\Support\AuditRedactor::clean($properties));
+                $activity->attribute_changes = collect(\App\Support\AuditRedactor::clean(
+                    $activity->attribute_changes?->toArray() ?? []
+                ));
             }
         );
     }
