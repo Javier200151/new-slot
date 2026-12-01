@@ -234,3 +234,24 @@ body > .sqa-clip-viewer:not([hidden]){
 .sqa-year-edit>.sqa-clips-submit{margin:0;border:0;border-top:1px solid #685029;border-radius:0}
 .sqa-year-withdraw{background:transparent;color:#f0b1ad;border:1px solid #9a5655;border-radius:9px;padding:10px 14px;cursor:pointer;text-align:left;font:inherit}
 .sqa-year-withdraw:hover{background:#622c2c44}
+
+
+/* Clip Awards: gallery contains status only; voting belongs to the player. */
+.sqa-year-page .sqa-clips-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,175px),1fr));min-width:0;align-items:stretch}
+.sqa-year-page .sqa-clip-card{display:flex;flex-direction:column;min-width:0}
+.sqa-year-page .sqa-clip-card__open{flex:none}
+.sqa-year-page .sqa-clip-card__info{display:flex;flex-direction:column;flex:1;min-width:0;overflow-wrap:anywhere}
+.sqa-year-page .sqa-clip-card__info>*{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.sqa-year-page .sqa-clip-card__info p{margin:4px 0;font-size:13px;line-height:1.45}
+.sqa-year-vote-status{display:block;margin-top:auto;padding:8px 6px;text-align:center;border-radius:7px;border:1px solid #3f4b59;background:#19212b;color:#b8c2d0;font-size:12px;font-weight:650}
+.sqa-year-vote-status.is-voted{border-color:#80602a;background:#292112;color:#ffc35e}
+.sqa-year-vote-status--own{color:#c6d1df}
+@media(max-width:767px){
+  .sqa-year-page .sqa-clips-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .sqa-year-page .sqa-clip-card__info{padding:9px}
+  .sqa-year-page .sqa-clip-card__info p{font-size:12px}
+}
+@media(max-width:300px){.sqa-year-page .sqa-clips-list{grid-template-columns:minmax(0,1fr)}}
+.sqa-clip-viewer__skulls{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;min-width:0;gap:5px}
+.sqa-clip-viewer__skulls label{min-width:0;box-sizing:border-box;padding:8px 2px}
+.sqa-clip-viewer__skulls label span{font-size:clamp(18px,6vw,30px)}

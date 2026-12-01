@@ -33,6 +33,7 @@
         'comments' => $clip->comments_count ?? 0,
         'liked' => in_array($clip->id, $likedClipIds ?? [], true),
         'candidate' => ($nomination = $candidateNominations->get($clip->id)) ? [
+            'nomination_id' => $nomination->id,
             'year' => $viewerContest->year,
             'phase' => $viewerPhase,
             'vote_url' => route('clips.year.vote', $nomination),

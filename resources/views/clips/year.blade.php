@@ -1,6 +1,6 @@
 @extends('layouts.metopas')
 @section('title', 'Clip del año · Squad ALPHA')
-@push('styles')<link rel="stylesheet" href="{{ asset('css/community-clips.css') }}?v=20">@endpush
+@push('styles')<link rel="stylesheet" href="{{ asset('css/community-clips.css') }}?v=21">@endpush
 @section('content')
 <section class="sqa-clips-page container sqa-year-page">
     <header class="sqa-clips-intro"><span class="section-label">SQUAD ALPHA · CONCURSO ANUAL</span>
@@ -121,15 +121,16 @@
                 <small>Presentado por {{ $entry->user?->nick }}@if($entry->clip->protagonistNames()) · Protagonistas: {{ implode(', ', $entry->clip->protagonistNames()) }}@endif</small>
                 @if($entry->description)<p>{{ $entry->description }}</p>@endif
                 @if($phase === 'results')<strong>{{ $loop->iteration }}.º · {{ $entry->votes_count }} votos · {{ $entry->votes_count ? number_format((float)$entry->votes_avg_skulls, 2) : 'Sin votos' }} calaveras</strong>@endif
-                @if($phase === 'voting' && $contest->allowsUser(auth()->user()) && $entry->user_id !== auth()->id())
-                    <form method="POST" action="{{ route('clips.year.vote', $entry) }}" class="sqa-clip-skulls">
-                        @csrf
-                        <span>¿Cuántas calaveras merece?</span>
-                        <div class="sqa-clip-skulls__options">
-                          @for($n=1;$n<=5;$n++)<label><input type="radio" name="skulls" value="{{ $n }}" required><span title="{{ $n }} calaveras">💀</span></label>@endfor
-                        </div>
-                        <button type="submit">Guardar valoración</button>
-                    </form>
+                @if($phase === 'voting' && $contest->allowsUser(auth()->user()))
+                    @if((int) $entry->user_id === (int) auth()->id())
+                        <span class="sqa-year-vote-status sqa-year-vote-status--own">Tu candidato</span>
+                    @else
+                        @php($myRating = $myVotes->get($entry->id))
+                        <span @class(['sqa-year-vote-status', 'is-voted' => $myRating])
+                            data-year-vote-status="{{ $entry->id }}" aria-live="polite">
+                            {{ $myRating ? $myRating . '/5 calaveras' : 'No votado' }}
+                        </span>
+                    @endif
                 @endif
             </div>
         </article>
@@ -138,5 +139,5 @@
     </div>
 </section>
 @include('clips.partials.viewer', ['viewerClips' => $nominations->pluck('clip')->filter()->values(), 'viewerContest' => $contest])
-@push('scripts')<script src="{{ asset('js/community-clips.js') }}?v=20" defer></script>@endpush
+@push('scripts')<script src="{{ asset('js/community-clips.js') }}?v=21" defer></script>@endpush
 @endsection
