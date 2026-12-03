@@ -20,9 +20,14 @@
 
                 <div
                     class="event-detail__enemy-factions-icons"
-                    aria-label="Iconos de bandos y países enemigos"
+                    aria-label="Iconos de bandos y ejércitos enemigos"
                 >
                     @foreach($activity->enemyFactions as $enemyFaction)
+                        @php
+                            $army = $enemyFaction->army;
+                            $country = $army?->country;
+                            $armyImage = filled($army?->image) ? $army->image : $country?->image;
+                        @endphp
                         <span
                             class="event-detail__enemy-faction-icon-pair"
                             title="{{ $enemyFaction->name }}"
@@ -36,12 +41,12 @@
                                 >
                             @endif
 
-                            @if(filled($enemyFaction->army?->country?->image))
+                            @if(filled($armyImage))
                                 <img
-                                    class="event-detail__enemy-faction-country-icon"
-                                    src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($enemyFaction->army->country->image) }}"
+                                    class="event-detail__enemy-faction-army-icon"
+                                    src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($armyImage) }}"
                                     alt=""
-                                    title="País: {{ $enemyFaction->army->country->name }}"
+                                    title="{{ filled($army?->image) ? $army->name : $country?->name }}"
                                 >
                             @endif
                         </span>
@@ -53,6 +58,11 @@
         <div class="event-detail__collapsible-content">
             <div class="event-detail__enemy-factions-list">
                 @foreach($activity->enemyFactions as $enemyFaction)
+                        @php
+                            $army = $enemyFaction->army;
+                            $country = $army?->country;
+                            $armyImage = filled($army?->image) ? $army->image : $country?->image;
+                        @endphp
                     <article class="event-detail__enemy-faction">
                         <div
                             class="event-detail__enemy-faction-visuals"
@@ -66,10 +76,10 @@
                                 >
                             @endif
 
-                            @if(filled($enemyFaction->army?->country?->image))
+                            @if(filled($armyImage))
                                 <img
-                                    class="event-detail__enemy-faction-country-icon"
-                                    src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($enemyFaction->army->country->image) }}"
+                                    class="event-detail__enemy-faction-army-icon"
+                                    src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($armyImage) }}"
                                     alt=""
                                 >
                             @endif
@@ -88,7 +98,14 @@
                                 @endif
 
                                 @if(filled($enemyFaction->army?->country?->name))
-                                    <span>{{ $enemyFaction->army->country->name }}</span>
+                                    <span class="event-detail__enemy-faction-country">
+                                        @if(filled($country?->image))
+                                            <img class="event-detail__enemy-faction-country-flag"
+                                                src="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($country->image) }}"
+                                                alt="">
+                                        @endif
+                                        {{ $country->name }}
+                                    </span>
                                 @endif
                             </div>
                         </div>
