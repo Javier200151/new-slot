@@ -450,7 +450,16 @@
       },
       get effectiveOcap() { return this.ocapOverride ?? (this.selectedActivity?.ocap === true); },
       get hasOcapException() { return this.ocapOverride !== null && this.ocapOverride !== this.selectedActivity?.ocap; },
-      setLaunchOcap(value) { this.ocapOverride = value === this.selectedActivity?.ocap ? null : value; },
+      setLaunchOcap(value, input) {
+        const original = this.selectedActivity?.ocap === true;
+        if (value !== original && !window.confirm(value
+          ? '¿Activar OCAP para este arranque aunque esté desactivado en la actividad?'
+          : '¿Desactivar OCAP para este arranque aunque esté activado en la actividad?')) {
+          if (input) input.checked = this.effectiveOcap;
+          return;
+        }
+        this.ocapOverride = value === original ? null : value;
+      },
       ocapLabel(a) { return a?.ocap === true ? 'OCAP activado' : a?.ocap === false ? 'OCAP desactivado' : 'OCAP sin configurar'; },
       launchFingerprint(a) {
         if (!a) return '';

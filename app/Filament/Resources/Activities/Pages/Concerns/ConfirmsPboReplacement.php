@@ -26,6 +26,13 @@ trait ConfirmsPboReplacement
         }
     }
 
+    /** Removing an existing PBO changes form state only until Save succeeds. */
+    public function notifyPboRemoved(): void
+    {
+        $this->approvedPboReplacementName = null;
+        $this->dispatch('sqa-activity-pbo-removed');
+    }
+
     public function rejectPboReplacement(): void
     {
         $this->approvedPboReplacementName = null;
