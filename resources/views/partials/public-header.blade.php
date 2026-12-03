@@ -149,7 +149,7 @@
     <link rel="stylesheet" href="{{ asset('css/community-raffles.css') }}?v={{ filemtime(public_path('css/community-raffles.css')) }}">
     <nav class="sqa-community-shortcuts" aria-label="Avisos de la comunidad" data-community-shortcuts>
         @if($showClipShortcut)
-            <div class="sqa-community-shortcuts__item" data-shortcut-item>
+            <div class="sqa-community-shortcuts__item" data-shortcut-item="clip-year">
                 <a class="sqa-year-shortcut{{ $clipYearShortcut->phase() === 'nominations' ? ' sqa-year-shortcut--nominations' : '' }}" href="{{ route('clips.year') }}">
                     ☠ {{ $clipYearShortcut->tabText() }}
                 </a>
@@ -157,7 +157,7 @@
             </div>
         @endif
         @if($publicRaffleShortcut && ! request()->routeIs('raffles.show'))
-            <div class="sqa-community-shortcuts__item" data-shortcut-item>
+            <div class="sqa-community-shortcuts__item" data-shortcut-item="raffle">
                 <a class="sqa-raffle-shortcut{{ $publicRaffleShortcut->status === 'closed' ? ' is-closed' : '' }}" href="{{ route('raffles.show', $publicRaffleShortcut) }}">
                     🎁 {{ $publicRaffleShortcut->title }}
                 </a>
@@ -174,6 +174,8 @@
                     var link = item.querySelector('a');
                     var desktopOpen = true;
                     var mobileOpen = false;
+                    var storageKey = 'sqa:community-shortcut:' + item.dataset.shortcutItem + ':desktop:v1';
+                    try { desktopOpen = window.localStorage.getItem(storageKey) !== 'collapsed'; } catch (_) {}
                     var startX = null;
                     var startY = null;
                     var moved = false;
@@ -186,7 +188,10 @@
                     }
                     function setOpen(open) {
                         if (mobile.matches) mobileOpen = open;
-                        else desktopOpen = open;
+                        else {
+                            desktopOpen = open;
+                            try { window.localStorage.setItem(storageKey, open ? 'expanded' : 'collapsed'); } catch (_) {}
+                        }
                         renderOpen();
                     }
                     renderOpen();
