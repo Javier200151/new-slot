@@ -54,8 +54,8 @@
         });
     };
 
-    window.addEventListener('sqa-activity-pbo-uploaded', (event) => {
-        // El evento solo lo envía el campo PBO después de una subida temporal válida.
+    const showPrompt = (event, removed) => {
+        // El campo PBO comunica una subida válida o la retirada del archivo guardado.
         const path = window.location.pathname.replace(/\/+$/, '');
         const editing = /\/activities\/[^/]+\/edit$/.test(path);
         const creating = /\/activities\/create$/.test(path);
@@ -69,6 +69,12 @@
         currentWireId = wireId;
         currentAction = creating ? 'create' : 'save';
         makeDialog();
+        dialog.querySelector('#sqa-pbo-save-title').textContent = removed ? 'PBO eliminado' : 'PBO subido';
+        dialog.querySelector('#sqa-pbo-save-description').textContent = removed
+            ? 'Guarda la actividad para confirmar la eliminación antes de subir otro PBO.'
+            : 'Guarda la actividad para fijar el PBO.';
         if (!dialog.open) dialog.showModal();
-    });
+    };
+    window.addEventListener('sqa-activity-pbo-uploaded', event => showPrompt(event, false));
+    window.addEventListener('sqa-activity-pbo-removed', event => showPrompt(event, true));
 })();

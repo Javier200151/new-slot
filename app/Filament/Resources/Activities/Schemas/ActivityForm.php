@@ -626,11 +626,17 @@ class ActivityForm
                             ->maxSize(ActivityPbo::MAX_SIZE_KB)
                             ->rule(new PboFilenameRule())
                             ->live()
-                            ->afterStateUpdated(function (mixed $state, \Livewire\Component $livewire): void {
-                                // Se avisa únicamente cuando llega un archivo nuevo.
-                                // El guardado definitivo sigue siendo el de Filament.
-                                if ($state instanceof TemporaryUploadedFile) {
-                                    $livewire->checkPboReplacement($state->getClientOriginalName());
+                            ->afterStateUpdated(function (mixed $state, \Livewire\Component $livewire, ?Activity $record): void {
+                                // FileUpload may expose a single file or its keyed raw state.
+                                $files = is_array($state) ? array_values($state) : [$state];
+                                foreach ($files as $file) {
+                                    if ($file instanceof TemporaryUploadedFile) {
+                                        $livewire->checkPboReplacement($file->getClientOriginalName());
+                                        return;
+                                    }
+                                }
+                                if ($record?->pbo_path && blank(array_filter($files))) {
+                                    $livewire->notifyPboRemoved();
                                 }
                             }),
                         Placeholder::make('persistent_campaign_pbo')

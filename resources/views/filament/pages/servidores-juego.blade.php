@@ -251,7 +251,7 @@
                         <p class="sqa-server-panel__locked" x-show="!hasSelected">Selecciona una misión para ver sus datos.</p>
                         <div x-show="hasSelected && typeof selectedActivity?.ocap === 'boolean'" x-cloak>
                             <label class="sqa-server-panel__check-label">
-                                <input type="checkbox" :checked="effectiveOcap" @change="setLaunchOcap($event.target.checked)" :disabled="!canLaunchSelected || !!confirmation"/>
+                                <input type="checkbox" :checked="effectiveOcap" @change="setLaunchOcap($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation"/>
                                 <span x-text="effectiveOcap ? 'OCAP activado para este arranque' : 'OCAP desactivado para este arranque'"></span>
                             </label>
                             <p class="sqa-server-panel__hint-box" x-show="hasOcapException">Cambio excepcional. No modifica la actividad.</p>

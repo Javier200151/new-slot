@@ -410,10 +410,12 @@ class ServidoresJuego extends Page
                 $ocapDefault = $payload['actividad']['ocap'];
                 $ocapEnabled = $ocapOverride ?? $ocapDefault;
                 $ocapException = $ocapOverride !== null && $ocapOverride !== $ocapDefault;
-                unset($payload['actividad']['ocap']);
+                // The selected checkbox is the requested launch configuration.
+                // Keep both fields consistent for agents reading either representation.
+                $payload['actividad']['ocap'] = $ocapEnabled;
+                $payload['ocap'] = $ocapEnabled;
                 // Explicit, per-launch exception; never persist it on the activity.
                 if ($ocapException) {
-                    $payload['ocap'] = $ocapEnabled;
                     app(\App\Services\AuditLogger::class)->action('server_ocap_override_requested', [
                         'activity_id' => $payload['actividad']['id'], 'original' => $ocapDefault,
                         'requested' => $ocapEnabled, 'force' => $force,
@@ -423,8 +425,10 @@ class ServidoresJuego extends Page
                 unset($checkPayload['actor']);
                 if ($force) { $checkPayload['forzar'] = true; }
                 $preflight = $client->checkLaunch($checkPayload);
-                if ($ocapException && (! array_key_exists('ocap', $preflight) || $preflight['ocap'] !== $ocapEnabled)) {
-                    throw new MissionControlException('Mission Control no ha confirmado el cambio excepcional de OCAP. No se ha arrancado el servidor.', 'ocap_no_confirmado');
+                // Older agents do not echo OCAP in preflight. Do not treat omission
+                // as rejection; an explicit contradictory boolean remains an error.
+                if (array_key_exists('ocap', $preflight) && is_bool($preflight['ocap']) && $preflight['ocap'] !== $ocapEnabled) {
+                    throw new MissionControlException('Mission Control indica un estado de OCAP distinto al solicitado. No se ha arrancado el servidor.', 'ocap_no_confirmado');
                 }
                 if (! ($preflight['ok'] ?? false)) {
                     $missing = implode(', ', (array) ($preflight['addons']['faltan'] ?? []));
@@ -467,7 +471,7 @@ class ServidoresJuego extends Page
                 ]);
             }
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. OCAP '.($ocapException ? 'excepcional solicitado: ' : 'configurado en la actividad: ').($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
+                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',
