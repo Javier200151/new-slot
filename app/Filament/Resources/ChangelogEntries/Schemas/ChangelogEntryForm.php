@@ -4,6 +4,14 @@ namespace App\Filament\Resources\ChangelogEntries\Schemas;
 
 use App\Filament\Forms\BbcodeTextarea;
 use Filament\Forms\Components\DatePicker;
+use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
+use App\Support\ChangelogBbcodeImport;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -59,6 +67,43 @@ class ChangelogEntryForm
                         ->label('Publicar desde')
                         ->seconds(false),
                 ]),
+
+            Actions::make([
+                Action::make('importChangelogBbcode')
+                    ->label('Importar changelog BBCode')
+                    ->icon('heroicon-o-arrow-up-tray')
+                    ->modalHeading('Importar changelog')
+                    ->modalDescription('Sustituye los bloques de Frontend y Filament del formulario. No publica ni guarda automáticamente.')
+                    ->schema([
+                        FileUpload::make('file')
+                            ->label('Archivo BBCode (.txt o .bbcode)')
+                            ->storeFiles(false)
+                            ->maxSize(128)
+                            ->required(),
+                    ])
+                    ->action(function (array $data, Get $get, Set $set, Action $action): void {
+                        try {
+                            $file = $data['file'] ?? null;
+                            if (! $file instanceof TemporaryUploadedFile
+                                || ! in_array(strtolower(pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION)), ['txt', 'bbcode'], true)) {
+                                throw new \InvalidArgumentException('Selecciona un archivo .txt o .bbcode.');
+                            }
+                            $parsed = ChangelogBbcodeImport::parse($file->get());
+                            $version = trim((string) $get('version'));
+                            if ($version !== '' && $version !== $parsed['version']) {
+                                throw new \InvalidArgumentException('La versión del archivo no coincide con la del formulario.');
+                            }
+                            $changes = ChangelogBbcodeImport::replace($get('changes') ?? [], $parsed['changes']);
+                        } catch (\InvalidArgumentException $exception) {
+                            Notification::make()->title('No se ha importado el changelog')->body($exception->getMessage())->danger()->send();
+                            $action->halt();
+                            return;
+                        }
+                        $set('version', $parsed['version']);
+                        $set('changes', $changes);
+                        Notification::make()->title('Changelog importado')->body('Revisa los cambios y guarda el formulario.')->success()->send();
+                    }),
+            ])->columnSpanFull(),
 
             Repeater::make('changes')
                 ->label('Cambios')

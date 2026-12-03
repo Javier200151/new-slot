@@ -13,7 +13,16 @@
     const closePanels = bar => {
         bar.querySelectorAll('details.sqa-quick-access__server[open], details.sqa-quick-access__news[open]').forEach(detail => { detail.open = false; });
     };
+    const storageKey = 'sqa:quick-access:desktop:v1';
+    const restoreBars = () => {
+        let collapsed = false;
+        try { collapsed = window.localStorage.getItem(storageKey) === 'collapsed'; } catch (_) {}
+        document.querySelectorAll('[data-quick-access]').forEach(bar => {
+            bar.classList.toggle('is-desktop-collapsed', collapsed);
+        });
+    };
     const syncBars = () => document.querySelectorAll('[data-quick-access]').forEach(bar => { closePanels(bar); syncToggle(bar); });
+    restoreBars();
     syncBars();
     desktop.addEventListener('change', syncBars);
 
@@ -26,6 +35,9 @@
             const expanded = desktop.matches
                 ? !bar.classList.toggle('is-desktop-collapsed')
                 : bar.classList.toggle('is-open');
+            if (desktop.matches) {
+                try { window.localStorage.setItem(storageKey, expanded ? 'expanded' : 'collapsed'); } catch (_) {}
+            }
             if (!expanded) closePanels(bar);
             syncToggle(bar);
             return;

@@ -1568,7 +1568,7 @@ class EditActivity extends EditRecord
                         ->addActionLabel('Añadir grupo')
                         ->columnSpanFull(),
                 ])
-                ->action(function (array $data): void {
+                ->action(function (array $data, Action $action): void {
                     $usedSlotKeys = [];
 
                     $groups = collect($data['groups'] ?? [])
@@ -1623,9 +1623,11 @@ class EditActivity extends EditRecord
                     $requiredSlotCount = OrbatGlobalCommand::count($orbat, $activityType);
 
                     if (OrbatGlobalCommand::hasRequirement($activityType) && $requiredSlotCount < 1) {
-                        throw ValidationException::withMessages([
-                            'groups' => OrbatGlobalCommand::validationMessage($activityType),
-                        ]);
+                        Notification::make()
+                            ->title('No se ha guardado el ORBAT')
+                            ->body(OrbatGlobalCommand::validationMessage($activityType) . ' Tus cambios siguen en el editor.')
+                            ->danger()->persistent()->send();
+                        $action->halt();
                     }
 
                     if (
@@ -1633,10 +1635,12 @@ class EditActivity extends EditRecord
                         && $requiredSlotCount > 1
                         && ! (bool) ($data['confirm_multiple_required_slot'] ?? false)
                     ) {
-                        throw ValidationException::withMessages([
-                            'confirm_multiple_required_slot' => OrbatGlobalCommand::secondSlotQuestion($activityType)
-                                . ' Activa esta confirmación para guardar más de uno.',
-                        ]);
+                        Notification::make()
+                            ->title('No se ha guardado el ORBAT')
+                            ->body(OrbatGlobalCommand::secondSlotQuestion($activityType)
+                                . ' Activa esta confirmación para guardar más de uno.')
+                            ->danger()->persistent()->send();
+                        $action->halt();
                     }
 
                     $this->record->forceFill([
