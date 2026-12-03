@@ -53,9 +53,9 @@ final class MissionControlDashboard
             try {
                 if ($refreshCatalog) {
                     Cache::forget('mission-control.catalog.v1-pbo-only-v102');
-                    Cache::forget('mission-control.picker.v94-pbo-only-v102');
+                    Cache::forget('mission-control.picker.v95-persistent-only');
                 }
-                $result['activities'] = Cache::remember('mission-control.picker.v94-pbo-only-v102', now()->addSeconds(30), function (): array {
+                $result['activities'] = Cache::remember('mission-control.picker.v95-persistent-only', now()->addSeconds(30), function (): array {
                     $catalog = Cache::remember('mission-control.catalog.v1-pbo-only-v102', now()->addSeconds(30), fn (): array => [
                         'misiones' => $this->client->missions(),
                         'campanas' => $this->client->campaigns(),
@@ -147,7 +147,7 @@ final class MissionControlDashboard
             if ($item) {
                 $output[] = $item;
                 if ($item['pbo']) { $linkedMissionNames[mb_strtolower($item['pbo'])] = true; }
-                if ($activity->campaign_id) { $coveredCampaigns[(int) $activity->campaign_id] = true; }
+                if ($activity->campaign?->persistent) { $coveredCampaigns[(int) $activity->campaign_id] = true; }
             }
         }
 
@@ -186,7 +186,7 @@ final class MissionControlDashboard
         foreach ($campaignMap as $id => $remote) {
             if (isset($coveredCampaigns[$id])) { continue; }
             $local = Campaign::query()->find($id);
-            if (! $local) { continue; }
+            if (! $local?->persistent) { continue; }
             $activity = Activity::query()->with(['activityType','map','campaign','pboExport'])
                 ->where('campaign_id', $id)->orderByDesc('id')->first();
             if (! $activity || ! $this->isOperation($activity)) { continue; }
@@ -209,8 +209,8 @@ final class MissionControlDashboard
     {
         $public = PublicActivityPbo::forActivity($activity);
         $filename = $public['pbo_nombre'];
-        $campaign = $activity->campaign_id ? ($campaignMap[(int) $activity->campaign_id] ?? null) : null;
-        $isCampaign = $activity->campaign_id !== null;
+        $isCampaign = (bool) $activity->campaign?->persistent;
+        $campaign = $isCampaign ? ($campaignMap[(int) $activity->campaign_id] ?? null) : null;
         $hasPbo = $filename && isset($missionNames[mb_strtolower($filename)]);
         $pboReady = $hasPbo && $public['pbo_sincronizado_windows'];
         $addonIds = ActivityAddons::ids($activity);
@@ -328,7 +328,7 @@ final class MissionControlDashboard
             throw new MissionControlException('Alguno de los addons configurados ya no existe.', 'faltan_addons');
         }
         $payload['addons'] = $addonNames;
-        if ($activity->campaign_id) {
+        if ($activity->campaign?->persistent) {
             $payload['campana'] = ['id' => (int) $activity->campaign_id, 'nombre' => (string) $activity->campaign?->name];
             return $payload;
         }
