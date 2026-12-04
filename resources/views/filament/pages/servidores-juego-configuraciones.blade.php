@@ -32,6 +32,18 @@
                         @error('serverNoticeMinutes') <small class="sqa-server-panel__settings-error">{{ $message }}</small> @enderror
                     </label>
                 </div>
+                <fieldset class="sqa-server-panel__settings-field">
+                    <legend>Plataformas con avisos</legend>
+                    @foreach ($this->serverPlatformOptions() as $id => $name)
+                        <label class="sqa-server-panel__settings-check" wire:key="server-telegram-platform-{{ $id }}">
+                            <input type="checkbox" value="{{ $id }}" wire:model="serverPlatformIds" @disabled(! $this->canConfigureServers())>
+                            <span>{{ $name }}</span>
+                        </label>
+                    @endforeach
+                    @error('serverPlatformIds') <small class="sqa-server-panel__settings-error">{{ $message }}</small> @enderror
+                    @error('serverPlatformIds.*') <small class="sqa-server-panel__settings-error">{{ $message }}</small> @enderror
+                    <small>Solo se avisará de eventos de las plataformas seleccionadas.</small>
+                </fieldset>
                 @if ($this->canConfigureServers())
                     <div class="sqa-server-panel__settings-actions">
                         <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="discoverServerChats" wire:loading.attr="disabled">Detectar chats Telegram</button>

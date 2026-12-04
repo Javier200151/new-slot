@@ -4,6 +4,8 @@ namespace App\Support;
 
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Illuminate\Support\HtmlString;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 class BbcodeMarkup
 {
@@ -21,7 +23,7 @@ class BbcodeMarkup
         'pink' => '#f472b6',
     ];
 
-    public static function render(string|array|null $value): HtmlString
+    public static function render(string|array|null $value, bool $allowEmbeds = true): HtmlString
     {
         $text = self::toEditor($value);
 
@@ -31,9 +33,11 @@ class BbcodeMarkup
 
         $html = e(str_replace(["\r\n", "\r"], "\n", $text));
         $placeholders = [];
+        // Never allow user-supplied text to collide with internal HTML fragments.
+        $nonce = bin2hex(random_bytes(16));
 
-        $stash = static function (string $fragment) use (&$placeholders): string {
-            $key = '%%BBCODE_FRAGMENT_' . count($placeholders) . '%%';
+        $stash = static function (string $fragment) use (&$placeholders, $nonce): string {
+            $key = '%%BBCODE_' . $nonce . '_' . count($placeholders) . '%%';
             $placeholders[$key] = $fragment;
 
             return $key;
@@ -257,7 +261,37 @@ class BbcodeMarkup
             $html = strtr($html, $placeholders);
         }
 
-        return new HtmlString($html);
+        return new HtmlString(self::sanitizeRendered($html, $allowEmbeds));
+    }
+
+    /** Independent final allowlist; never sanitize the stored BBCode itself. */
+    private static function sanitizeRendered(string $html, bool $allowEmbeds): string
+    {
+        $config = (new HtmlSanitizerConfig())
+            ->allowLinkSchemes(['http', 'https'])
+            ->allowMediaSchemes(['http', 'https'])
+            ->withMaxInputLength(2000000);
+        foreach (['strong', 'em', 'u', 's', 'sup', 'sub', 'code', 'li', 'br'] as $tag) {
+            $config = $config->allowElement($tag);
+        }
+        foreach (['pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'div', 'blockquote', 'details', 'summary'] as $tag) {
+            $config = $config->allowElement($tag, ['class']);
+        }
+        // Styles originate only from the fixed palette, sizes and list types above.
+        $config = $config->allowElement('span', ['class', 'data-color', 'style'])
+            ->allowElement('ul', ['class', 'style'])
+            ->allowElement('ol', ['class', 'type'])
+            ->allowElement('a', ['class', 'href', 'target', 'rel'])
+            ->forceAttribute('a', 'rel', 'noopener noreferrer');
+        if ($allowEmbeds) {
+            $config = $config->allowElement('img', ['class', 'src', 'alt', 'loading', 'referrerpolicy'])
+                ->allowElement('iframe', ['src', 'title', 'loading', 'referrerpolicy', 'sandbox']);
+        } else {
+            // Unauthenticated contact/recruitment mail must not auto-load remote media.
+            $config = $config->dropElement('img')->dropElement('iframe');
+        }
+
+        return (new HtmlSanitizer($config))->sanitize($html);
     }
 
     public static function toEditor(string|array|null $value): string

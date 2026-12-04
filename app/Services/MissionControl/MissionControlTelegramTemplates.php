@@ -77,7 +77,24 @@ final class MissionControlTelegramTemplates
         $rendered = strtr($template, $replacements);
         // Unknown or context-inapplicable tokens must never inherit demo values.
         $rendered = preg_replace('/\{[a-z_]+\}/u', '—', $rendered) ?? $rendered;
-        return mb_substr(trim($rendered), 0, 4000);
+        $rendered = str_replace(['[OK]', '[FALTA]', '[SIN VERIFICAR]', '[AVISO]', '[PENDIENTE]'],
+            ['🟢', '🔴', '🟠', '🟠', '🟠'], trim($rendered));
+
+        return mb_substr(self::indicator($key, $values).' '.$rendered, 0, 4000);
+    }
+
+    public static function indicator(string $key, array $values = []): string
+    {
+        if (in_array($key, ['files_ready', 'launch_ready', 'launch_manual', 'test'], true)) { return '🟢'; }
+        if (in_array($key, ['files_missing', 'launch_failed'], true)) { return '🔴'; }
+        if ($key === 'agent_notice') {
+            $type = mb_strtolower(trim((string) ($values['tipo'] ?? '')));
+            $message = mb_strtolower((string) ($values['aviso'] ?? ''));
+            if (preg_match('/error|fall|ca[ií]d|crash|no_lanzado|no levantad|\[falta\]/u', $type.' '.$message)) { return '🔴'; }
+            if (preg_match('/aviso|warn|pendiente|reinici|deten|parad|sin verificar|\[aviso\]/u', $type)) { return '🟠'; }
+            if (preg_match('/levantad|arrancad|correct|\bok\b|success|listo|preparad/u', $type)) { return '🟢'; }
+        }
+        return '🟠';
     }
 
     /** @param array<string,mixed> $overrides */

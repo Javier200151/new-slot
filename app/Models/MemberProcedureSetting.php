@@ -40,6 +40,7 @@ class MemberProcedureSetting extends Model
         'telegram_server_notifications_enabled',
         'telegram_server_notice_minutes',
         'telegram_server_templates',
+        'telegram_server_platform_ids',
         'telegram_cantina_invite_url',
         'telegram_official_invite_url',
         'telegram_network_invite_url',
@@ -65,6 +66,7 @@ class MemberProcedureSetting extends Model
             'telegram_server_notifications_enabled' => 'boolean',
             'telegram_server_notice_minutes' => 'integer',
             'telegram_server_templates' => 'array',
+            'telegram_server_platform_ids' => 'array',
             'telegram_recruit_entry_endings' => 'array',
             'telegram_recruit_exit_endings' => 'array',
             'telegram_veterancy_endings' => 'array',
@@ -75,6 +77,17 @@ class MemberProcedureSetting extends Model
             'treasury_private_status_ids' => 'array',
             'treasury_page_status_ids' => 'array',
         ];
+    }
+
+    /** Null means the initial Arma 3 default; an explicit empty list disables event notices. */
+    public function serverTelegramPlatformIds(): array
+    {
+        if (is_array($this->telegram_server_platform_ids)) {
+            return array_values(array_unique(array_filter(array_map('intval', $this->telegram_server_platform_ids), fn (int $id): bool => $id > 0)));
+        }
+
+        return Platform::query()->get(['id', 'name'])->filter(fn (Platform $platform): bool => $platform->isArma3())
+            ->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
     }
 
     public static function current(): self

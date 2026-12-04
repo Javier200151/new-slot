@@ -3,6 +3,8 @@
 namespace App\Services\MissionControl;
 
 use App\Models\Event;
+use App\Models\Activity;
+use App\Models\Platform;
 use App\Models\MemberProcedureSetting;
 use App\Services\MemberProcedures\TelegramService;
 use App\Support\ActivityPbo;
@@ -82,9 +84,10 @@ final class MissionControlTelegramMonitor
                     return $counts;
                 }
             } catch (Throwable) {}
-            $this->forwardNotices($chat, $counts);
+            $platformIds = $setting->serverTelegramPlatformIds();
+            $this->forwardNotices($chat, $platformIds, $counts);
             $lead = max(30, min(1440, (int) ($setting->telegram_server_notice_minutes ?: 120)));
-            $this->checkScheduledEvents($chat, $lead, $counts);
+            $this->checkScheduledEvents($chat, $lead, $platformIds, $counts);
         } finally {
             $lock->release();
         }
@@ -92,7 +95,7 @@ final class MissionControlTelegramMonitor
     }
 
     /** @param array<string,int> $counts */
-    private function forwardNotices(string $chat, array &$counts): void
+    private function forwardNotices(string $chat, array $platformIds, array &$counts): void
     {
         $cursor = DB::table('mission_control_telegram_cursors')->where('chat_id', $chat)->first();
         try {
@@ -126,7 +129,7 @@ final class MissionControlTelegramMonitor
             try { $when = CarbonImmutable::parse((string) ($notice['fecha'] ?? ''), self::TZ); } catch (Throwable) {}
             // Empty and stale notices are intentionally acknowledged without sending.
             $stale = $when && $when->lessThan(CarbonImmutable::now(self::TZ)->subHours(12));
-            if ($message !== '' && ! $stale) {
+            if ($message !== '' && ! $stale && $this->noticeAllowed($notice, $platformIds)) {
                 try {
                     $type = trim((string) ($notice['tipo'] ?? ''));
                     $text = $this->message('agent_notice', ['tipo' => $type ?: 'aviso', 'aviso' => $message]);
@@ -144,14 +147,43 @@ final class MissionControlTelegramMonitor
         }
     }
 
-    /** @param array<string,int> $counts */
-    private function checkScheduledEvents(string $chat, int $leadMinutes, array &$counts): void
+    /** Direct agent notices with a known event/activity must respect its platform.
+     * Unlinked infrastructure notices belong to the existing Arma 3 agent.
+     */
+    private function noticeAllowed(array $notice, array $platformIds): bool
     {
+        if ($platformIds === []) { return false; }
+        $eventId = (int) ($notice['evento_id'] ?? $notice['evento']['id'] ?? 0);
+        $activityId = (int) ($notice['actividad_id'] ?? $notice['actividad']['id'] ?? 0);
+        if ($eventId > 0) {
+            $platformId = Event::query()->with('activity')->find($eventId)?->activity?->platform_id;
+            return $platformId !== null && in_array((int) $platformId, $platformIds, true);
+        }
+        if ($activityId > 0) {
+            $platformId = Activity::query()->whereKey($activityId)->value('platform_id');
+            return $platformId !== null && in_array((int) $platformId, $platformIds, true);
+        }
+        if (isset($notice['platform_id']) || isset($notice['plataforma_id'])) {
+            return in_array((int) ($notice['platform_id'] ?? $notice['plataforma_id']), $platformIds, true);
+        }
+        $platformName = $notice['plataforma'] ?? $notice['platform'] ?? null;
+        $platforms = Platform::query()->whereIn('id', $platformIds)->get(['id', 'name']);
+        if (is_string($platformName) && trim($platformName) !== '') {
+            return $platforms->contains(fn (Platform $platform): bool => mb_strtolower(trim($platform->name)) === mb_strtolower(trim($platformName)));
+        }
+        return $platforms->contains(fn (Platform $platform): bool => $platform->isArma3());
+    }
+
+    /** @param array<string,int> $counts */
+    private function checkScheduledEvents(string $chat, int $leadMinutes, array $platformIds, array &$counts): void
+    {
+        if ($platformIds === []) { return; }
         $now = CarbonImmutable::now(self::TZ);
         $events = Event::query()
             ->with(['eventStatus', 'activity.activityType', 'activity.campaign', 'activity.pboExport'])
             ->whereBetween('date', [$now->subMinutes(32), $now->addMinutes($leadMinutes + 2)])
             ->whereHas('eventStatus', fn ($q) => $q->where('name', 'ACTIVO'))
+            ->whereHas('activity', fn ($q) => $q->whereIn('platform_id', $platformIds))
             ->whereHas('activity.activityType', fn ($q) => $q->whereIn('name', ['OPERACIÓN', 'OPERACION', 'OPERACIONES', 'OPERATIVO', 'OPERATIVOS']))
             ->orderBy('date')->limit(80)->get();
         if ($events->isEmpty()) { return; }
@@ -314,7 +346,7 @@ final class MissionControlTelegramMonitor
         }
         $addonUnknown = $installedMods === null;
 
-        if ($activity->campaign_id) {
+        if ($activity->campaign?->persistent) {
             if ($campaigns === null) {
                 return [array_merge(['[SIN VERIFICAR] No se pudo consultar la campaña en Windows.'], $addonLines), 'unknown'];
             }
