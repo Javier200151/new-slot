@@ -35,7 +35,7 @@
                                     <td style="padding:30px 42px 12px;">
                                         <div style="margin-bottom:14px;color:#f59e0b;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;">Copia de tu mensaje</div>
                                         <div style="padding:18px;background:#090c11;border:1px solid #252b35;border-radius:10px;color:#d8dde5;font-size:14px;line-height:1.7;">
-                                            {!! \App\Support\BbcodeMarkup::render($submission->message) !!}
+                                            {!! \App\Support\BbcodeMarkup::render($submission->message, false) !!}
                                         </div>
                                     </td>
                                 </tr>

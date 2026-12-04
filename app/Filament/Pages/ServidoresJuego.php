@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Models\GameServerActionLog;
 use App\Models\MemberProcedureSetting;
+use App\Models\Platform;
 use App\Services\MemberProcedures\TelegramService;
 use App\Services\MissionControl\MissionControlTelegramTemplates;
 use App\Services\MissionControl\MissionControlClient;
@@ -29,6 +30,7 @@ class ServidoresJuego extends Page
     public bool $serverNotificationsEnabled = false;
     public string $serverChatId = '';
     public int $serverNoticeMinutes = 120;
+    public array $serverPlatformIds = [];
     /** @var array<string,string> */
     public array $messageTemplates = [];
     public string $selectedTemplate = 'files_ready';
@@ -61,6 +63,7 @@ class ServidoresJuego extends Page
             $setting = MemberProcedureSetting::current();
             $this->serverNotificationsEnabled = (bool) $setting->telegram_server_notifications_enabled;
             $this->serverChatId = (string) ($setting->telegram_server_chat_id ?? '');
+            $this->serverPlatformIds = $setting->serverTelegramPlatformIds();
             $this->serverNoticeMinutes = max(30, (int) ($setting->telegram_server_notice_minutes ?: 120));
             $this->messageTemplates = array_replace(
                 MissionControlTelegramTemplates::defaults(),
@@ -74,6 +77,11 @@ class ServidoresJuego extends Page
     public function canConfigureServers(): bool
     {
         return $this->allowed('game-servers.stop');
+    }
+
+    public function serverPlatformOptions(): array
+    {
+        return Platform::query()->orderBy('name')->pluck('name', 'id')->all();
     }
 
     public function previewSelectedMessage(): string
@@ -99,6 +107,8 @@ class ServidoresJuego extends Page
             'serverNotificationsEnabled' => ['boolean'],
             'serverChatId' => ['nullable', 'string', 'max:80'],
             'serverNoticeMinutes' => ['required', 'integer', 'min:30', 'max:1440', 'multiple_of:30'],
+            'serverPlatformIds' => ['present', 'array'],
+            'serverPlatformIds.*' => ['integer', 'distinct', 'exists:platforms,id'],
             'messageTemplates' => ['required', 'array'],
             'messageTemplates.*' => ['nullable', 'string', 'max:3000'],
         ]);
@@ -123,6 +133,7 @@ class ServidoresJuego extends Page
             'telegram_server_chat_id' => $chatId ?: null,
             'telegram_server_notice_minutes' => $this->serverNoticeMinutes,
             'telegram_server_templates' => $templates,
+            'telegram_server_platform_ids' => array_values(array_map('intval', $this->serverPlatformIds)),
         ])->save();
         $this->messageTemplates = $templates;
         Notification::make()->title('Configuración de Telegram guardada')->success()->send();
