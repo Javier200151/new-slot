@@ -13,7 +13,7 @@ final class ProcessOdinImport implements ShouldQueue
     use Queueable;
 
     public int $tries = 1;
-    public int $timeout = 90;
+    public int $timeout = 60;
 
     public function __construct(public readonly string $importId) {}
 

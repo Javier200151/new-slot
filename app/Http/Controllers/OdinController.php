@@ -11,6 +11,14 @@ final class OdinController extends Controller
     public function index(Request $request)
     {
         $this->authorizeView($request);
+        if (\App\Services\Odin\OdinViewer::available()) {
+            return \App\Services\Odin\OdinViewer::render([
+                'public' => false,
+                'canImport' => OdinCatalog::permitted($request->user(), 'import'),
+                'canPublish' => config('odin.publication_enabled') && OdinCatalog::permitted($request->user(), 'publish'),
+                'csrf' => csrf_token(),
+            ]);
+        }
         return response()->view('odin.index', [
             'canImport' => OdinCatalog::permitted($request->user(), 'import'),
             'canPublish' => OdinCatalog::permitted($request->user(), 'publish'),
