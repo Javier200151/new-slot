@@ -103,7 +103,10 @@ class ClipYearNominationResource extends Resource
                     }),
             ])->toolbarActions([BulkActionGroup::make([
                 BulkAction::make('withdraw')->label('Retirar seleccionados')->requiresConfirmation()
-                    ->action(fn (Collection $records) => $records->each(fn ($record) => $record->update(['is_approved'=>false]))),
+                    ->action(function (Collection $records): void {
+                    abort_unless(self::canViewAny(), 403);
+                    $records->each(fn ($record) => $record->update(['is_approved'=>false]));
+                }),
             ])]);
     }
     public static function getPages(): array { return ['index'=>ListClipYearNominations::route('/')]; }

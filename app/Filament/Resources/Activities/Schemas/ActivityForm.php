@@ -614,7 +614,22 @@ class ActivityForm
                             ->visibility('private')
                             ->storeFileNamesIn('pbo')
                             ->getUploadedFileNameForStorageUsing(fn (TemporaryUploadedFile $file): string => ActivityPbo::storageFilename($file))
-                            ->preventFilePathTampering(true, function (string $file, Get $get, ?Activity $record): bool {
+                            ->saveUploadedFileUsing(static function (\Filament\Forms\Components\BaseFileUpload $component, TemporaryUploadedFile $file, \Livewire\Component $livewire): ?string {
+                                $path = $component->saveUploadedFile($file);
+                                if (is_string($path) && ActivityPbo::isOwnStoredPath($path) && $component->getDisk()->exists($path)) {
+                                    // Bind to the page only on this trusted server-side storage callback.
+                                    (function () use ($path, $file): void {
+                                        $this->rememberStoredPbo($path, $file->getFilename());
+                                    })->call($livewire);
+                                    app(\App\Services\FileAuditService::class)->uploaded(
+                                        $file->getClientOriginalName(), $component->getDiskName(), $path,
+                                        $component->getRecord()?->exists ? $component->getRecord() : null, $component->getName(),
+                                    );
+                                }
+                                return $path;
+                            })
+                            ->preventFilePathTampering(true, function (string $file, Get $get, ?Activity $record, \Livewire\Component $livewire): bool {
+                                if ($livewire->isPendingPboPath($file)) { return true; }
                                 $campaignId = (int) $get('campaign_id');
                                 $source = PersistentCampaignPbo::source($campaignId, $record?->id);
                                 return $source !== null && $source->pbo_path === $file
