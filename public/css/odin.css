@@ -1,0 +1,11 @@
+.odin-shell { padding-block: 36px 64px; max-width: 1200px; margin-inline: auto; }
+.odin-header { margin-bottom: 24px; }
+.odin-kicker { color: #f3a733; font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; }
+.odin-header h1 { font-size: clamp(2rem, 5vw, 3rem); margin-block: 6px; }
+.odin-panel { padding: clamp(16px, 3vw, 28px); border: 1px solid #38322a; border-radius: 12px; background: #10151c; margin-bottom: 16px; }
+.odin-panel h2 { margin-top: 0; }
+.odin-entry { padding-block: 12px; border-bottom: 1px solid #303640; overflow-wrap: anywhere; }
+.odin-entry strong { display: block; }
+.odin-entry small { color: #acb5c3; }
+.odin-button { margin-top: 12px; padding: 8px 14px; border-radius: 8px; border: 1px solid #f3a733; background: transparent; color: #f3a733; cursor: pointer; }
+.odin-button[hidden] { display: none; }

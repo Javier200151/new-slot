@@ -38,6 +38,14 @@ return [
             'report' => false,
         ],
 
+        'odin' => [
+            'driver' => 'local',
+            'root' => storage_path('app/odin-private'),
+            'serve' => false,
+            'throw' => true,
+            'visibility' => 'private',
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
