@@ -1,0 +1,172 @@
+<?php
+
+namespace App\Services\Odin;
+
+use DateTimeImmutable;
+use DateTimeZone;
+use InvalidArgumentException;
+
+/** Extract only ODIN records, preserving diag_log quoting and order. */
+final class OdinRptParser
+{
+    public const MAX_BYTES = 16 * 1024 * 1024;
+
+    public function parse(string $source, string $fallback = 'Evento ODIN'): array
+    {
+        if (strlen($source) > self::MAX_BYTES) {
+            throw new InvalidArgumentException('El RPT supera el límite.');
+        }
+        if (! preg_match('//u', $source)) {
+            $source = mb_convert_encoding($source, 'UTF-8', 'Windows-1252');
+        }
+        $sessions = [];
+        $mission = '';
+        $skipped = 0;
+        foreach (explode("\n", $source) as $raw) {
+            $line = rtrim($raw, "\r");
+            if (preg_match('/(?:^|\s)Mission (name|file):\s*(.+?)\s*$/i', $line, $m)) {
+                $mission = $m[2];
+            }
+            if (preg_match('/"(ODIN .*)"\s*$/D', $line, $wrapped)) {
+                $message = str_replace('""', '"', $wrapped[1]);
+            } else {
+                $message = $line;
+            }
+            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
+                continue;
+            }
+            [, $kind, $id, $payload] = $m;
+            if (strlen($id) > 190 || strlen($line) > 1024 * 1024) {
+                ++$skipped;
+                continue;
+            }
+            if (! isset($sessions[$id])) {
+                if (count($sessions) >= 64) {
+                    throw new InvalidArgumentException('Demasiadas sesiones en un RPT.');
+                }
+                $sessions[$id] = [
+                    'id' => $id, 'title' => mb_substr(str_replace('_', ' ', $mission ?: $fallback), 0, 255),
+                    'world_id' => null, 'world_size_m' => null, 'started_at' => self::startedAt($id),
+                    'duration_seconds' => 0.0, 'closed' => false, 'player_samples' => 0, 'content' => '',
+                ];
+            }
+            $s = &$sessions[$id];
+            if ($kind === 'START') {
+                if (preg_match('/^([\w-]+)(?:\s|$)/', $payload, $world)) {
+                    $s['world_id'] = substr($world[1], 0, 190);
+                }
+                if (preg_match('/\bsize=(\d+)(?:\.\d+)?\b/', $payload, $size) && (float) $size[1] > 0 && (float) $size[1] <= 10000000) {
+                    $s['world_size_m'] = (int) $size[1];
+                }
+            } elseif ($kind === 'END') {
+                $stamp = strtok($payload, " \t");
+                if (! is_numeric($stamp) || ! self::validTime((float) $stamp)) {
+                    ++$skipped;
+                    unset($s);
+                    continue;
+                }
+                $s['closed'] = true;
+                $s['duration_seconds'] = max($s['duration_seconds'], (float) $stamp);
+            } else {
+                try {
+                    $offset = 0;
+                    $data = self::value($payload, $offset);
+                    if (trim(substr($payload, $offset)) !== '' || ! is_array($data)
+                        || ! self::validTime($data[0] ?? null) || ! self::number($data[1] ?? null)) {
+                        throw new InvalidArgumentException('Muestra inválida');
+                    }
+                    if ($kind === 'PLAYER') {
+                        if (! is_string($data[2] ?? null) || ! is_string($data[3] ?? null)
+                            || ! self::vector($data[4] ?? null) || ! self::vector($data[5] ?? null)
+                            || ! is_array($data[6] ?? null)) {
+                            throw new InvalidArgumentException('PLAYER inválido');
+                        }
+                        ++$s['player_samples'];
+                    }
+                    $s['duration_seconds'] = max($s['duration_seconds'], (float) $data[0]);
+                } catch (InvalidArgumentException) {
+                    ++$skipped;
+                    unset($s);
+                    continue;
+                }
+            }
+            // Canonical wrapper strips all unrelated RPT material (including paths/IPs).
+            $s['content'] .= '"ODIN '.$kind.' '.$id.' '.str_replace('"', '""', $payload)."\"\n";
+            unset($s);
+        }
+        return ['sessions' => array_values(array_filter($sessions, fn ($s) => $s['player_samples'] > 0)), 'skipped' => $skipped];
+    }
+
+    private static function startedAt(string $id): ?string
+    {
+        $parts = explode('-', $id);
+        if (count($parts) < 6) { return null; }
+        [$y, $m, $d, $h, $i, $s] = array_map('intval', array_slice($parts, 0, 6));
+        if ($y < 1970 || $y > 2100 || ! checkdate($m, $d, $y) || $h > 23 || $i > 59 || $s > 59) { return null; }
+        return (new DateTimeImmutable(sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $m, $d, $h, $i, $s), new DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+    }
+
+    private static function number(mixed $v): bool
+    {
+        return (is_int($v) || is_float($v)) && is_finite((float) $v);
+    }
+
+    private static function validTime(mixed $v): bool
+    {
+        return self::number($v) && $v >= 0 && $v <= 31536000;
+    }
+
+    private static function vector(mixed $v): bool
+    {
+        return is_array($v) && count($v) >= 2 && count(array_filter($v, self::number(...))) === count($v);
+    }
+
+    /** SQF arrays are not JSON: quoted strings use doubled quotes. Never evaluate them. */
+    private static function value(string $text, int &$i, int $depth = 0): mixed
+    {
+        if ($depth > 32) { throw new InvalidArgumentException('Anidación excesiva'); }
+        self::space($text, $i);
+        $c = $text[$i] ?? '';
+        if ($c === '[') {
+            ++$i;
+            $out = [];
+            self::space($text, $i);
+            if (($text[$i] ?? '') === ']') { ++$i; return $out; }
+            while (true) {
+                $out[] = self::value($text, $i, $depth + 1);
+                self::space($text, $i);
+                $end = $text[$i++] ?? '';
+                if ($end === ']') { return $out; }
+                if ($end !== ',') { throw new InvalidArgumentException('Array incompleto'); }
+            }
+        }
+        if ($c === '"') {
+            ++$i;
+            $out = '';
+            while ($i < strlen($text)) {
+                $char = $text[$i++];
+                if ($char !== '"') { $out .= $char; continue; }
+                if (($text[$i] ?? '') === '"') { $out .= '"'; ++$i; continue; }
+                return $out;
+            }
+            throw new InvalidArgumentException('Cadena incompleta');
+        }
+        if (! preg_match('/\G(?:true|false|null|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/i', $text, $m, 0, $i)) {
+            throw new InvalidArgumentException('Valor no reconocido');
+        }
+        $i += strlen($m[0]);
+        return match (strtolower($m[0])) {
+            'true' => true, 'false' => false, 'null' => null, default => (float) $m[0],
+        };
+    }
+
+    private static function space(string $text, int &$i): void
+    {
+        while (isset($text[$i]) && ctype_space($text[$i])) { ++$i; }
+    }
+
+    public static function extends(string $previous, string $next): bool
+    {
+        return strlen($next) > strlen($previous) && str_starts_with($next, $previous);
+    }
+}

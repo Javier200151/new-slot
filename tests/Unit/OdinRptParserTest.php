@@ -1,0 +1,43 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Services\Odin\OdinRptParser;
+use PHPUnit\Framework\TestCase;
+
+final class OdinRptParserTest extends TestCase
+{
+    public function test_extracts_two_sessions_and_preserves_quoted_arrays(): void
+    {
+        $id = '2026-12-5-11-40-21-500-421302-1';
+        $id2 = '2026-12-5-12-0-0-1-2-2';
+        $player = '[0.001,1,""Jugador"",""ALPHA 1-1"",[1,2,3],[0,1,0],[],[],[],[],[]]';
+        $source = "Mission name: Prueba\n12:40:21 \"ODIN START $id Chernarus_2035 850 combat size=20480\"\n".
+            "12:40:21 \"ODIN PLAYER $id $player\"\nsecret unrelated line\n".
+            "12:40:21 \"ODIN PLAYER $id2 $player\"\n12:40:22 \"ODIN END $id2 25 finished\"\n";
+        $r = (new OdinRptParser)->parse($source);
+        self::assertCount(2, $r['sessions']);
+        [$a, $b] = $r['sessions'];
+        self::assertSame('2026-12-05 11:40:21', $a['started_at']);
+        self::assertSame('Chernarus_2035', $a['world_id']);
+        self::assertSame(20480, $a['world_size_m']);
+        self::assertFalse($a['closed']);
+        self::assertTrue($b['closed']);
+        self::assertSame(25.0, $b['duration_seconds']);
+        self::assertNull($b['world_id']);
+        self::assertStringContainsString($player, $a['content']);
+        self::assertStringNotContainsString('secret', $a['content']);
+        self::assertStringNotContainsString($id2, $a['content']);
+        self::assertSame($a['content'], (new OdinRptParser)->parse($a['content'])['sessions'][0]['content']);
+    }
+
+    public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
+    {
+        $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');
+        self::assertSame([], $r['sessions']);
+        self::assertSame(1, $r['skipped']);
+        self::assertTrue(OdinRptParser::extends("a\n", "a\nb\n"));
+        self::assertFalse(OdinRptParser::extends("a\n", "b\na\n"));
+        self::assertFalse(OdinRptParser::extends("a\n", "a\n"));
+    }
+}
