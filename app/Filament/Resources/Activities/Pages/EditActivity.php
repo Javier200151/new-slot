@@ -245,7 +245,7 @@ class EditActivity extends EditRecord
                 app(ActivityPboExportService::class)->queue($this->record);
             }
         }
-        $this->approvedPboReplacementName = null;
+        $this->resetPboUploadTracking();
         $this->record->loadMissing('activityType');
 
         if (! ($this->record->activityType?->usesEnemyFactions() ?? false)) {
@@ -686,7 +686,6 @@ class EditActivity extends EditRecord
                         'operation-header-action--primary',
                 ]),
 
-            $this->approvePboReplacementAction(),
 
             $this->getCancelFormAction()
                 ->label('Cancelar')

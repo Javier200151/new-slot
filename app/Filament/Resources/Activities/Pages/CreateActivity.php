@@ -32,7 +32,6 @@ class CreateActivity extends CreateRecord
                 ->label('Crear')
                 ->icon('heroicon-o-check'),
 
-            $this->approvePboReplacementAction(),
 
             $this->getCancelFormAction()
                 ->label('Cancelar'),
@@ -97,7 +96,7 @@ class CreateActivity extends CreateRecord
                 strcasecmp($this->approvedPboReplacementName ?? '', basename($this->record->pbo_path)) === 0,
             );
         }
-        $this->approvedPboReplacementName = null;
+        $this->resetPboUploadTracking();
 
         /*
         |--------------------------------------------------------------------------
