@@ -30,6 +30,49 @@ class OdinFoundationTest extends TestCase
         self::assertArrayNotHasKey('revision_id', $meta);
     }
 
+    public function test_catalog_excludes_other_types_deleted_events_non_arma_and_unready_revisions(): void
+    {
+        $previous = config('database.default');
+        config(['database.connections.odin_test' => [
+            'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+        ]]);
+        \Illuminate\Support\Facades\DB::setDefaultConnection('odin_test');
+        try {
+            $db = \Illuminate\Support\Facades\DB::connection('odin_test');
+            foreach ([
+                'CREATE TABLE platforms (id INTEGER PRIMARY KEY, name TEXT)',
+                'CREATE TABLE activity_types (id INTEGER PRIMARY KEY)',
+                'CREATE TABLE activities (id INTEGER PRIMARY KEY, activity_type_id INTEGER, platform_id INTEGER, deleted_at TEXT)',
+                'CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, deleted_at TEXT)',
+                'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT)',
+                'CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, title TEXT, world_id TEXT, world_size_m INTEGER, started_at TEXT, duration_seconds REAL, closed INTEGER, status TEXT, player_samples INTEGER)',
+                "INSERT INTO platforms VALUES (1,'Arma 3'), (2,'Arma Reforger')",
+                'INSERT INTO activity_types VALUES (1),(2)',
+                "INSERT INTO activities VALUES (1,1,1,NULL),(2,2,1,NULL),(3,1,2,NULL),(4,1,1,'deleted')",
+                "INSERT INTO events VALUES (1,1,NULL),(2,2,NULL),(3,3,NULL),(4,1,'deleted'),(5,4,NULL)",
+            ] as $sql) { $db->statement($sql); }
+            foreach ([1, 2, 3, 4, 5, null, 99, 1, 1] as $i => $event) {
+                $id = 'r'.$i;
+                $version = 'v'.$i;
+                $db->table('odin_recordings')->insert(['id' => $id, 'operation_id' => $event, 'odin_session_id' => $id, 'current_revision_id' => $version]);
+                $db->table('odin_revisions')->insert(['id' => $version, 'recording_id' => $id, 'title' => $id, 'status' => $i === 7 ? 'review' : 'ready', 'player_samples' => $i === 8 ? 0 : 1]);
+            }
+            $user = \Mockery::mock(\App\Models\User::class)->makePartial();
+            $user->shouldReceive('hasRole')->with('admin')->andReturn(false);
+            $user->shouldReceive('can')->with('odin.view')->andReturn(true);
+            $user->shouldReceive('can')->with('events.type.1.view')->andReturn(true);
+            $user->shouldReceive('can')->with('events.type.2.view')->andReturn(false);
+            self::assertSame(['r0'], (new OdinCatalog)->query($user)->pluck('r.id')->all());
+
+            $admin = \Mockery::mock(\App\Models\User::class)->makePartial();
+            $admin->shouldReceive('hasRole')->with('admin')->andReturn(true);
+            self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query($admin)->orderBy('r.id')->pluck('r.id')->all());
+        } finally {
+            \Illuminate\Support\Facades\DB::setDefaultConnection($previous);
+            \Illuminate\Support\Facades\DB::purge('odin_test');
+        }
+    }
+
     public function test_revision_path_cannot_be_controlled_as_a_filesystem_path(): void
     {
         $this->expectException(\InvalidArgumentException::class);
