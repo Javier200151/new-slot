@@ -618,7 +618,9 @@ class ActivityForm
                                 $path = $component->saveUploadedFile($file);
                                 if (is_string($path) && ActivityPbo::isOwnStoredPath($path) && $component->getDisk()->exists($path)) {
                                     // Bind to the page only on this trusted server-side storage callback.
-                                    (function () use ($path): void { $this->rememberStoredPbo($path); })->call($livewire);
+                                    (function () use ($path, $file): void {
+                                        $this->rememberStoredPbo($path, $file->getFilename());
+                                    })->call($livewire);
                                     app(\App\Services\FileAuditService::class)->uploaded(
                                         $file->getClientOriginalName(), $component->getDiskName(), $path,
                                         $component->getRecord()?->exists ? $component->getRecord() : null, $component->getName(),

@@ -47,8 +47,14 @@ trait ConfirmsPboReplacement
         return is_string($file) && $this->isPendingPboPath($file) ? basename($file) : null;
     }
 
-    protected function rememberStoredPbo(string $path): void
+    protected function rememberStoredPbo(string $path, string $uploadKey): void
     {
+        // Even if the reactive upload hook was missed, a different temporary
+        // upload must never inherit an approval for an earlier file.
+        if ($this->pendingPboUploadKey !== $uploadKey) {
+            $this->approvedPboReplacementName = null;
+        }
+        $this->pendingPboUploadKey = $uploadKey;
         $this->pendingPboPath = $path;
     }
 

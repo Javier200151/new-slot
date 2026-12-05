@@ -14,7 +14,7 @@ class ActivityPboReplacementRecoveryTest extends TestCase
         Storage::fake('local');
         $page = new class {
             use ConfirmsPboReplacement;
-            public function stored(string $path): void { $this->rememberStoredPbo($path); }
+            public function stored(string $path, string $uploadKey = 'upload-1'): void { $this->rememberStoredPbo($path, $uploadKey); }
         };
         $path = 'activity-pbos/123e4567-e89b-12d3-a456-426614174000/mission.Tanoa.pbo';
         $other = 'activity-pbos/123e4567-e89b-12d3-a456-426614174001/mission.Tanoa.pbo';
@@ -24,6 +24,14 @@ class ActivityPboReplacementRecoveryTest extends TestCase
         $page->stored($path);
         self::assertTrue($page->isPendingPboPath($path));
         self::assertFalse($page->isPendingPboPath($other));
+        $page->approvedPboReplacementName = 'mission.Tanoa.pbo';
+        $page->stored($path);
+        self::assertSame('mission.Tanoa.pbo', $page->approvedPboReplacementName);
+        $page->stored($other, 'upload-2');
+        self::assertNull($page->approvedPboReplacementName);
+        self::assertFalse($page->isPendingPboPath($path));
+        self::assertTrue($page->isPendingPboPath($other));
+        $page->stored($path);
         Storage::disk('local')->delete($path);
         self::assertFalse($page->isPendingPboPath($path));
         foreach (['pendingPboPath', 'approvedPboReplacementName', 'pendingPboUploadKey'] as $name) {
