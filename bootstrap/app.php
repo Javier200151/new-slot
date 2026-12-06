@@ -57,9 +57,24 @@ return Application::configure(
             $exceptions->shouldRenderJsonWhen(
                 fn (Request $request): bool =>
                     $request->is('api/*')
+                    || $request->is('odin/api/v1/*')
                     || $request->is('area/bbcode/vista-previa')
                     || $request->expectsJson()
             );
+
+            $exceptions->render(function (\Throwable $exception, Request $request) {
+                if (! $request->is('odin/api/v1/*')) { return null; }
+                $status = match (true) {
+                    $exception instanceof \Illuminate\Auth\AuthenticationException => 401,
+                    $exception instanceof AuthorizationException => 403,
+                    $exception instanceof \Illuminate\Validation\ValidationException => 422,
+                    $exception instanceof HttpExceptionInterface => $exception->getStatusCode(),
+                    default => 500,
+                };
+                $code = match ($status) { 401 => 'unauthenticated', 403 => 'forbidden', 404 => 'not_found', 413 => 'too_large', 422 => 'invalid_fields', 503 => 'unavailable', 429 => 'rate_limited', 419 => 'csrf_expired', default => 'request_failed' };
+                $message = match ($status) { 401 => 'Inicia sesión.', 403 => 'No tienes permiso.', 404 => 'Grabación no disponible.', 413 => 'El archivo supera el límite.', 422 => 'Revisa los campos.', 503 => 'ODIN aún no está disponible.', 429 => 'Demasiadas peticiones.', 419 => 'Recarga la página.', default => 'No se pudo completar la petición.' };
+                return response()->json(['error' => ['code' => $code, 'message' => $message]], $status)->header('Cache-Control', 'no-store');
+            });
 
             $exceptions->report(
                 function (

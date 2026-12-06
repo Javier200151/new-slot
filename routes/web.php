@@ -1039,6 +1039,8 @@ Route::get('/perfil/cuentas/wiki/estado', [\App\Http\Controllers\WikiLinkControl
 |
 */
 
+require __DIR__.'/odin.php';
+
 Route::get('/{page:slug}', [PageController::class, 'show'])
     ->name('pages.show');
 
