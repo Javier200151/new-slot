@@ -2593,10 +2593,11 @@ if(catalogPage||publicReplayPage){
           note.textContent=state.estado+": "+(state.mensajes||[]).join(" ");
           if(state.estado==="lista"){await loadWebCatalog();break;}
           if(state.estado==="error")break;
+          if(i===59){note.textContent="La importación sigue en cola o procesándose. Comprueba el catálogo más tarde.";break;}
           await new Promise(resolve=>setTimeout(resolve,2000));
         }
       }
-    }catch(error){if(version===generation)note.textContent=error.status===413?"El archivo supera 16 MiB.":"No se pudo completar la operación. Revisa el archivo y los permisos.";}
+    }catch(error){if(version===generation)note.textContent=({413:"El servidor ha rechazado el tamaño del archivo. Odín admite hasta 16 MiB, pero PHP o el proxy pueden tener un límite inferior.",422:"No se ha recibido un RPT válido. Revisa el archivo (.rpt o .txt), el servidor y el evento.",401:"Inicia sesión de nuevo.",403:"No tienes permiso para esta operación.",404:"El evento o la grabación no están disponibles.",419:"La sesión ha caducado. Recarga la página.",429:"Demasiadas peticiones. Inténtalo más tarde.",503:"El servicio de importación no está disponible."})[error.status]||"No se pudo completar la operación. Comprueba la conexión y el estado del servidor.";}
     finally{if(version===generation)submit.disabled=false;}
   };
 }
