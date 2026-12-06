@@ -16,6 +16,31 @@ class OdinFoundationTest extends TestCase
         self::assertStringContainsString('accept="image/png,image/jpeg,image/webp,image/avif"', $html);
     }
 
+    public function test_failed_uploads_are_rejected_before_accessing_the_temporary_file(): void
+    {
+        config(['odin.enabled' => true]);
+        $user = \Mockery::mock(\App\Models\User::class)->makePartial();
+        $user->shouldReceive('hasRole')->with('admin')->andReturn(true);
+        foreach ([UPLOAD_ERR_INI_SIZE => 413, UPLOAD_ERR_FORM_SIZE => 413, UPLOAD_ERR_PARTIAL => 422] as $error => $status) {
+            $file = new \Illuminate\Http\UploadedFile('', 'test.rpt', null, $error, true);
+            $request = \Illuminate\Http\Request::create('/odin/api/v1/importaciones', 'POST', [], [], ['rpt' => $file]);
+            $request->setUserResolver(fn () => $user);
+            try {
+                (new \App\Http\Controllers\OdinImportController)->store($request);
+                self::fail('La subida fallida debe rechazarse.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+                self::assertSame($status, $exception->getStatusCode());
+            }
+        }
+    }
+
+    public function test_viewer_explains_server_upload_limits(): void
+    {
+        $html = \App\Services\Odin\OdinViewer::render([])->getContent();
+        self::assertStringContainsString('PHP o el proxy pueden tener un límite inferior', $html);
+        self::assertStringContainsString('La importación sigue en cola o procesándose', $html);
+    }
+
     public function test_private_api_requires_authentication_without_accept_header(): void
     {
         $this->get('/odin/api/v1/partidas')->assertUnauthorized()

@@ -33,3 +33,8 @@ El HTML del ZIP original (no el HTML de una grabación portátil) y las teselas 
 - Validar los límites del worker y PHP, recuperación de importaciones fallidas, políticas de retención/limpieza, auditoría sin tokens.
 - Definir e implementar identidad de servicio para el recolector Windows y asociación automática de eventos. No publicar el endpoint de servicio sin autenticación específica.
 - Confirmar autorización de redistribución de recursos gráficos/cartográficos y atribución.
+
+## Diagnóstico de subida RPT
+- En el PHP que atiende HTTP, `upload_max_filesize` debe ser al menos 16M y `post_max_size` debe ser mayor (por ejemplo 20M), para incluir el formulario multipart. Comprobar también cualquier límite de cuerpo del proxy y reiniciar el servicio PHP tras cambiar su configuración.
+- Un HTTP 413 puede proceder de PHP, Laravel o el proxy incluso con un archivo inferior a 16 MiB. HTTP 422 indica archivo o campos inválidos; un estado pendiente prolongado requiere comprobar el worker de la cola.
+- Los valores de PHP CLI pueden diferir de los del servicio HTTP.

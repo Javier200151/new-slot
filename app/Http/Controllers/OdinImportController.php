@@ -18,7 +18,11 @@ final class OdinImportController extends Controller
     {
         $this->authorizeImport($request);
         $file = $request->file('rpt');
-        if ($file && ($file->getError() === UPLOAD_ERR_INI_SIZE || $file->getSize() > OdinRptParser::MAX_BYTES)) { abort(413); }
+        if ($file) {
+            abort_if(in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true), 413);
+            abort_unless($file->isValid(), 422);
+            abort_if($file->getSize() > OdinRptParser::MAX_BYTES, 413);
+        }
         $data = $request->validate([
             'rpt' => ['required', 'file', 'max:16384', 'extensions:rpt,txt'],
             'servidor_id' => ['required', 'string', 'in:operativos,academia,academia_vietnam,academia_ww2'],
