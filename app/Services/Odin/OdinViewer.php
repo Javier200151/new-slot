@@ -18,6 +18,9 @@ final class OdinViewer
         abort_unless(is_string($html) && substr_count($html, '<!-- ODIN_WEB_CONTEXT -->') === 1, 503);
         $json = json_encode($context, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR);
         $html = str_replace('<!-- ODIN_WEB_CONTEXT -->', '<script id="odin-web-context" type="application/json">'.$json.'</script>', $html);
+        // RPT has no consistent OS file-type association (notably in Safari).
+        // Leave the native picker unrestricted; the import endpoint validates extensions.
+        $html = str_replace(' accept=".rpt,.txt"', '', $html);
         // Apply the site's palette without altering the original viewer or its scripts.
         $theme = file_get_contents(resource_path('odin/squad-alpha-theme.css'));
         if (is_string($theme) && $theme !== '') {
