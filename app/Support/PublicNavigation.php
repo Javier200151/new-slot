@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Page;
 use App\Models\PublicNavigationSetting;
 use App\Models\Status;
+use App\Services\Odin\OdinCatalog;
 use App\Services\Treasury\TreasuryService;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
@@ -45,6 +46,7 @@ class PublicNavigation
             'wiki' => ['label' => 'Wiki', 'external' => true],
             'forum' => ['label' => 'Foro'],
             'roulette' => ['label' => 'Ruleta'],
+            'odin' => ['label' => 'Odín'],
         ];
 
         // Filament > Páginas is also a source for the public navigation catalogue.
@@ -613,6 +615,7 @@ class PublicNavigation
             'wiki' => 'https://wiki.squadalpha.es/',
             'forum' => route('community.forum.home'),
             'roulette' => route('community.roulette.index'),
+            'odin' => route('odin.index'),
             default => '#',
         };
     }
@@ -683,6 +686,7 @@ class PublicNavigation
                 && request()->route('page')?->slug === 'faqs',
             'forum' => request()->routeIs('community.forum.*'),
             'roulette' => request()->routeIs('community.roulette.*'),
+            'odin' => request()->routeIs('odin.index'),
             default => false,
         };
     }
@@ -694,6 +698,14 @@ class PublicNavigation
 
         if (! is_array($definition)) {
             return false;
+        }
+
+        if ($destination === 'odin') {
+            $user = auth()->user();
+
+            return (bool) config('odin.enabled')
+                && $user !== null
+                && OdinCatalog::permitted($user, 'view');
         }
 
         if ($destination === 'statistics') {

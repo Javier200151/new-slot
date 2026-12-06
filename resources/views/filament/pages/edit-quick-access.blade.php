@@ -15,7 +15,7 @@
                 const icons = {users:'users',events:'calendar-days',wiki:'book-open',home:'home',
                     normativa:'document-text',faqs:'question-mark-circle',forum:'chat-bubble-left-right',
                     activities:'clipboard-document-check',metopas:'trophy',streams:'video-camera',
-                    campaigns:'flag',roulette:'arrow-path',organization:'user-group'};
+                    campaigns:'flag',roulette:'arrow-path',organization:'user-group',odin:'map'};
                 return item.type === 'server_status' ? 'server-stack' : (item.type === 'news_summary' ? 'bell-alert' : (item.type === 'scroll_top' ? 'arrow-up' : (icons[item.destination] || 'link')));
             },
             add(item) {

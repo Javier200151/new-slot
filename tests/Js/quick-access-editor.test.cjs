@@ -66,3 +66,12 @@ test('server status is a single exceptional dropdown in quick access and footer 
     assert.ok(quickView.includes('data-infrastructure-status'));
     assert.ok(quickView.includes('data-quick-access-server-trigger'));
 });
+
+test('Odin quick access uses the map icon by default', () => {
+    const create = loadEditor('resources/views/filament/pages/edit-quick-access.blade.php', 'sqaQuickAccessEditor');
+    const item = {type:'link', destination:'odin', label:'Odín'};
+    const state = create([], [item], ['map','link'], {'ACTIVO':'Activo'}, 'right', true);
+    state.add(item);
+    assert.equal(state.menu[0].destination, 'odin');
+    assert.equal(state.menu[0].icon, 'map');
+});
