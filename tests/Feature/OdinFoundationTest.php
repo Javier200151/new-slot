@@ -7,6 +7,15 @@ use Tests\TestCase;
 
 class OdinFoundationTest extends TestCase
 {
+    public function test_viewer_does_not_filter_rpt_files_in_native_picker(): void
+    {
+        $html = \App\Services\Odin\OdinViewer::render([])->getContent();
+        self::assertStringContainsString('<input id="file" type="file">', $html);
+        self::assertStringContainsString('<input type="file" name="rpt" required>', $html);
+        self::assertStringNotContainsString('accept=".rpt,.txt"', $html);
+        self::assertStringContainsString('accept="image/png,image/jpeg,image/webp,image/avif"', $html);
+    }
+
     public function test_private_api_requires_authentication_without_accept_header(): void
     {
         $this->get('/odin/api/v1/partidas')->assertUnauthorized()
