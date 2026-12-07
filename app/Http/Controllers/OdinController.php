@@ -15,6 +15,7 @@ final class OdinController extends Controller
             return \App\Services\Odin\OdinViewer::render([
                 'public' => false,
                 'canImport' => OdinCatalog::permitted($request->user(), 'import'),
+                'serverId' => config('odin.server'),
                 'canPublish' => config('odin.publication_enabled') && OdinCatalog::permitted($request->user(), 'import'),
                 'csrf' => csrf_token(),
             ]);

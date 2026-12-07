@@ -1,0 +1,13 @@
+services:
+  odin-worker:
+    image: new-slot-php
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: ["php", "-d", "memory_limit=768M", "artisan", "queue:work", "database", "--queue=odin", "--sleep=3", "--tries=3", "--timeout=90", "--memory=640"]
+    volumes:
+      - .:/var/www/html
+      - /opt/new-slot-secrets:/opt/new-slot-secrets:ro
+    depends_on:
+      - php
+      - mysql
+    stop_grace_period: 120s

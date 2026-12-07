@@ -9,33 +9,61 @@ use InvalidArgumentException;
 /** Extract only ODIN records, preserving diag_log quoting and order. */
 final class OdinRptParser
 {
-    public const MAX_BYTES = 16 * 1024 * 1024;
+    public const MAX_BYTES = 128 * 1024 * 1024;
 
     public function parse(string $source, string $fallback = 'Evento ODIN'): array
     {
         if (strlen($source) > self::MAX_BYTES) {
             throw new InvalidArgumentException('El RPT supera el límite.');
         }
-        if (! preg_match('//u', $source)) {
-            $source = mb_convert_encoding($source, 'UTF-8', 'Windows-1252');
-        }
+        $stream = fopen('php://temp', 'w+b');
+        try {
+            fwrite($stream, $source);
+            rewind($stream);
+            return $this->parseStream($stream, $fallback);
+        } finally { fclose($stream); }
+    }
+
+    /** Read incrementally; preserve the canonical record format of existing revisions. */
+    public function parseStream($stream, string $fallback = 'Evento ODIN', ?string $expectedId = null, int $maxBytes = self::MAX_BYTES): array
+    {
         $sessions = [];
-        $mission = '';
+        $missionName = null;
+        $missionFile = null;
         $skipped = 0;
-        foreach (explode("\n", $source) as $raw) {
-            $line = rtrim($raw, "\r");
+        $bytes = 0;
+        while (($raw = fgets($stream, 1024 * 1024 + 2)) !== false) {
+            $bytes += strlen($raw);
+            if ($bytes > $maxBytes) { throw new InvalidArgumentException('El RPT supera el límite descomprimido.'); }
+            if (! str_ends_with($raw, "\n") && ! feof($stream)) {
+                // Do not interpret partial oversized records as separate records.
+                do {
+                    $rest = fgets($stream, 1024 * 1024 + 2);
+                    if ($rest === false) { break; }
+                    $bytes += strlen($rest);
+                    if ($bytes > $maxBytes) { throw new InvalidArgumentException('El RPT supera el límite descomprimido.'); }
+                } while (! str_ends_with($rest, "\n") && ! feof($stream));
+                ++$skipped;
+                continue;
+            }
+            if (! preg_match('//u', $raw)) { $raw = mb_convert_encoding($raw, 'UTF-8', 'Windows-1252'); }
+            $line = rtrim($raw, "\r\n");
             if (preg_match('/(?:^|\s)Mission (name|file):\s*(.+?)\s*$/i', $line, $m)) {
-                $mission = $m[2];
+                if (strtolower($m[1]) === 'file') { $missionFile = $m[2]; $missionName = null; }
+                else { $missionName = $m[2]; }
             }
             if (preg_match('/"(ODIN .*)"\s*$/D', $line, $wrapped)) {
                 $message = str_replace('""', '"', $wrapped[1]);
             } else {
                 $message = $line;
             }
-            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
+            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
                 continue;
             }
             [, $kind, $id, $payload] = $m;
+            if ($expectedId !== null && $id !== $expectedId) {
+                throw new InvalidArgumentException('El RPT filtrado contiene otro identificador de sesión.');
+            }
             if (strlen($id) > 190 || strlen($line) > 1024 * 1024) {
                 ++$skipped;
                 continue;
@@ -45,13 +73,14 @@ final class OdinRptParser
                     throw new InvalidArgumentException('Demasiadas sesiones en un RPT.');
                 }
                 $sessions[$id] = [
-                    'id' => $id, 'title' => mb_substr(str_replace('_', ' ', $mission ?: $fallback), 0, 255),
+                    'id' => $id, 'title' => mb_substr($missionName ?: ($missionFile ?: $fallback), 0, 255),
                     'world_id' => null, 'world_size_m' => null, 'started_at' => self::startedAt($id),
                     'duration_seconds' => 0.0, 'closed' => false, 'player_samples' => 0, 'content' => '',
                 ];
             }
             $s = &$sessions[$id];
             if ($kind === 'START') {
+                $s['title'] = mb_substr($missionName ?: ($missionFile ?: $s['title']), 0, 255);
                 if (preg_match('/^([\w-]+)(?:\s|$)/', $payload, $world)) {
                     $s['world_id'] = substr($world[1], 0, 190);
                 }

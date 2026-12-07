@@ -1,0 +1,31 @@
+class CfgPatches
+{
+    class ODIN_Recorder
+    {
+        name = "ODIN Recorder";
+        requiredVersion = 2.10;
+        requiredAddons[] = {"A3_Functions_F"};
+        units[] = {};
+        weapons[] = {};
+    };
+};
+
+class CfgFunctions
+{
+    class ODIN
+    {
+        class Recorder
+        {
+            file = "\odin\functions";
+            class recorder {postInit = 1;};
+            class sample {};
+            class recordVehicle {};
+            class medical {};
+            class installCombat {};
+            class watchCombat {};
+            class watchOrdnance {};
+            class reportCombat {};
+            class receiveCombat {};
+        };
+    };
+};
