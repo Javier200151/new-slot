@@ -338,7 +338,7 @@ class ServidoresJuego extends Page
      * A force retry requires a short-lived token issued only after the agent's 409.
      * @return array<string,mixed>
      */
-    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null, ?bool $odinOverride = null): array
+    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null, ?bool $odinOverride = null, ?string $odinProfile = null): array
     {
         abort_unless(static::canAccess(), 403);
         $isLaunch = in_array($action, ['lanzar', 'arrancar'], true);
@@ -353,7 +353,7 @@ class ServidoresJuego extends Page
         app(\App\Services\AuditLogger::class)->action('server_order_requested', [
             'server' => $server, 'action' => $action,
             'selection' => preg_match('/\A(?:event|activity):[1-9][0-9]{0,9}\z/D', $selection) ? $selection : null,
-            'force' => $force, 'ocap_override' => $ocapOverride, 'odin_override' => $odinOverride, 'stop_academies' => $stopAcademies,
+            'force' => $force, 'ocap_override' => $ocapOverride, 'odin_override' => $odinOverride, 'odin_profile' => $odinProfile !== null ? mb_substr($odinProfile, 0, 160) : null, 'stop_academies' => $stopAcademies,
         ]);
         $recentKey = 'sqa-mc-recent-action:'.$server;
         if (Cache::has($recentKey)) {
@@ -369,7 +369,7 @@ class ServidoresJuego extends Page
 
         // The token is deliberately tied to the user, action, and the exact launch selection.
         $confirmationKey = 'sqa-mc-force:'.$actor['id'].':'.$server.':'.$action;
-        $fingerprint = hash('sha256', $selection.'|'.($stopAcademies ? '1' : '0').'|'.($ocapOverride === null ? 'default' : ($ocapOverride ? '1' : '0')).'|'.($odinOverride === null ? 'default' : ($odinOverride ? '1' : '0')));
+        $fingerprint = hash('sha256', json_encode([$selection, $stopAcademies, $ocapOverride, $odinOverride, $odinProfile], JSON_INVALID_UTF8_SUBSTITUTE));
         $campaignWarningKey = 'sqa-mc-campaign-addon-warning:'.$actor['id'].':'.$server;
         if ($force) {
             $authorization = Cache::get($confirmationKey);
@@ -467,7 +467,7 @@ class ServidoresJuego extends Page
                 // Reserve the ODIN policy before dispatch; Arma may consult it before launch returns.
                 // No fields are added to the existing Launcher/Controller protocol.
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
-                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client, $odinProfile);
                 try {
                     $client->launch($payload);
                 } catch (MissionControlException $error) {

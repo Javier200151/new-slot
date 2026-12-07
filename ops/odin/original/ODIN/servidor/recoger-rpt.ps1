@@ -16,6 +16,8 @@ $ErrorActionPreference = 'Stop'
 $recordPattern = '\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([\d-]+) (.*)$'
 $odinUtf8 = New-Object System.Text.UTF8Encoding($false)
 $odinStrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+$madridTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('Romance Standard Time')
+$invariantCulture = [Globalization.CultureInfo]::InvariantCulture
 
 function Read-OdinRpt([string]$Path) {
     $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
@@ -67,7 +69,19 @@ function Test-OdinPlayer([string]$Payload) {
     } catch { return $false }
 }
 
-function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeStarted) {
+function Get-OdinStartTime([string]$Id, [datetime]$Fallback) {
+    $parts = $Id.Split('-')
+    if ($parts.Length -ge 6) {
+        try {
+            $milliseconds = if ($parts.Length -gt 6 -and $parts[6] -match '^[0-9]{1,3}$') { [int]$parts[6] } else { 0 }
+            return [datetime]::new([int]$parts[0], [int]$parts[1], [int]$parts[2], [int]$parts[3],
+                [int]$parts[4], [int]$parts[5], $milliseconds, [DateTimeKind]::Utc)
+        } catch { return $Fallback }
+    }
+    return $Fallback
+}
+
+function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeStarted, [datetime]$FallbackTime) {
     $sessions = @{}
     $missionFile = ''
     $missionTitle = ''
@@ -91,8 +105,10 @@ function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeS
                     Mission = $FallbackTitle
                     World = ''
                     Started = $false
+                    StartedAt = Get-OdinStartTime $id $FallbackTime
                     Closed = $false
-                    Superseded = $false
+                    ClosedAt = $null
+                    SupersededAt = $null
                     HasPlayer = $false
                     Records = [System.Text.StringBuilder]::new()
                 }
@@ -101,7 +117,7 @@ function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeS
             switch ($kind) {
                 'START' {
                     if ($null -ne $currentSession -and $currentSession.Id -ne $id) {
-                        $currentSession.Superseded = $true
+                        $currentSession.SupersededAt = $session.StartedAt
                     }
                     $currentSession = $session
                     $session.Started = $true
@@ -112,7 +128,13 @@ function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeS
                     if (-not $session.HasPlayer) { $session.HasPlayer = Test-OdinPlayer $payload }
                 }
                 'END' {
-                    if ($payload -match '^\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:\s|$)') { $session.Closed = $true }
+                    if (-not $session.Closed -and $payload -match '^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?:\s|$)') {
+                        try {
+                            $elapsed = [double]::Parse($Matches[1], $invariantCulture)
+                            $session.ClosedAt = $session.StartedAt.AddSeconds($elapsed)
+                            $session.Closed = $true
+                        } catch { $session.ClosedAt = $null }
+                    }
                 }
             }
             [void]$session.Records.Append('ODIN ').Append($kind).Append(' ').Append($id).Append(' ').Append($payload).Append("`n")
@@ -145,8 +167,60 @@ function Get-OdinGzipLength([string]$Path) {
     } finally { $stream.Dispose() }
 }
 
+function Get-OdinReportStem($Session) {
+    $title = $Session.Mission -replace '\s*\(__cur_mp\)\s*$', ''
+    $slug = ($title.Normalize() -replace '[^\p{L}\p{Nd}]+', '-').Trim('-').ToLowerInvariant()
+    if (!$slug) { $slug = 'mision' }
+    if ($slug.Length -gt 80) { $slug = $slug.Substring(0, 80).TrimEnd('-') }
+    $stamp = [TimeZoneInfo]::ConvertTimeFromUtc($Session.StartedAt, $madridTimeZone)
+    return 'odin-' + $slug + '-' + $stamp.ToString('yyyy-MM-dd_HH-mm-ss', $invariantCulture)
+}
+
+function Get-OdinArchiveId([string]$Path) {
+    $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
+    try {
+        $inputStream = if ($Path.EndsWith('.gz', [StringComparison]::OrdinalIgnoreCase)) {
+            [IO.Compression.GZipStream]::new($stream, [IO.Compression.CompressionMode]::Decompress)
+        } else { $stream }
+        $reader = [IO.StreamReader]::new($inputStream, $odinUtf8)
+        try {
+            $line = $reader.ReadLine()
+            if ($line -like 'Mission name: *') { $line = $reader.ReadLine() }
+            if ($line -cmatch $recordPattern) { return $Matches[2] }
+        } catch [IO.InvalidDataException] {
+            return ''
+        } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+    return ''
+}
+
+function Get-OdinArchivePath($Session, [string]$Directory) {
+    $stem = Get-OdinReportStem $Session
+    $available = $null
+    foreach ($name in @($stem, "$stem-$($Session.Id)")) {
+        $plain = Join-Path $Directory "$name.rpt"
+        $existing = @(@($plain, "$plain.gz") | Where-Object { [IO.File]::Exists($_) })
+        if ($existing.Count -eq 0) {
+            if ($null -eq $available) { $available = $plain }
+        } elseif (-not ($existing | Where-Object { (Get-OdinArchiveId $_) -ne $Session.Id })) {
+            return $plain
+        }
+    }
+    if ($null -ne $available) { return $available }
+    throw "No queda un nombre de archivo disponible para la sesión $($Session.Id)."
+}
+
+function Move-OdinLegacyArchive($Session, [string]$Directory) {
+    $plain = Get-OdinArchivePath $Session $Directory
+    $legacy = Join-Path $Directory "odin-$($Session.Id).rpt"
+    if ([IO.File]::Exists("$legacy.gz") -and -not [IO.File]::Exists("$plain.gz")) { [IO.File]::Move("$legacy.gz", "$plain.gz") }
+    if ([IO.File]::Exists($legacy) -and -not [IO.File]::Exists($plain)) { [IO.File]::Move($legacy, $plain) }
+    return $plain
+}
+
 function Save-OdinArchive($Session, [string]$Directory, [bool]$Final) {
-    $plain = Join-Path $Directory "odin-$($Session.Id).rpt"
+    $plain = Move-OdinLegacyArchive $Session $Directory
     $packed = "$plain.gz"
     $content = "Mission name: $($Session.Mission)`n" + $Session.Records.ToString()
     $size = $odinUtf8.GetByteCount($content)
@@ -224,7 +298,7 @@ function Send-OdinSession($Client, [uri]$Endpoint, [string]$Profile, $Session) {
         $form.Add([Net.Http.StringContent]::new($Session.Mission, $odinUtf8), 'mission_name')
         $payload = [Net.Http.ByteArrayContent]::new((Compress-OdinRpt ($Session.Records.ToString())))
         $payload.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/gzip')
-        $form.Add($payload, 'rpt', "odin-$($Session.Id).rpt.gz")
+        $form.Add($payload, 'rpt', (Get-OdinReportStem $Session) + '.rpt.gz')
         $response = $Client.PostAsync($Endpoint, $form).GetAwaiter().GetResult()
         if (-not $response.IsSuccessStatusCode) { throw "El importador devolvio HTTP $([int]$response.StatusCode)." }
         $receipt = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
@@ -244,13 +318,20 @@ if (-not $RutasLocales -and -not (Test-Path -LiteralPath $root -PathType Contain
 }
 $archive = $ArchivarEn -and -not $Listar
 $upload = -not $Listar -and (-not $ArchivarEn -or $SincronizarWeb)
+$archiveMutex = $null
 if ($archive) {
     $ArchivarEn = [IO.Path]::GetFullPath($ArchivarEn)
     [void][IO.Directory]::CreateDirectory($ArchivarEn)
+    $directoryId = $ArchivarEn.TrimEnd('\', '/').ToUpperInvariant()
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try { $archiveId = [BitConverter]::ToString($sha256.ComputeHash($odinUtf8.GetBytes($directoryId))).Replace('-', '') }
+    finally { $sha256.Dispose() }
+    $archiveMutex = [Threading.Mutex]::new($false, "Global\ODIN-Archive-$archiveId")
 }
 
 $state = @{}
 $archived = @{}
+$pending = @{}
 $endpoint = $null
 $client = $null
 $stateChanged = $false
@@ -282,16 +363,34 @@ try {
         foreach ($file in Get-OdinFiles) {
             $profile = $file.Directory.Name
             $key = if ($RutasLocales) { $file.FullName } else { "$profile/$($file.Name)" }
-            $idle = ([DateTime]::UtcNow - $file.LastWriteTimeUtc).TotalMinutes -ge $MinutosInactividad
+            $now = [DateTime]::UtcNow
+            $idle = ($now - $file.LastWriteTimeUtc).TotalMinutes -ge $MinutosInactividad
             $fingerprint = "$($file.Length):$($file.LastWriteTimeUtc.Ticks):$idle"
-            $needsArchive = $archive -and $archived[$key] -ne $fingerprint
-            $needsUpload = $upload -and $state[$key] -ne $fingerprint
+            $waiting = $pending[$key]
+            $timeToFinalize = $null -ne $waiting -and $now -ge $waiting.At
+            $needsArchive = $archive -and ($archived[$key] -ne $fingerprint -or $timeToFinalize)
+            $needsUpload = $upload -and ($timeToFinalize -or ($state[$key] -ne $fingerprint -and
+                ($null -eq $waiting -or $waiting.Fingerprint -ne $fingerprint)))
             if (-not ($Listar -or $needsArchive -or $needsUpload)) { continue }
             try {
-                $sessions = @(Get-OdinSessions (Read-OdinRpt $file.FullName) $file.BaseName $needsArchive)
+                $sessions = @(Get-OdinSessions (Read-OdinRpt $file.FullName) $file.BaseName $needsArchive $file.CreationTimeUtc)
+                $nextCheck = $null
                 foreach ($session in $sessions) {
-                    $final = $session.Closed -or $session.Superseded -or $idle
-                    if ($needsArchive) { Save-OdinArchive $session $ArchivarEn $final }
+                    $closedAt = if ($session.Closed) { $session.ClosedAt } else { $session.SupersededAt }
+                    $final = $idle
+                    if ($null -ne $closedAt) {
+                        $deadline = $closedAt.AddMinutes(1)
+                        $final = $now -ge $deadline
+                        if (-not $final -and ($needsArchive -or $session.HasPlayer) -and
+                            ($null -eq $nextCheck -or $deadline -lt $nextCheck)) { $nextCheck = $deadline }
+                    }
+                    if ($needsArchive) {
+                        try { $locked = $archiveMutex.WaitOne([TimeSpan]::FromSeconds(30)) }
+                        catch [Threading.AbandonedMutexException] { $locked = $true }
+                        if (-not $locked) { throw 'Otro recolector sigue guardando una grabación en esta carpeta.' }
+                        try { Save-OdinArchive $session $ArchivarEn $final }
+                        finally { $archiveMutex.ReleaseMutex() }
+                    }
                     $sessionKey = "$key#$($session.Id)"
                     $version = "$($session.Records.Length):$($session.Closed)"
                     if ($needsUpload -and $final -and $session.HasPlayer -and $state[$sessionKey] -ne $version) {
@@ -311,7 +410,12 @@ try {
                     }
                 }
                 if ($needsArchive) { $archived[$key] = $fingerprint }
-                if ($needsUpload) {
+                if ($null -ne $nextCheck) {
+                    $pending[$key] = @{ At = $nextCheck; Fingerprint = $fingerprint; Path = $file.FullName }
+                } else {
+                    $pending.Remove($key)
+                }
+                if ($needsUpload -and $null -eq $nextCheck) {
                     $state[$key] = $fingerprint
                     $stateChanged = $true
                 }
@@ -324,10 +428,22 @@ try {
             Save-OdinState $state $StatePath
             $stateChanged = $false
         }
-        if ($Vigilar) { Start-Sleep -Seconds 20 }
+        if ($Vigilar) {
+            $sleep = 20000
+            foreach ($key in @($pending.Keys)) {
+                if (-not [IO.File]::Exists($pending[$key].Path)) { $pending.Remove($key) }
+            }
+            if ($pending.Count -gt 0) {
+                $next = $pending.Values | Sort-Object -Property { $_.At } | Select-Object -First 1
+                $remaining = [Math]::Ceiling(($next.At - [DateTime]::UtcNow).TotalMilliseconds)
+                $sleep = [int][Math]::Min($sleep, [Math]::Max(1000, $remaining))
+            }
+            Start-Sleep -Milliseconds $sleep
+        }
     } while ($Vigilar)
 } finally {
     if ($null -ne $client) { $client.Dispose() }
+    if ($null -ne $archiveMutex) { $archiveMutex.Dispose() }
     if ($stateChanged) { Save-OdinState $state $StatePath }
 }
 if ($errors) { exit 1 }

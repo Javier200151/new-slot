@@ -36,10 +36,48 @@ final class OdinLaunchPolicy
             && self::profiles() !== [];
     }
 
+    /** Exact allowed policy profiles for the launch mode, with operator-facing labels. */
+    public static function profileOptions(string $mode): array
+    {
+        if (! self::configured() || ! in_array($mode, ['standard', 'multiclanes', 'campaign'], true)) { return []; }
+        $profiles = self::profiles();
+        if ($mode === 'standard') {
+            $options = config('odin.launch_profiles_standard', []);
+            if (! is_array($options)) { return []; }
+            if ($options !== []) {
+                foreach ($options as $profile => $label) {
+                    if (! is_string($profile) || ! isset($profiles[$profile]) || ! is_string($label)
+                        || trim($label) === '' || mb_strlen($label) > 80 || preg_match('/[\x00-\x1f\x7f]/', $label)) {
+                        return [];
+                    }
+                }
+                return $options;
+            }
+        }
+        $profile = config('odin.launch_profile_'.$mode);
+        return is_string($profile) && isset($profiles[$profile]) ? [$profile => $profile] : [];
+    }
+
     public static function readyFor(string $mode): bool
     {
-        $profile = config('odin.launch_profile_'.$mode);
-        return self::configured() && is_string($profile) && isset(self::profiles()[$profile]);
+        return self::profileOptions($mode) !== [];
+    }
+
+    /** No inference from date, name, or an undocumented Launcher field. */
+    private static function selectProfile(string $mode, ?string $selected): string
+    {
+        $options = self::profileOptions($mode);
+        if ($options === []) {
+            throw new MissionControlException('Falta el perfil real de ODIN para este tipo de lanzamiento.', 'odin_perfil_no_configurado');
+        }
+        if ($selected === null || $selected === '') {
+            if (count($options) === 1) { return array_key_first($options); }
+            throw new MissionControlException('Selecciona el perfil real de ODIN que utilizará este lanzamiento.', 'odin_perfil_requerido');
+        }
+        if (! isset($options[$selected])) {
+            throw new MissionControlException('El perfil ODIN seleccionado no está autorizado para este tipo de lanzamiento.', 'odin_perfil_invalido');
+        }
+        return $selected;
     }
 
     /** Exact normalization only: basename, .pbo and the known terrain suffix; no fuzzy matching. */
@@ -66,20 +104,17 @@ final class OdinLaunchPolicy
     }
 
     /** Called only after final confirmation and successful preflight, immediately before dispatch. */
-    public function request(array $payload, ?bool $override, MissionControlClient $client): ?string
+    public function request(array $payload, ?bool $override, MissionControlClient $client, ?string $selectedProfile = null): ?string
     {
         if (! config('odin.launch_enabled')) {
-            if ($override !== null) { throw new MissionControlException('La política ODIN no está habilitada.', 'odin_sin_configurar'); }
+            if ($override !== null || ($selectedProfile !== null && $selectedProfile !== '')) { throw new MissionControlException('La política ODIN no está habilitada.', 'odin_sin_configurar'); }
             return null;
         }
         if (! self::configured()) { throw new MissionControlException('Configura primero la política de lanzamiento de ODIN.', 'odin_sin_configurar'); }
         $activity = Activity::query()->findOrFail($payload['actividad']['id']);
         $mode = isset($payload['campana']) ? 'campaign' : (($payload['perfil'] ?? null) === 'multiclanes' ? 'multiclanes' : 'standard');
-        $profile = config('odin.launch_profile_'.$mode);
+        $profile = self::selectProfile($mode, $selectedProfile);
         $profiles = self::profiles();
-        if (! is_string($profile) || ! isset($profiles[$profile])) {
-            throw new MissionControlException('Falta el perfil real de ODIN para este tipo de lanzamiento.', 'odin_perfil_no_configurado');
-        }
         $pbo = $payload['pbo']['nombre'] ?? null;
         if ($mode === 'campaign') {
             // Same existing read-only catalogue used by the mission picker. Never repack a mission.

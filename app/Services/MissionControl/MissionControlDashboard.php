@@ -53,9 +53,9 @@ final class MissionControlDashboard
             try {
                 if ($refreshCatalog) {
                     Cache::forget('mission-control.catalog.v1-pbo-only-v102');
-                    Cache::forget('mission-control.picker.v96-odin');
+                    Cache::forget('mission-control.picker.v97-odin-profiles');
                 }
-                $result['activities'] = Cache::remember('mission-control.picker.v96-odin', now()->addSeconds(30), function (): array {
+                $result['activities'] = Cache::remember('mission-control.picker.v97-odin-profiles', now()->addSeconds(30), function (): array {
                     $catalog = Cache::remember('mission-control.catalog.v1-pbo-only-v102', now()->addSeconds(30), fn (): array => [
                         'misiones' => $this->client->missions(),
                         'campanas' => $this->client->campaigns(),
@@ -225,6 +225,8 @@ final class MissionControlDashboard
             : (! $pboReady ? 'El PBO todavía no está confirmado en Windows.'
                 : (! $addonsReady ? 'Revisa los addons de esta actividad: falta una selección válida o hay addons sin instalar.' : null));
         $dateLabel = $event?->date?->copy()->locale('es')->translatedFormat('D d/m H:i') ?? '';
+        $odinMode = $isCampaign ? 'campaign' : ($event?->multiclans ? 'multiclanes' : 'standard');
+        $odinProfiles = \App\Services\Odin\OdinLaunchPolicy::profileOptions($odinMode);
 
         return [
             'id' => $event ? 'event:'.$event->id : 'activity:'.$activity->id,
@@ -242,7 +244,9 @@ final class MissionControlDashboard
             'addonNames' => $addonNames,
             'ocap' => (bool) $activity->ocap,
             'odin' => (bool) $activity->odin_enabled,
-            'odinPolicyReady' => \App\Services\Odin\OdinLaunchPolicy::readyFor($isCampaign ? 'campaign' : ($event?->multiclans ? 'multiclanes' : 'standard')),
+            'odinPolicyEnabled' => (bool) config('odin.launch_enabled'),
+            'odinPolicyReady' => $odinProfiles !== [],
+            'odinProfiles' => array_map(fn ($profile, $label) => ['id' => $profile, 'label' => $label], array_keys($odinProfiles), array_values($odinProfiles)),
             'missingAddons' => $missing,
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
             'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',
