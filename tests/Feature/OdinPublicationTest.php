@@ -8,9 +8,11 @@ use Tests\TestCase;
 
 final class OdinPublicationTest extends TestCase
 {
+    use \Tests\Support\OdinPageFixture;
     public function test_publication_disabled_by_default(): void
     {
-        config(['odin.enabled' => true, 'odin.publication_enabled' => false]);
+        $this->installOdinPage();
+        config(['odin.publication_enabled' => false]);
         $this->get('/odin/p/'.str_repeat('a', 64).'/contenido')->assertNotFound();
     }
 
@@ -23,6 +25,7 @@ final class OdinPublicationTest extends TestCase
         DB::setDefaultConnection('odin_public_test');
         Storage::fake('odin');
         try {
+            $this->installOdinPage();
             DB::statement('CREATE TABLE odin_publications (id TEXT PRIMARY KEY, title TEXT)');
             DB::statement('CREATE TABLE odin_links (id TEXT PRIMARY KEY, publication_id TEXT, token_hash TEXT, expires_at TEXT, revoked_at TEXT)');
             $id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
@@ -35,6 +38,9 @@ final class OdinPublicationTest extends TestCase
             $response = $this->get($url)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer');
             self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
             self::assertSame('reviewed copy', $response->streamedContent());
+            DB::table('pages')->where('slug', 'odin')->update(['visible_to' => json_encode(['ACTIVO'])]);
+            $this->get($url)->assertNotFound();
+            DB::table('pages')->where('slug', 'odin')->update(['visible_to' => null]);
             DB::table('odin_links')->update(['revoked_at' => now()]);
             $this->get($url)->assertNotFound();
             DB::table('odin_links')->update(['revoked_at' => null, 'expires_at' => now()->utc()->subMinute()]);

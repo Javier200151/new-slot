@@ -102,7 +102,7 @@ final class OdinPublicationController extends Controller
 
     private function publicRecording(string $token): object
     {
-        abort_unless(config('odin.enabled') && config('odin.publication_enabled'), 404);
+        abort_unless(OdinCatalog::canView(request()->user()) && config('odin.publication_enabled'), 404);
         $row = DB::table('odin_links as l')->join('odin_publications as p', 'p.id', '=', 'l.publication_id')
             ->where('l.token_hash', hash('sha256', $token))->whereNull('l.revoked_at')
             ->where(fn ($q) => $q->whereNull('l.expires_at')->orWhere('l.expires_at', '>', now()->utc()->format('Y-m-d H:i:s')))
@@ -121,7 +121,7 @@ final class OdinPublicationController extends Controller
 
     private function authorizePublish(Request $request): void
     {
-        abort_unless(config('odin.enabled') && config('odin.publication_enabled'), 404);
-        abort_unless(OdinCatalog::permitted($request->user(), 'view') && OdinCatalog::permitted($request->user(), 'publish'), 403);
+        abort_unless(OdinCatalog::canView(request()->user()) && config('odin.publication_enabled'), 404);
+        abort_unless(OdinCatalog::permitted($request->user(), 'import'), 403);
     }
 }

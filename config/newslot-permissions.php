@@ -311,9 +311,7 @@ return [
                 'odin' => [
                     'label' => 'ODIN',
                     'actions' => [
-                        'view' => 'Ver grabaciones privadas',
                         'import' => 'Importar grabaciones',
-                        'publish' => 'Aprobar, publicar y revocar enlaces',
                     ],
                 ],
                 'game-servers' => [
