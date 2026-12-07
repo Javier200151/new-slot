@@ -53,9 +53,9 @@ final class MissionControlDashboard
             try {
                 if ($refreshCatalog) {
                     Cache::forget('mission-control.catalog.v1-pbo-only-v102');
-                    Cache::forget('mission-control.picker.v95-persistent-only');
+                    Cache::forget('mission-control.picker.v96-odin');
                 }
-                $result['activities'] = Cache::remember('mission-control.picker.v95-persistent-only', now()->addSeconds(30), function (): array {
+                $result['activities'] = Cache::remember('mission-control.picker.v96-odin', now()->addSeconds(30), function (): array {
                     $catalog = Cache::remember('mission-control.catalog.v1-pbo-only-v102', now()->addSeconds(30), fn (): array => [
                         'misiones' => $this->client->missions(),
                         'campanas' => $this->client->campaigns(),
@@ -241,6 +241,8 @@ final class MissionControlDashboard
             'addons' => count($addonNames),
             'addonNames' => $addonNames,
             'ocap' => (bool) $activity->ocap,
+            'odin' => (bool) $activity->odin_enabled,
+            'odinPolicyReady' => \App\Services\Odin\OdinLaunchPolicy::readyFor($isCampaign ? 'campaign' : ($event?->multiclans ? 'multiclanes' : 'standard')),
             'missingAddons' => $missing,
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
             'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',

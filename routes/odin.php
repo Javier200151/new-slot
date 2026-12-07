@@ -38,3 +38,8 @@ Route::prefix('odin/mapa')->name('odin.maps.')->middleware('throttle:120,1,odin-
     Route::get('/{world}/capas/{layer}', [\App\Http\Controllers\OdinMapController::class, 'layer'])
         ->where(['world' => '[a-z0-9_-]{1,100}', 'layer' => 'orografia|satellite|relieve'])->name('layer');
 });
+
+// Independent ODIN V3 addon policy; not part of Mission Control.
+Route::post('odin/api/v1/lanzamientos/resolver', [\App\Http\Controllers\OdinLaunchController::class, 'resolve'])
+    ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+    ->middleware('throttle:120,1,odin-launch:')->name('odin.launches.resolve');

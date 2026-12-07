@@ -76,10 +76,21 @@ final class OdinRptParser
                     'id' => $id, 'title' => mb_substr($missionName ?: ($missionFile ?: $fallback), 0, 255),
                     'world_id' => null, 'world_size_m' => null, 'started_at' => self::startedAt($id),
                     'duration_seconds' => 0.0, 'closed' => false, 'player_samples' => 0, 'content' => '',
+                    'launch_id' => null, 'launch_invalid' => false, 'start_seen' => false,
                 ];
             }
             $s = &$sessions[$id];
             if ($kind === 'START') {
+                $launch = null;
+                if (preg_match('/(?:^|\s)launch_id=([^\s]+)$/D', $payload, $tag)
+                    && preg_match('/\A[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\z/iD', $tag[1])
+                    && strtolower($tag[1]) !== '00000000-0000-0000-0000-000000000000') {
+                    $launch = strtolower($tag[1]);
+                }
+                if (substr_count($payload, 'launch_id=') > ($launch === null ? 0 : 1)
+                    || ($s['start_seen'] && $s['launch_id'] !== $launch)) { $s['launch_invalid'] = true; }
+                $s['launch_id'] = $launch;
+                $s['start_seen'] = true;
                 $s['title'] = mb_substr($missionName ?: ($missionFile ?: $s['title']), 0, 255);
                 if (preg_match('/^([\w-]+)(?:\s|$)/', $payload, $world)) {
                     $s['world_id'] = substr($world[1], 0, 190);

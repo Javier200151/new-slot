@@ -338,7 +338,7 @@ class ServidoresJuego extends Page
      * A force retry requires a short-lived token issued only after the agent's 409.
      * @return array<string,mixed>
      */
-    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null): array
+    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null, ?bool $odinOverride = null): array
     {
         abort_unless(static::canAccess(), 403);
         $isLaunch = in_array($action, ['lanzar', 'arrancar'], true);
@@ -353,7 +353,7 @@ class ServidoresJuego extends Page
         app(\App\Services\AuditLogger::class)->action('server_order_requested', [
             'server' => $server, 'action' => $action,
             'selection' => preg_match('/\A(?:event|activity):[1-9][0-9]{0,9}\z/D', $selection) ? $selection : null,
-            'force' => $force, 'ocap_override' => $ocapOverride, 'stop_academies' => $stopAcademies,
+            'force' => $force, 'ocap_override' => $ocapOverride, 'odin_override' => $odinOverride, 'stop_academies' => $stopAcademies,
         ]);
         $recentKey = 'sqa-mc-recent-action:'.$server;
         if (Cache::has($recentKey)) {
@@ -369,7 +369,7 @@ class ServidoresJuego extends Page
 
         // The token is deliberately tied to the user, action, and the exact launch selection.
         $confirmationKey = 'sqa-mc-force:'.$actor['id'].':'.$server.':'.$action;
-        $fingerprint = hash('sha256', $selection.'|'.($stopAcademies ? '1' : '0').'|'.($ocapOverride === null ? 'default' : ($ocapOverride ? '1' : '0')));
+        $fingerprint = hash('sha256', $selection.'|'.($stopAcademies ? '1' : '0').'|'.($ocapOverride === null ? 'default' : ($ocapOverride ? '1' : '0')).'|'.($odinOverride === null ? 'default' : ($odinOverride ? '1' : '0')));
         $campaignWarningKey = 'sqa-mc-campaign-addon-warning:'.$actor['id'].':'.$server;
         if ($force) {
             $authorization = Cache::get($confirmationKey);
@@ -464,7 +464,20 @@ class ServidoresJuego extends Page
                 }
                 Cache::forget($campaignWarningKey);
                 if ($force) { $payload['forzar'] = true; }
-                $client->launch($payload);
+                // Reserve the ODIN policy before dispatch; Arma may consult it before launch returns.
+                // No fields are added to the existing Launcher/Controller protocol.
+                $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
+                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                try {
+                    $client->launch($payload);
+                } catch (MissionControlException $error) {
+                    // A definite HTTP rejection cancels an unclaimed request. A transport failure
+                    // may mean the server started; retain the short window and do not retry blindly.
+                    if ($odinLaunchId !== null && $error->httpStatus >= 400 && $error->httpStatus < 500 && $error->httpStatus !== 408) {
+                        $odinPolicy->cancel($odinLaunchId);
+                    }
+                    throw $error;
+                }
             } elseif ($action === 'arrancar') {
                 $client->command($server, 'arrancar', ['actor' => $actor]);
             } else {
@@ -479,10 +492,11 @@ class ServidoresJuego extends Page
                 app(\App\Services\AuditLogger::class)->action('server_launch_accepted', [
                     'activity_id' => $payload['actividad']['id'], 'ocap_original' => $ocapDefault,
                     'ocap_requested' => $ocapEnabled, 'ocap_exception' => $ocapException, 'force' => $force,
+                    'odin_launch_id' => $odinLaunchId,
                 ]);
             }
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. Consulta el estado del servidor.',
+                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. '.($odinLaunchId ? 'Política ODIN solicitada, pendiente de resolución del dedicado. ' : 'ODIN autónomo (política web no habilitada). ').'Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',

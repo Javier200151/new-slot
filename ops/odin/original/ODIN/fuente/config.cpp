@@ -18,8 +18,11 @@ class CfgFunctions
         {
             file = "\odin\functions";
             class recorder {postInit = 1;};
+            class launchPolicy {};
+            class startRecording {};
             class sample {};
             class recordVehicle {};
+            class recordMarker {};
             class medical {};
             class installCombat {};
             class watchCombat {};

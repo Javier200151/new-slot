@@ -35,6 +35,7 @@ class Activity extends Model
         'radio',
         'orbat',
         'ocap',
+        'odin_enabled',
         'respawn',
         'jip',
         'pbo',
@@ -60,6 +61,7 @@ class Activity extends Model
     {
         return [
             'ocap' => 'boolean',
+            'odin_enabled' => 'boolean',
             'respawn' => 'boolean',
             'jip' => 'boolean',
             'pbo_uploaded_at' => 'datetime',

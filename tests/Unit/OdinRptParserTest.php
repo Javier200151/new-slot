@@ -51,4 +51,21 @@ final class OdinRptParserTest extends TestCase
         self::assertFalse(OdinRptParser::extends("a\n", "b\na\n"));
         self::assertFalse(OdinRptParser::extends("a\n", "a\n"));
     }
+    public function test_v3_launch_id_is_per_session_and_marker_events_remain_original(): void
+    {
+        $launch = '9a4f5b25-2b9f-45bf-ae2b-468a3054cde8';
+        $source = "ODIN START 1-2 Altis 850 markers1 size=30720 launch_id=$launch\n".
+            'ODIN PLAYER 1-2 [1,2,"P","G",[1,2,3],[0,1,0],[]]' . "\n".
+            'ODIN EVENT 1-2 [2,2,"mapMarker","",[],[],["delete",1]]' . "\n".
+            "ODIN START 3-4 Altis 850 size=30720\n".
+            'ODIN PLAYER 3-4 [1,2,"P","G",[1,2,3],[0,1,0],[]]' . "\n";
+        $parsed = (new OdinRptParser)->parse($source);
+        self::assertSame($launch, $parsed['sessions'][0]['launch_id']);
+        self::assertNull($parsed['sessions'][1]['launch_id']);
+        self::assertFalse($parsed['sessions'][0]['launch_invalid']);
+        self::assertSame(0, $parsed['skipped']);
+        self::assertStringContainsString('mapMarker', $parsed['sessions'][0]['content']);
+        $bad = (new OdinRptParser)->parse($source."ODIN START 1-2 Altis 850 size=30720 launch_id=invalid\n");
+        self::assertTrue($bad['sessions'][0]['launch_invalid']);
+    }
 }
