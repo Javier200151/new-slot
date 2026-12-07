@@ -7,13 +7,15 @@ El HTML del ZIP original (no el HTML de una grabación portátil) y las teselas 
 - resources/odin/viewer.html: HTML sin datos de una sesión y con el marcador ODIN_WEB_CONTEXT.
 - public/odin/mapa/tanoa/3/: teselas estáticas sin telemetría.
 - No colocar RPT ni HTML de grabaciones portátiles en public ni en Git.
-- /odin sirve el visor por controlador autorizado; si el recurso no está instalado muestra el catálogo inicial.
+- /odin sirve el visor según la audiencia configurada; si el recurso no está instalado muestra el catálogo inicial.
 - La interfaz consume la API existente y ofrece un formulario de importación privada.
 
 ## Desarrollo
 - ODIN_ENABLED=true en el .env local; ejecutar php artisan migrate y php artisan optimize:clear.
-- Roles: odin.view, odin.import, odin.publish. Solo admin por defecto.
-- Se exige acceso al tipo de evento y plataforma Arma 3. Sin evento vinculado: solo admin.
+- La página Odín se registra en Sistema > Páginas, publicada y abierta por defecto. Su audiencia controla también el catálogo, las revisiones listas y los enlaces existentes.
+- No se exige odin.view ni permisos de tipos de evento para reproducir. El único permiso de rol de ODIN es odin.import: controla las cargas RPT, incluida la gestión opcional de copias revisadas y sus enlaces si está habilitada. Los permisos históricos odin.view y odin.publish dejan de utilizarse; no se borran registros de permisos existentes. Admin mantiene sus permisos globales.
+- Se incluyen grabaciones sin evento vinculado y eventos válidos de Arma 3. No se muestran eventos eliminados, huérfanos ni revisiones pendientes.
+- El acceso a las revisiones listas implica mostrar la telemetría ODIN a la audiencia configurada. El parser elimina líneas ajenas a ODIN, pero no anonimiza su contenido; revisar la audiencia antes de publicar datos sensibles. Los RPT originales nunca se sirven.
 - operativo_id / operation_id corresponde a events.id.
 - Originales privados en imports/{uuid}.rpt; revisiones inmutables en revisions/{uuid}.rpt.
 - Importación manual hasta 16 MiB, máximo 64 sesiones, en cola Laravel (php artisan queue:work).

@@ -7,6 +7,7 @@ use Tests\TestCase;
 
 class OdinFoundationTest extends TestCase
 {
+    use \Tests\Support\OdinPageFixture;
     public function test_viewer_does_not_filter_rpt_files_in_native_picker(): void
     {
         $html = \App\Services\Odin\OdinViewer::render([])->getContent();
@@ -18,7 +19,7 @@ class OdinFoundationTest extends TestCase
 
     public function test_failed_uploads_are_rejected_before_accessing_the_temporary_file(): void
     {
-        config(['odin.enabled' => true]);
+        $this->installOdinPage();
         $user = \Mockery::mock(\App\Models\User::class)->makePartial();
         $user->shouldReceive('hasRole')->with('admin')->andReturn(true);
         foreach ([UPLOAD_ERR_INI_SIZE => 413, UPLOAD_ERR_FORM_SIZE => 413, UPLOAD_ERR_PARTIAL => 422] as $error => $status) {
@@ -41,9 +42,9 @@ class OdinFoundationTest extends TestCase
         self::assertStringContainsString('La importación sigue en cola o procesándose', $html);
     }
 
-    public function test_private_api_requires_authentication_without_accept_header(): void
+    public function test_import_api_requires_authentication_without_accept_header(): void
     {
-        $this->get('/odin/api/v1/partidas')->assertUnauthorized()
+        $this->get('/odin/api/v1/importaciones/aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa')->assertUnauthorized()
             ->assertJsonPath('error.code', 'unauthenticated');
     }
 
@@ -59,12 +60,12 @@ class OdinFoundationTest extends TestCase
         $meta = OdinCatalog::metadata($row);
         self::assertSame('2026-12-05T20:00:00Z', $meta['started_at']);
         self::assertSame(2746.5, $meta['duration_seconds']);
-        self::assertSame('private', $meta['visibility']);
+        self::assertSame('page', $meta['visibility']);
         self::assertSame('/odin/api/v1/partidas/'.$row->id.'/contenido', $meta['content_url']);
         self::assertArrayNotHasKey('revision_id', $meta);
     }
 
-    public function test_catalog_excludes_other_types_deleted_events_non_arma_and_unready_revisions(): void
+    public function test_catalog_includes_all_audiences_and_excludes_deleted_events_non_arma_and_unready_revisions(): void
     {
         $previous = config('database.default');
         config(['database.connections.odin_test' => [
@@ -73,6 +74,7 @@ class OdinFoundationTest extends TestCase
         \Illuminate\Support\Facades\DB::setDefaultConnection('odin_test');
         try {
             $db = \Illuminate\Support\Facades\DB::connection('odin_test');
+            $this->installOdinPage();
             foreach ([
                 'CREATE TABLE platforms (id INTEGER PRIMARY KEY, name TEXT)',
                 'CREATE TABLE activity_types (id INTEGER PRIMARY KEY)',
@@ -93,10 +95,9 @@ class OdinFoundationTest extends TestCase
             }
             $user = \Mockery::mock(\App\Models\User::class)->makePartial();
             $user->shouldReceive('hasRole')->with('admin')->andReturn(false);
-            $user->shouldReceive('can')->with('odin.view')->andReturn(true);
-            $user->shouldReceive('can')->with('events.type.1.view')->andReturn(true);
-            $user->shouldReceive('can')->with('events.type.2.view')->andReturn(false);
-            self::assertSame(['r0'], (new OdinCatalog)->query($user)->pluck('r.id')->all());
+            $user->shouldReceive('can')->never();
+            self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query($user)->orderBy('r.id')->pluck('r.id')->all());
+            self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query(null)->orderBy('r.id')->pluck('r.id')->all());
 
             $admin = \Mockery::mock(\App\Models\User::class)->makePartial();
             $admin->shouldReceive('hasRole')->with('admin')->andReturn(true);

@@ -67,10 +67,10 @@ class PublicNavigation
 
                         // Normativa and FAQs already have historical fixed
                         // destinations, so avoid showing them twice.
-                        $key = in_array($slug, ['normativa', 'faqs'], true) ? $slug : 'page:' . $slug;
+                        $key = in_array($slug, ['normativa', 'faqs', 'odin'], true) ? $slug : 'page:' . $slug;
                         $destinations[$key] = [
                             'label' => trim((string) $page->title) ?: $slug,
-                            'dynamic' => ! in_array($slug, ['normativa', 'faqs'], true),
+                            'dynamic' => ! in_array($slug, ['normativa', 'faqs', 'odin'], true),
                             'page_record' => true,
                             'visible_to' => $page->visible_to,
                             'slug' => $slug,
@@ -701,11 +701,7 @@ class PublicNavigation
         }
 
         if ($destination === 'odin') {
-            $user = auth()->user();
-
-            return (bool) config('odin.enabled')
-                && $user !== null
-                && OdinCatalog::permitted($user, 'view');
+            return OdinCatalog::canView(auth()->user());
         }
 
         if ($destination === 'statistics') {

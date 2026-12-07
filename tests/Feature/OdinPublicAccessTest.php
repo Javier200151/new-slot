@@ -1,0 +1,78 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Status;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
+use Tests\Support\OdinPageFixture;
+use Tests\TestCase;
+
+final class OdinPublicAccessTest extends TestCase
+{
+    use OdinPageFixture;
+
+    public function test_guest_can_replay_ready_recordings_but_not_import_or_read_originals(): void
+    {
+        $this->installOdinPage();
+        foreach ([
+            'CREATE TABLE platforms (id INTEGER PRIMARY KEY, name TEXT)',
+            'CREATE TABLE activities (id INTEGER PRIMARY KEY, platform_id INTEGER, deleted_at TEXT)',
+            'CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, deleted_at TEXT)',
+            'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT)',
+            'CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, title TEXT, world_id TEXT, world_size_m INTEGER, started_at TEXT, duration_seconds REAL, closed INTEGER, status TEXT, player_samples INTEGER)',
+        ] as $sql) { DB::statement($sql); }
+        $id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+        $revision = 'bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb';
+        DB::table('odin_recordings')->insert(['id' => $id, 'odin_session_id' => 'sample', 'current_revision_id' => $revision]);
+        DB::table('odin_revisions')->insert(['id' => $revision, 'recording_id' => $id, 'title' => 'Test', 'status' => 'ready', 'player_samples' => 1]);
+        Storage::fake('odin');
+        Storage::disk('odin')->put('revisions/'.$revision.'.rpt', 'ODIN replay');
+        Storage::disk('odin')->put('imports/'.$id.'.rpt', 'original server log');
+        $this->get('/odin')->assertOk()->assertSee('"canImport":false', false);
+        $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertOk()->assertJsonMissingPath('revision_id');
+        $response = $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertOk();
+        $this->assertSame('ODIN replay', $response->streamedContent());
+        $this->get('/odin/imports/'.$id.'.rpt')->assertNotFound();
+        $this->postJson('/odin/api/v1/importaciones', [])->assertUnauthorized();
+
+        // The same audience policy is enforced on direct APIs, not just menus.
+        DB::table('pages')->where('slug', 'odin')->update(['visible_to' => json_encode(['ACTIVO'])]);
+        $this->get('/odin')->assertNotFound();
+        $this->getJson('/odin/api/v1/partidas')->assertNotFound();
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();
+    }
+
+    public function test_import_permission_is_independent_of_view_and_admin_keeps_access(): void
+    {
+        $this->installOdinPage();
+        config(['odin.publication_enabled' => false]);
+        $actions = collect(config('newslot-permissions.groups'))->pluck('resources.odin.actions')->filter()->first();
+        $this->assertSame(['import'], array_keys($actions));
+        foreach ([[false, false], [false, true], [true, false]] as $index => [$admin, $import]) {
+            $user = Mockery::mock(User::class)->makePartial();
+            $user->id = 123 + $index;
+            $user->setRelation('status', new Status(['name' => 'ACTIVO']));
+            $user->shouldReceive('hasRole')->with('admin')->andReturn($admin);
+            $user->shouldReceive('can')->with('odin.import')->andReturn($import);
+            $this->actingAs($user);
+            $allowed = $admin || $import;
+            $this->get('/odin')->assertOk()->assertSee('"canImport":'.($allowed ? 'true' : 'false'), false);
+            // Reading the viewer must not consume the separate import quota.
+            for ($read = 0; $read < 5; $read++) {
+                $this->get('/odin')->assertOk();
+            }
+            // Valid permission reaches validation; no permission fails before reading files.
+            $this->postJson('/odin/api/v1/importaciones', [])->assertStatus($allowed ? 422 : 403);
+        }
+        DB::table('pages')->where('slug', 'odin')->update(['visible_to' => json_encode(['RECLUTA'])]);
+        $this->get('/odin')->assertNotFound();
+        DB::table('pages')->where('slug', 'odin')->update(['visible_to' => null, 'is_published' => false]);
+        $this->get('/odin')->assertNotFound();
+        $this->postJson('/odin/api/v1/importaciones', [])->assertNotFound();
+    }
+}

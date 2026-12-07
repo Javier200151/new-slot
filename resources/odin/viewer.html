@@ -2020,7 +2020,7 @@ function formatWebEntry(record){
   return {id,webId,contentUrl:contentUrl.href,timestamp,label};
 }
 
-async function loadWebCatalog(){
+async function loadWebCatalog(openRequested=false){
   const status=$("status");
   const visited=new Set(),records=new Map();
   try{
@@ -2044,6 +2044,16 @@ async function loadWebCatalog(){
     const active=session?.shareEntry;
     entries=[...entries.filter(entry=>!entry.webId),...records.values()].sort(byEntryDate);
     updateOperatives(entries.find(entry=>entry===active||entry.webId&&entry.webId===active?.webId));
+    if(openRequested){
+      const params=new URLSearchParams(location.search),requested=params.get("grabacion");
+      if(requested){
+        const index=entries.findIndex(entry=>entry.webId===requested);
+        if(index<0){status.textContent="La grabación no está disponible.";return;}
+        updateOperatives(entries[index]);
+        await openEntry(index,params.has("t")?Number(params.get("t")):null);
+        return;
+      }
+    }
     if(!session)status.textContent=records.size?"":"El servidor aún no tiene eventos disponibles.";
   }catch(error){
     if(!session)status.textContent=error.status===401||error.status===403
@@ -2085,7 +2095,7 @@ async function openPublicPage(){
   }
 }
 
-async function openEntry(index){
+async function openEntry(index,stamp=null){
   const entry=entries[index];
   if(!entry)return;
   const task=++openTask;
@@ -2100,6 +2110,7 @@ async function openEntry(index){
     if(!recording)throw Error("Missing session");
     recording.shareEntry=entry;
     choose(recording);
+    if(Number.isFinite(stamp)){time=Math.max(0,Math.min(recording.duration,stamp));draw();}
     $("status").textContent=skipped?skipped+" l\u00edneas omitidas":"";
   }catch{
     if(task===openTask)$("status").textContent="No se pudo abrir esta sesi\u00f3n ODIN.";
@@ -2463,9 +2474,11 @@ $("share-replay").onclick=async()=>{
     return;
   }
   if(entry.webId){
-    publish.hidden=!webContext.canPublish;
-    if(!webContext.canPublish){note.textContent="No tienes permiso para publicar esta grabación.";return;}
-    note.textContent="Crea un enlace público a la versión autorizada para compartirla por Telegram.";
+    const url=new URL("/odin",location.origin);
+    url.searchParams.set("grabacion",entry.webId);
+    if(shareTime>0)url.searchParams.set("t",String(shareTime));
+    showShareLink(url.href,entry.label);
+    note.textContent="El enlace respeta la audiencia configurada de Odín. Elige Telegram para seleccionar el chat.";
     return;
   }
   note.textContent="Preparando grabación…";
@@ -2535,7 +2548,7 @@ if(publicReplayPage){
     $("status").textContent="No se pudo abrir esta grabación compartida.";
   });
 }else if(catalogPage){
-  loadWebCatalog();
+  loadWebCatalog(true);
 }
 
 
@@ -2553,7 +2566,7 @@ if(catalogPage||publicReplayPage){
     if(next==="publish"&&!entry?.webId){$("status").textContent="Selecciona una grabación primero.";return;}
     generation++;mode=next;targetId=entry?.webId||null;form.reset();note.textContent="";submit.disabled=false;
     $("sqa-links").replaceChildren();
-    $("sqa-title").textContent=mode==="import"?"Importar grabación privada":"Aprobar copia pública";
+    $("sqa-title").textContent=mode==="import"?"Importar grabación":"Aprobar copia pública";
     $("sqa-server-label").hidden=$("sqa-event-label").hidden=mode!=="import";
     $("sqa-public-title").hidden=$("sqa-reviewed").hidden=mode!=="publish";
     form.elements.title.required=form.elements.reviewed.required=mode==="publish";

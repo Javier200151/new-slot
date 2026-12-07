@@ -2,28 +2,30 @@
 
 namespace App\Services\Odin;
 
+use App\Models\Page;
 use App\Models\Platform;
 use App\Models\User;
-use App\Support\ActivityTypeAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 final class OdinCatalog
 {
-    public static function permitted(User $user, string $action): bool
+    public static function permitted(?User $user, string $action): bool
     {
-        return $user->hasRole('admin') || $user->can('odin.'.$action);
+        return $user !== null && ($user->hasRole('admin') || $user->can('odin.'.$action));
     }
 
-    /** ODIN requires its own permission plus the existing event-type permission.
-     * Unlinked recordings are restricted to administrators until associated.
-     * Never treat an orphaned/deleted event as an unlinked recording.
-     */
-    public function query(User $user): Builder
+    /** Same audience policy as the other public pages. */
+    public static function canView(?User $user): bool
     {
-        abort_unless(self::permitted($user, 'view'), 403);
-        $admin = $user->hasRole('admin');
-        $types = $admin ? [] : ActivityTypeAccess::allowedTypeIds($user, 'events', 'view');
+        if (! config('odin.enabled')) { return false; }
+        return Page::query()->where('slug', 'odin')->first()?->canView($user) ?? false;
+    }
+
+    /** Only ready ODIN revisions; never expose orphaned or deleted events. */
+    public function query(?User $user): Builder
+    {
+        abort_unless(self::canView($user), 404);
         $platforms = Platform::query()->get(['id', 'name'])->filter(fn (Platform $platform) => $platform->isArma3())->pluck('id')->all();
 
         return DB::table('odin_recordings as r')
@@ -31,21 +33,19 @@ final class OdinCatalog
                 $join->on('v.id', '=', 'r.current_revision_id')->on('v.recording_id', '=', 'r.id');
             })
             ->where('v.status', 'ready')->where('v.player_samples', '>', 0)
-            ->where(function ($scope) use ($admin, $types, $platforms): void {
-                if ($admin) { $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($types, $platforms, true)); }
-                else { $scope->whereExists($this->eventScope($types, $platforms, false)); }
+            ->where(function ($scope) use ($platforms): void {
+                $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($platforms));
             })
             ->select(['r.id', 'r.operation_id', 'r.odin_session_id', 'v.id as revision_id', 'v.title', 'v.world_id', 'v.world_size_m', 'v.started_at', 'v.duration_seconds', 'v.closed']);
     }
 
-    private function eventScope(array $types, array $platforms, bool $admin): Builder
+    private function eventScope(array $platforms): Builder
     {
         return DB::table('events as e')->selectRaw('1')
             ->join('activities as a', 'a.id', '=', 'e.activity_id')
             ->whereColumn('e.id', 'r.operation_id')
             ->whereNull('e.deleted_at')->whereNull('a.deleted_at')
-            ->whereIn('a.platform_id', $platforms)
-            ->when(! $admin, fn ($q) => $q->whereIn('a.activity_type_id', $types));
+            ->whereIn('a.platform_id', $platforms);
     }
 
     public static function metadata(object $row): array
@@ -59,7 +59,7 @@ final class OdinCatalog
             'started_at' => $row->started_at === null ? null : \Carbon\CarbonImmutable::parse($row->started_at, 'UTC')->utc()->toIso8601ZuluString(),
             'duration_seconds' => (float) $row->duration_seconds,
             'closed' => (bool) $row->closed,
-            'visibility' => 'private',
+            'visibility' => 'page',
             'content_format' => 'odin-rpt-v1',
             'content_url' => route('odin.recordings.content', ['uuid' => $row->id], false),
         ];

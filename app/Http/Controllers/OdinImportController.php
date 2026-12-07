@@ -6,7 +6,6 @@ use App\Jobs\ProcessOdinImport;
 use App\Models\Platform;
 use App\Services\Odin\OdinCatalog;
 use App\Services\Odin\OdinRptParser;
-use App\Support\ActivityTypeAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -30,14 +29,11 @@ final class OdinImportController extends Controller
         ]);
         $event = $data['operativo_id'] ?? null;
         $admin = $request->user()->hasRole('admin');
-        if ($event === null) {
-            abort_unless($admin, 403);
-        } else {
+        if ($event !== null) {
             $platforms = Platform::query()->get(['id', 'name'])->filter(fn ($p) => $p->isArma3())->pluck('id')->all();
-            $types = $admin ? [] : ActivityTypeAccess::allowedTypeIds($request->user(), 'events', 'view');
             abort_unless(DB::table('events as e')->join('activities as a', 'a.id', '=', 'e.activity_id')
                 ->where('e.id', $event)->whereNull('e.deleted_at')->whereNull('a.deleted_at')
-                ->whereIn('a.platform_id', $platforms)->when(! $admin, fn ($q) => $q->whereIn('a.activity_type_id', $types))->exists(), 404);
+                ->whereIn('a.platform_id', $platforms)->exists(), 404);
         }
         $hash = hash_file('sha256', $file->getRealPath());
         $id = (string) Str::uuid();
@@ -87,7 +83,7 @@ final class OdinImportController extends Controller
 
     private function authorizeImport(Request $request): void
     {
-        abort_unless(config('odin.enabled'), 404);
-        abort_unless(OdinCatalog::permitted($request->user(), 'view') && OdinCatalog::permitted($request->user(), 'import'), 403);
+        abort_unless(OdinCatalog::canView($request->user()), 404);
+        abort_unless(OdinCatalog::permitted($request->user(), 'import'), 403);
     }
 }
