@@ -25,7 +25,7 @@ class GameMapForm
 
                 Select::make('platform_id')
                     ->label('Plataforma')
-                    ->relationship('platform', 'name')
+                    ->relationship('platform', 'name')->live()
                     ->searchable()
                     ->preload()
                     ->nullable(),
@@ -50,12 +50,12 @@ class GameMapForm
                     ->nullable(),
 
                 Section::make('Cartografía de Odín')
-                    ->description('Identificador interno del terreno y las capas originales del visor. No modifica la imagen de presentación del mapa.')
+                    ->description('Identificador interno del terreno y las capas originales del visor. No modifica la imagen de presentación del mapa. Si el mapa está vacío, puedes utilizar «Asociar cartografía de Odín» en la cabecera tras guardar el mapa, o cargar tus propios archivos.')
                     ->columnSpanFull()
                     ->schema([
                         TextInput::make('odin_world_id')->label('Identificador interno de Arma 3')
                             ->helperText('Ejemplo: chernarus_2035. Usa el nombre interno del terreno, no el nombre visible.')
-                            ->maxLength(100)->regex('/^[a-z0-9_-]+$/D')->unique(ignoreRecord: true)->nullable(),
+                            ->live(onBlur: true)->maxLength(100)->regex('/^[a-z0-9_-]+$/D')->unique(ignoreRecord: true)->nullable(),
                         self::cartographyUpload('odin_metadata_path', 'Metadatos cartográficos (mapa.json)', true),
                         self::cartographyUpload('odin_orography_path', 'Mapeo orográfico'),
                         self::cartographyUpload('odin_satellite_path', 'Mapeo satelital'),
@@ -66,7 +66,7 @@ class GameMapForm
 
     private static function cartographyUpload(string $field, string $label, bool $metadata = false): FileUpload
     {
-        return FileUpload::make($field)->label($label)
+        return FileUpload::make($field)->label($label)->live()
             ->disk('odin')->directory(OdinMapAssets::PREFIX.'uploads')->visibility('private')
             ->preventFilePathTampering()->previewable(false)->fetchFileInformation(false)
             ->acceptedFileTypes($metadata ? ['application/json', 'text/json', 'text/plain'] : ['image/webp'])

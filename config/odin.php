@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'map_staging_directory' => storage_path('app/odin-map-staging'),
     'enabled' => (bool) env('ODIN_ENABLED', false),
     'server' => env('ODIN_SERVER_ID', 'squad-alpha'),
     'import_token_hash' => env('ODIN_IMPORT_TOKEN_SHA256', ''),

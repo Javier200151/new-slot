@@ -3,11 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Models\GameMap;
-use App\Services\FileAuditService;
 use App\Services\Odin\OdinMapAssets;
+use App\Services\Odin\OdinMapImport;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -18,6 +16,7 @@ final class ImportOdinMaps extends Command
 
     public function handle(): int
     {
+        $import = app(OdinMapImport::class);
         $directory = realpath($this->argument('directorio'));
         if (! $directory || ! is_dir($directory)) { $this->error('El directorio no existe.'); return self::FAILURE; }
         $overrides = [];
@@ -41,24 +40,7 @@ final class ImportOdinMaps extends Command
             if (! OdinMapAssets::validWorld($world)) { continue; }
             $seen[$world] = true;
             try {
-                $files = [];
-                $metadata = null;
-                $base = $entry->getPathname();
-                // Tanoa in upstream is the special bundled level-3 tile set, already shipped by Squad ALPHA.
-                if ($world !== 'tanoa' || is_file($base.'/mapa.json')) {
-                    $path = $base.'/mapa.json';
-                    if (is_link($path)) { throw new InvalidArgumentException('No se aceptan enlaces simbólicos.'); }
-                    $metadata = OdinMapAssets::metadata($path);
-                    $files['odin_metadata_path'] = $path;
-                    foreach (OdinMapAssets::LAYERS as $layer) {
-                        $path = $base.'/'.$layer['file'];
-                        if (is_link($path)) { throw new InvalidArgumentException('No se aceptan enlaces simbólicos.'); }
-                        OdinMapAssets::validateImage($path);
-                        $files[$layer['field']] = $path;
-                    }
-                } elseif (! is_dir($base.'/3') || ! is_file(public_path('odin/mapa/tanoa/3/0_0.png'))) {
-                    throw new InvalidArgumentException('No están disponibles las teselas originales de Tanoa.');
-                }
+                [$files, $metadata] = $import->source($directory, $world);
                 if (isset($overrides[$world])) {
                     $matches = $maps->where('id', $overrides[$world]);
                 } else {
@@ -81,7 +63,7 @@ final class ImportOdinMaps extends Command
                 if ($maps->contains(fn ($other) => $other->id !== $map->id && $other->odin_world_id === $world)) {
                     throw new InvalidArgumentException('El terreno ya está asociado a otro mapa.');
                 }
-                $this->checkExisting($map, $files);
+                $import->checkExisting($map, $files);
                 $plans[$world] = ['map' => $map, 'files' => $files];
             } catch (InvalidArgumentException $error) {
                 $rows[] = [$world, '—', $error->getMessage()];
@@ -100,7 +82,7 @@ final class ImportOdinMaps extends Command
                 $rows[] = [$world, $label, 'Varios terrenos coinciden con este mapa; se omite.']; ++$issues; continue;
             }
             try {
-                if ($this->option('apply')) { $this->store($world, $map->id, $plan['files']); }
+                if ($this->option('apply')) { $import->store($world, $map->id, $plan['files']); }
                 $rows[] = [$world, $label, $this->option('apply') ? 'Asociado' : 'Coincidencia válida'];
             } catch (\Throwable $error) {
                 report($error);
@@ -117,52 +99,4 @@ final class ImportOdinMaps extends Command
         return preg_replace('/[^a-z0-9]/', '', strtolower(Str::ascii($name))) ?? '';
     }
 
-    private function checkExisting(GameMap $map, array $files): void
-    {
-        $disk = Storage::disk('odin');
-        foreach ($files as $field => $source) {
-            $existing = $map->{$field};
-            if (! $existing) { continue; }
-            $extension = pathinfo($source, PATHINFO_EXTENSION);
-            if (! OdinMapAssets::availablePath($existing, $extension)
-                || hash_file('sha256', $disk->path($existing)) !== hash_file('sha256', $source)) {
-                throw new InvalidArgumentException('Ya existe una capa distinta en '.$field.'; se omite para no sobrescribir.');
-            }
-        }
-    }
-
-    private function store(string $world, int $mapId, array $files): void
-    {
-        $disk = Storage::disk('odin');
-        $created = [];
-        try {
-            $map = DB::transaction(function () use ($world, $mapId, $files, $disk, &$created): GameMap {
-                $map = GameMap::query()->with('platform')->lockForUpdate()->findOrFail($mapId);
-                if (! $map->platform?->isArma3() || ($map->odin_world_id && $map->odin_world_id !== $world)) {
-                    throw new InvalidArgumentException('El mapa ha cambiado desde la previsualización.');
-                }
-                $this->checkExisting($map, $files);
-                foreach ($files as $field => $source) {
-                    if ($map->{$field}) { continue; }
-                    $path = OdinMapAssets::PREFIX.'imports/'.$mapId.'/'.Str::uuid().'.'.pathinfo($source, PATHINFO_EXTENSION);
-                    $stream = fopen($source, 'rb');
-                    if (! $stream) { throw new \RuntimeException('No se pudo leer la capa.'); }
-                    try {
-                        $created[$field] = $path;
-                        if (! $disk->put($path, $stream)) { throw new \RuntimeException('No se pudo guardar la capa.'); }
-                    } finally { fclose($stream); }
-                    $map->{$field} = $path;
-                }
-                $map->odin_world_id = $world;
-                $map->save();
-                return $map;
-            });
-        } catch (\Throwable $error) {
-            foreach ($created as $path) { $disk->delete($path); }
-            throw $error;
-        }
-        foreach ($created as $field => $path) {
-            app(FileAuditService::class)->uploaded(basename($files[$field]), 'odin', $path, $map, $field);
-        }
-    }
 }
