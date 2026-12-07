@@ -35,7 +35,7 @@ final class OdinLaunchPolicyTest extends TestCase
             'odin.launch_token_hash' => hash('sha256', self::TOKEN),
             'odin.import_token_hash' => hash('sha256', self::IMPORT_TOKEN),
             'odin.launch_profiles' => ['operativos-1' => 'rpt-profile', 'other' => 'other'],
-            'odin.launch_profile_standard' => 'operativos-1', 'odin.launch_window_seconds' => 120,
+            'odin.launch_profile_standard' => 'operativos-1', 'odin.launch_profiles_standard' => [], 'odin.launch_window_seconds' => 120,
             'odin.queue_connection' => 'sync',
         ]);
         Storage::fake('odin');
@@ -201,6 +201,70 @@ final class OdinLaunchPolicyTest extends TestCase
         self::assertSame($launch, $after->launch_id);
         self::assertSame(449, (int) $after->operation_id);
         self::assertSame(1, DB::table('odin_revisions')->count());
+    }
+
+    public function test_multiple_standard_profiles_require_explicit_selection_without_changing_launcher_payload(): void
+    {
+        config([
+            'odin.launch_profiles' => ['operativos-1' => 'rpt-profile', 'other' => 'other', 'third' => 'third-rpt', 'multi' => 'multi-rpt', 'campaign' => 'campaign-rpt'],
+            'odin.launch_profiles_standard' => ['operativos-1' => 'Martes', 'other' => 'Viernes', 'third' => 'Sábado'],
+            'odin.launch_profile_multiclanes' => 'multi', 'odin.launch_profile_campaign' => 'campaign',
+        ]);
+        $policy = new OdinLaunchPolicy;
+        self::assertSame(['operativos-1' => 'Martes', 'other' => 'Viernes', 'third' => 'Sábado'], $policy::profileOptions('standard'));
+        self::assertSame(['multi' => 'multi'], $policy::profileOptions('multiclanes'));
+        self::assertSame(['campaign' => 'campaign'], $policy::profileOptions('campaign'));
+        foreach ([null, 'multi', 'unlisted'] as $profile) {
+            try {
+                $policy->request($this->payload(), true, new MissionControlClient, $profile);
+                self::fail('A standard launch needs an explicitly authorized standard profile.');
+            } catch (MissionControlException $e) {
+                self::assertSame(0, DB::table('odin_launches')->count());
+            }
+        }
+        $payload = $this->payload();
+        $original = $payload;
+        $id = $policy->request($payload, true, new MissionControlClient, 'other');
+        self::assertSame($original, $payload);
+        $this->resolve($this->query())->assertNoContent();
+        $this->resolve($this->query(['profile' => 'third']))->assertNoContent();
+        $this->resolve($this->query(['profile' => 'other']))->assertOk()->assertJsonPath('launch_id', $id);
+        $this->resolve($this->query(['profile' => 'other']))->assertNoContent();
+        $this->upload($id, 'rpt-profile')->assertAccepted()->assertJsonPath('estado', 'error');
+        $this->upload($id, 'other', '2026-12-7-16-30-10-123-587214-2')->assertAccepted()->assertJsonPath('estado', 'lista');
+        self::assertSame(1, DB::table('odin_recordings')->where('launch_id', $id)->where('operation_id', 449)->count());
+        self::assertFalse((bool) DB::table('activities')->value('odin_enabled'));
+        self::assertTrue((bool) DB::table('activities')->value('ocap'));
+    }
+
+    public function test_invalid_standard_profile_list_does_not_fall_back_to_legacy_profile(): void
+    {
+        foreach ([null, 'not-json', ['unknown' => 'Unknown'], ['operativos-1' => ''], ['operativos-1']] as $invalid) {
+            config(['odin.launch_profiles_standard' => $invalid]);
+            self::assertFalse(OdinLaunchPolicy::readyFor('standard'));
+            self::assertSame([], OdinLaunchPolicy::profileOptions('standard'));
+        }
+        config(['odin.launch_profiles_standard' => []]);
+        self::assertTrue(OdinLaunchPolicy::readyFor('standard'));
+        self::assertSame(['operativos-1' => 'operativos-1'], OdinLaunchPolicy::profileOptions('standard'));
+        $this->reserve(true);
+        self::assertSame('operativos-1', DB::table('odin_launches')->value('profile'));
+    }
+
+    public function test_multiclan_profile_is_fixed_and_cannot_use_standard_selection(): void
+    {
+        config(['odin.launch_profile_multiclanes' => 'other']);
+        $payload = $this->payload() + ['perfil' => 'multiclanes'];
+        $policy = new OdinLaunchPolicy;
+        try {
+            $policy->request($payload, false, new MissionControlClient, 'operativos-1');
+            self::fail('A standard profile must not be used for Multiclanes.');
+        } catch (MissionControlException $e) {
+            self::assertSame(0, DB::table('odin_launches')->count());
+        }
+        $id = $policy->request($payload, false, new MissionControlClient);
+        $this->resolve($this->query())->assertNoContent();
+        $this->resolve($this->query(['profile' => 'other']))->assertOk()->assertJsonPath('launch_id', $id)->assertJsonPath('enabled', false);
     }
 
     public function test_malformed_timestamp_and_disabled_feature_do_not_resolve(): void

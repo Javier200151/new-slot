@@ -80,7 +80,7 @@
       mode:'', version:'', actorName:'', checkedAt:'', error:'', catalogError:'',
       servers:{}, activities:[], selectedId:'',
       activitySearch:'', activityPickerOpen:false, activeActivityIndex:0,
-      stopAcademies:false, ocapOverride:null, odinOverride:null, showAddons:false, confirmation:null, confirmationQueue:[], log:[],
+      stopAcademies:false, ocapOverride:null, odinOverride:null, odinProfile:'', showAddons:false, confirmation:null, confirmationQueue:[], log:[],
       busyServer:{}, toasts:[], toastSeq:0,
       get selectedLogFile() { return this.logFiles[this.logIndex] || null; },
       get logDownloadUrl() {
@@ -372,8 +372,9 @@
             if (!this.catalogError && Array.isArray(data.activities)) this.activities = data.activities;
             if (!this.selectedId) {
               const today = this.activities.filter(a => a.group === 'today' && a.launchable);
-              this.selectedId = today.length === 1 ? today[0].id : ''; this.ocapOverride = null; this.odinOverride = null;
-            } else if (!this.activities.some(a => a.id === this.selectedId)) { this.selectedId = ''; this.ocapOverride = null; this.odinOverride = null; }
+              this.selectedId = today.length === 1 ? today[0].id : ''; this.ocapOverride = null; this.odinOverride = null; this.odinProfile = '';
+            } else if (!this.activities.some(a => a.id === this.selectedId)) { this.selectedId = ''; this.ocapOverride = null; this.odinOverride = null; this.odinProfile = ''; }
+            if (!this.odinProfileOptions.some(p => p.id === this.odinProfile)) this.odinProfile = '';
           }
           if (Array.isArray(data.log)) this.log = data.log;
           if (!this.canPick() && this.activityPickerOpen) this.closeActivityPicker();
@@ -412,7 +413,7 @@
         this.$nextTick(() => this.$root.querySelectorAll('.sqa-server-panel__picker-option')[this.activeActivityIndex]?.scrollIntoView({block:'nearest'}));
       },
       chooseActiveActivity() { const option = this.filteredActivities[this.activeActivityIndex] || this.filteredActivities[0]; if (option) this.chooseActivity(option); },
-      chooseActivity(activity) { if (!this.canPick()) return; this.selectedId = activity.id; this.ocapOverride = null; this.odinOverride = null; this.showAddons = false; this.closeActivityPicker(true); },
+      chooseActivity(activity) { if (!this.canPick()) return; this.selectedId = activity.id; this.ocapOverride = null; this.odinOverride = null; this.odinProfile = ''; this.showAddons = false; this.closeActivityPicker(true); },
       statusClass(s) { return ({ en_marcha:'sqa-server-panel__status--running',detenido:'sqa-server-panel__status--stopped',arrancando:'sqa-server-panel__status--starting',parando:'sqa-server-panel__status--starting',caido:'sqa-server-panel__status--crashed',externo:'sqa-server-panel__status--external' })[s] || 'sqa-server-panel__status--stopped'; },
       statusLabel(s) { return ({ en_marcha:'En marcha',detenido:'Detenido',arrancando:'Arrancando…',parando:'Parando…',caido:'Caído',externo:'Externo (FASTER)',sin_conexion:'Sin conexión' })[s] || str(s); },
       syncTone(s) { return s === 'ok' ? 'ok' : s === 'partial' ? 'warning' : 'danger'; },
@@ -423,6 +424,7 @@
         if (!this.connected || this.readOnly) return 'No disponible';
         if (!['detenido','caido'].includes(this.operation.state)) return 'Evento en curso';
         if (!this.selectedActivity.launchable) return 'No se puede lanzar';
+        if (!this.odinProfileComplete) return 'Comprueba el perfil ODIN';
         return 'Lanzar ' + this.selectedActivity.name;
       },
       lockReason() {
@@ -461,6 +463,20 @@
         this.ocapOverride = value === original ? null : value;
       },
       ocapLabel(a) { return a?.ocap === true ? 'OCAP activado' : a?.ocap === false ? 'OCAP desactivado' : 'OCAP sin configurar'; },
+      get odinProfileOptions() {
+        const a = this.selectedActivity;
+        return a?.odinPolicyReady && Array.isArray(a.odinProfiles) ? a.odinProfiles : [];
+      },
+      get effectiveOdinProfile() {
+        if (this.odinProfileOptions.length === 1) return this.odinProfileOptions[0].id;
+        return this.odinProfileOptions.some(p => p.id === this.odinProfile) ? this.odinProfile : null;
+      },
+      get odinProfileComplete() {
+        return !this.selectedActivity?.odinPolicyEnabled || !!this.effectiveOdinProfile;
+      },
+      get odinProfileLabel() {
+        return this.odinProfileOptions.find(p => p.id === this.effectiveOdinProfile)?.label || 'Sin seleccionar';
+      },
       get effectiveOdin() { return this.odinOverride ?? (this.selectedActivity?.odin === true); },
       get hasOdinException() { return this.odinOverride !== null && this.odinOverride !== this.selectedActivity?.odin; },
       setLaunchOdin(value, input) {
@@ -476,7 +492,7 @@
       odinLabel(a) { return a?.odin === true ? 'ODIN activado' : a?.odin === false ? 'ODIN desactivado' : 'ODIN sin configurar'; },
       launchFingerprint(a) {
         if (!a) return '';
-        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods,a.ocap,this.ocapOverride,a.odin,this.odinOverride,a.odinPolicyReady]);
+        return JSON.stringify([a.id,a.name,a.pbo,a.profile,a.mode,a.saveInfo,a.addonNames,a.missingAddons,a.serverMods,a.ocap,this.ocapOverride,a.odin,this.odinOverride,a.odinPolicyReady,a.odinPolicyEnabled,a.odinProfiles,this.effectiveOdinProfile]);
       },
       get confirmationProblem() {
         const c = this.confirmation;
@@ -486,7 +502,7 @@
         if (this.isBusy(c.id)) return 'Hay una orden en curso para este servidor.';
         if (!this.allowAction(server,c.action)) return 'El estado o los permisos del servidor han cambiado. Revisa la acción.';
         if (c.action !== 'lanzar' && c.serverFingerprint && c.serverFingerprint !== this.serverFingerprint(server)) return 'El servidor ha cambiado desde que se solicitó esta acción. Cancela y vuelve a comprobarlo.';
-        if (c.action === 'lanzar' && (!this.canLaunchSelected || this.selectedId !== c.selection || (c.fingerprint && c.fingerprint !== this.launchFingerprint(this.selectedActivity)))) return 'Los datos del evento han cambiado. Cancela y vuelve a revisar el lanzamiento.';
+        if (c.action === 'lanzar' && (!this.canLaunchSelected || !this.odinProfileComplete || this.selectedId !== c.selection || (c.fingerprint && c.fingerprint !== this.launchFingerprint(this.selectedActivity)))) return 'Los datos del evento han cambiado. Cancela y vuelve a revisar el lanzamiento.';
         return '';
       },
       finishConfirm() {
@@ -500,17 +516,18 @@
         const item = kind === 'academia' ? this.academies.find(a => a.id === id) : this.operation;
         if (!this.allowAction(item,action)) { this.notice('Esta acción no está disponible ahora.','error'); return; }
         if (action === 'lanzar' && !this.canLaunchSelected) { this.notice(this.selectedActivity?.reason || 'Elige una misión preparada.','error'); return; }
+        if (action === 'lanzar' && !this.odinProfileComplete) { this.notice('Selecciona o configura el perfil real de ODIN antes de lanzar.','error'); return; }
         if (kind === 'academia') { this.sendAction({id,action,selection:'',stopAcademies:false,force:false,forceToken:'',serverFingerprint:this.serverFingerprint(item)}); return; }
         if (this.confirmation) return;
         if (action === 'lanzar') {
           const a = this.selectedActivity;
           this.openConfirm({
-            id,action,selection:a.id,stopAcademies:this.stopAcademies,ocapOverride:this.ocapOverride,odinOverride:this.odinOverride,force:false,forceToken:'',fingerprint:this.launchFingerprint(a),
+            id,action,selection:a.id,stopAcademies:this.stopAcademies,ocapOverride:this.ocapOverride,odinOverride:this.odinOverride,odinProfile:this.effectiveOdinProfile,force:false,forceToken:'',fingerprint:this.launchFingerprint(a),
             title:'¿Lanzar el evento?',
             message:a.mode === 'Campaña' ? 'Se iniciará la campaña con su progreso guardado en Mission Control.' : 'Se copiará el PBO a la carpeta del servidor y se arrancará con los addons configurados.',
             rows:[['Evento',a.name],['Fecha',a.event || 'Sin evento asociado'],['Archivo',a.pbo || a.fileLabel || '—'],
                   a.mode === 'Campaña' ? ['Campaña',(a.saveInfo || a.name).replace(/^Campaña: /,''),'highlight'] : ['Perfil',a.profile || 'Estándar'],
-                  ['Addons',String(a.addons ?? 0)],['OCAP',this.ocapLabel({ocap:this.effectiveOcap}) + (this.hasOcapException ? ' (excepcional)' : '')],['ODIN',a.odinPolicyReady ? this.odinLabel({odin:this.effectiveOdin}) + (this.hasOdinException ? ' (excepcional)' : '') : 'Autónomo (política no habilitada)'],['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
+                  ['Addons',String(a.addons ?? 0)],['OCAP',this.ocapLabel({ocap:this.effectiveOcap}) + (this.hasOcapException ? ' (excepcional)' : '')],['ODIN',a.odinPolicyReady ? this.odinLabel({odin:this.effectiveOdin}) + (this.hasOdinException ? ' (excepcional)' : '') : 'Autónomo (política no habilitada)'],...(a.odinPolicyReady ? [['Perfil ODIN',this.odinProfileLabel]] : []),['Parar las academias',this.stopAcademies ? 'Sí, durante el evento' : 'No'],['Lanzado por',this.actorName || 'Administrador']],
             accept:'Lanzar evento',danger:false
           });
         } else {
@@ -538,10 +555,11 @@
       async sendAction(command) {
         if (this.isBusy(command.id) || !this.canChangeServer) return;
         if (!this.allowAction(this.servers[command.id] || defaultServer(command.id),command.action)) { this.notice('El estado del servidor ha cambiado. Revisa la acción.','error'); return; }
+        if (command.action === 'lanzar' && (!this.odinProfileComplete || command.odinProfile !== this.effectiveOdinProfile)) { this.notice('El perfil ODIN ha cambiado. Revisa el lanzamiento.','error'); return; }
         if (command.action === 'lanzar' && this.selectedId !== command.selection) { this.notice('La misión seleccionada ha cambiado. Revísala de nuevo.','error'); return; }
         this.busyServer = {...this.busyServer,[command.id]:command.action};
         try {
-          const result = await this.$wire.controlServer(command.id,command.action,command.selection || '',!!command.stopAcademies,!!command.force,command.forceToken || '',command.warningToken || '',command.ocapOverride ?? null,command.odinOverride ?? null);
+          const result = await this.$wire.controlServer(command.id,command.action,command.selection || '',!!command.stopAcademies,!!command.force,command.forceToken || '',command.warningToken || '',command.ocapOverride ?? null,command.odinOverride ?? null,command.odinProfile ?? null);
           if (result.requiresForce) {
             const n = result.players;
             this.openConfirm({
