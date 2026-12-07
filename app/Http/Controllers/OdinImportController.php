@@ -104,8 +104,13 @@ final class OdinImportController extends Controller
                 if ($serverImport) {
                     abort_if(($row->expected_session_id ?? null) !== null
                         && $row->expected_session_id !== $metadata['expected_session_id'], 422);
+                    abort_if(($row->source_profile ?? null) !== null && $row->source_profile !== $metadata['source_profile'], 422);
                     if (($row->source_profile ?? null) === null) {
                         // As in the original importer, recognize a collector copy already received manually.
+                        // Re-evaluate an already processed manual copy with the authenticated scope.
+                        // Do not change a running job; subsequent collector receipts can recover it.
+                        if ($row->status === 'procesando') { abort(409, 'Importación manual en curso; reintenta.'); }
+                        if ($row->status === 'lista') { $metadata['status'] = 'pendiente'; $row->status = 'pendiente'; }
                         DB::table('odin_imports')->where('id', $row->id)->update($metadata);
                         $row->source_profile = $metadata['source_profile'];
                     }

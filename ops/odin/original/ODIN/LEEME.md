@@ -57,6 +57,8 @@ Para reconstruir el PBO desde el código de `fuente`, ejecuta `python compilar.p
 
 ## Funciones del visor
 
+Las grabaciones nuevas recogen las marcas de jugadores que Arma sincroniza con el servidor. El visor reproduce sus altas, cambios y borrados. Se muestran iconos, zonas rectangulares o elípticas y líneas dibujadas, con el texto, color y orientación registrados. La vista global reúne las marcas de la grabación. Al seguir a un jugador, el visor muestra las marcas globales y las que el servidor le asignó según su canal. Si el servidor carece de información sobre los destinatarios, la vista individual conserva la marca para su autor.
+
 El panel ACE + KAT usa el maniquí Pacific Shield. Cada una de las seis piezas cambia a la textura de la gravedad de su herida abierta más grave cuando el RPT incluye esos datos. La imagen también va dentro de la grabación exportada como HTML.
 
 El visor lee el nombre interno del terreno del registro ODIN en el RPT. Para los terrenos sin cartografía integrada consulta [Atlas Plan Ops](https://atlas.plan-ops.fr/) (GameMapStorage de Jetelain). Atlas devuelve el tamaño del terreno, las capas disponibles y sus teselas por nivel de zoom. ODIN usa las coordenadas del juego en metros desde el suroeste. El mapa topográfico de Tanoa incluye un fondo y una tanda de teselas locales. El detalle adicional y las capas de Atlas se descargan al navegar.

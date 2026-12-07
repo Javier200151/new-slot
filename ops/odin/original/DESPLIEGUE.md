@@ -52,6 +52,8 @@ Para subir un RPT a Laravel desde una sesión con permiso, la integración del f
 
 ## Servidor de Arma 3
 
+Para que Laravel decida si ODIN graba cada lanzamiento, instala la extensión opcional para el dedicado y configura la consulta HTTPS descrita en [CONTRATO-LANZAMIENTO-ODIN.md](CONTRATO-LANZAMIENTO-ODIN.md).
+
 El archivo de misiones también puede funcionar en el servidor Windows con su propio recolector. Indica como destino la carpeta `misiones` de la instalación de ODIN y programa la misma tarea de recogida. Cada RPT de origen puede contener varias sesiones. El recolector las guarda por separado y actualiza cada copia con el mismo identificador.
 
 ```powershell
@@ -60,7 +62,7 @@ pwsh -NoProfile -File C:\ODIN\ODIN\servidor\recoger-rpt.ps1 -RptRoot C:\Arma3Ser
 
 Programa el comando para que arranque con Windows. Configura la tarea para omitir instancias concurrentes y para seguir ejecutándose sin un límite de duración. El modo `-Vigilar` revisa los archivos cada 20 segundos. Quita `-SincronizarWeb` para archivar únicamente en el dedicado.
 
-El recolector guarda la copia en `.rpt` mientras la sesión está activa. Cuando detecta el cierre, el inicio de otra sesión en el mismo RPT o 15 minutos sin cambios en el archivo, la comprime a `.rpt.gz`. Las sesiones sin marca de cierre llegan a la web como **Incompleta**. `-MinutosInactividad` ajusta la espera.
+El recolector guarda la copia en `.rpt` mientras la sesión está activa. Cuando detecta el cierre, el inicio de otra sesión en el mismo RPT o 15 minutos sin cambios en el archivo, la comprime a `.rpt.gz`. El catálogo muestra la fecha y el nombre del operativo. `-MinutosInactividad` ajusta la espera.
 
 Actualiza Laravel antes de habilitar los envíos gzip. Habilita zlib en PHP. Configura los límites de petición en PHP y el proxy de acuerdo con `ODIN_MAX_RPT_KIB`. Laravel comprueba además el tamaño descomprimido con `ODIN_MAX_EXPANDED_RPT_KIB`.
 

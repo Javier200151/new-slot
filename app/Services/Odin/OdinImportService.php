@@ -28,25 +28,46 @@ final class OdinImportService
             if (! $result['sessions']) { throw new \InvalidArgumentException('El RPT no contiene muestras PLAYER válidas.'); }
             $messages = ['recordings' => [], 'warnings' => []];
             if ($result['skipped']) { $messages['warnings'][] = $result['skipped'].' registros inválidos omitidos.'; }
+            // Validate every trusted session before publishing any revision.
+            $launches = [];
             foreach ($result['sessions'] as $s) {
-                DB::transaction(function () use ($import, $s, $disk, &$messages): void {
+                $launches[$s['id']] = (new OdinLaunchPolicy)->importLaunch($import, $s);
+            }
+            foreach ($result['sessions'] as $s) {
+                $launch = $launches[$s['id']];
+                $operation = $launch ? $launch->operation_id : $import->operation_id;
+                DB::transaction(function () use ($import, $s, $disk, &$messages, $launch, $operation): void {
                     $now = now();
                     $recordId = (string) Str::uuid();
                     DB::table('odin_recordings')->insertOrIgnore([
                         'id' => $recordId, 'server_id' => $import->server_id, 'odin_session_id' => $s['id'],
-                        'operation_id' => $import->operation_id, 'uploaded_by' => $import->uploaded_by,
+                        'operation_id' => $operation, 'uploaded_by' => $import->uploaded_by,
                         'created_at' => $now, 'updated_at' => $now,
-                    ]);
+                    ] + ($launch ? ['launch_id' => $launch->id] : []));
                     $r = DB::table('odin_recordings')->where('server_id', $import->server_id)
                         ->where('odin_session_id', $s['id'])->lockForUpdate()->first();
-                    if ((string) $r->operation_id !== (string) $import->operation_id
-                        && ! (($import->source_profile ?? null) !== null && $import->operation_id === null)) {
+                    if ($launch && (($r->launch_id ?? null) !== null && $r->launch_id !== $launch->id
+                        || ($r->operation_id !== null && (string) $r->operation_id !== (string) $operation))) {
+                        $messages['warnings'][] = 'La sesión ya pertenece a otro lanzamiento u operativo; requiere revisión.';
+                        return;
+                    }
+                    if (! $launch && (string) $r->operation_id !== (string) $operation
+                        && ! (($import->source_profile ?? null) !== null && $operation === null)) {
                         $messages['warnings'][] = 'Sesión existente asociada a otro evento; requiere revisión.';
                         return;
                     }
                     $messages['recordings'][] = $r->id;
                     $hash = hash('sha256', $s['content']);
-                    if (DB::table('odin_revisions')->where('recording_id', $r->id)->where('sha256', $hash)->exists()) { return; }
+                    $same = DB::table('odin_revisions')->where('recording_id', $r->id)->where('sha256', $hash)->first();
+                    if ($same) {
+                        // Manual upload followed by an authenticated identical collector receipt.
+                        if ($launch && $same->id === $r->current_revision_id && $same->status === 'ready') {
+                            DB::table('odin_recordings')->where('id', $r->id)->update([
+                                'launch_id' => $launch->id, 'operation_id' => $operation, 'updated_at' => $now,
+                            ]);
+                        }
+                        return;
+                    }
                     $current = $r->current_revision_id ? DB::table('odin_revisions')->where('id', $r->current_revision_id)->first() : null;
                     $status = 'ready';
                     if ($current) {
@@ -72,7 +93,8 @@ final class OdinImportService
                         'created_at' => $now, 'updated_at' => $now,
                     ]);
                     if ($status === 'ready') {
-                        DB::table('odin_recordings')->where('id', $r->id)->update(['current_revision_id' => $revision, 'updated_at' => $now]);
+                        DB::table('odin_recordings')->where('id', $r->id)->update(['current_revision_id' => $revision, 'updated_at' => $now]
+                            + ($launch ? ['launch_id' => $launch->id, 'operation_id' => $operation] : []));
                     }
                 }, 3);
             }

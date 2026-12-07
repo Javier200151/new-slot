@@ -207,7 +207,7 @@ dialog p{color:var(--muted);font-size:13px}
       <p id="map-quality" class="map-quality"></p>
       <p class="legend"><span class="legend-player">●</span> Aliados · <span class="legend-cone">◔</span> Mirada · <span class="legend-opfor">◆</span> Enemigos · <span class="vehicle-key"><canvas class="vehicle-icon" id="vehicle-key" width="50" height="40" aria-hidden="true"></canvas>Vehículo</span> · <span class="vehicle-key"><canvas class="vehicle-icon" id="empty-vehicle-key" width="50" height="40" aria-hidden="true"></canvas>Vacío</span> · <span class="legend-civilian">◆</span> Civiles</p>
     </div>
-    <footer><button id="play">Reproducir</button><output id="clock"></output><input id="seek" aria-label="Tiempo de reproducción" type="range" min="0" max="0" step=".1"><button id="shot-lines" class="icon-button" type="button" aria-label="Líneas de disparo" title="Ocultar líneas de disparo" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5 18L18 5M4 13l4-4M11 20l4-4"/><circle cx="19" cy="4" r="1.25"/><path class="strike" d="M3 3l18 18"/></svg></button><select id="speed" aria-label="Velocidad"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select><button id="fit">Recentrar</button><button id="fullmap">Mapa completo</button><button id="minus" aria-label="Alejar">−</button><button id="plus" aria-label="Acercar">+</button></footer>
+    <footer><button id="play">Reproducir</button><output id="clock"></output><input id="seek" aria-label="Tiempo de reproducción" type="range" min="0" max="0" step=".1"><button id="shot-lines" class="icon-button" type="button" aria-label="Líneas de disparo" title="Ocultar líneas de disparo" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M5 18L18 5M4 13l4-4M11 20l4-4"/><circle cx="19" cy="4" r="1.25"/><path class="strike" d="M3 3l18 18"/></svg></button><select id="speed" aria-label="Velocidad"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option><option value="5">5×</option><option value="6">6×</option><option value="7">7×</option><option value="8">8×</option><option value="9">9×</option><option value="10">10×</option></select><button id="fit">Recentrar</button><button id="fullmap">Mapa completo</button><button id="minus" aria-label="Alejar">−</button><button id="plus" aria-label="Acercar">+</button></footer>
     <p class="map-credit" id="map-credit"></p>
   </div>
   <aside class="left" aria-label="Jugadores y estado médico">
@@ -396,7 +396,7 @@ function parseRPT(input){
     const record=/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([\d-]+) (.*)$/.exec(message);
     if(!record) continue;
     const [,kind,id,payload]=record;
-    if(!found.has(id)) found.set(id,{id,players:new Map(),duration:0,events:[],details:[],contactBatches:[],medicalBatches:[],vehicleBatches:[],closed:false,world:"Tanoa",range:300});
+    if(!found.has(id)) found.set(id,{id,players:new Map(),duration:0,events:[],details:[],contactBatches:[],medicalBatches:[],vehicleBatches:[],markerRows:[],closed:false,world:"Tanoa",range:300});
     const item=found.get(id);
     if(kind==="START"){
       const [world,range]=payload.match(/^[\w-]+(?: +\d+)?/)?.[0].split(/ +/)??[];
@@ -420,7 +420,8 @@ function parseRPT(input){
       try{
         const itemData=readArray(payload);
         if(!Array.isArray(itemData)||!Number.isFinite(itemData[0])||!Number.isFinite(itemData[1])) throw Error();
-        item[batches[kind]].push(itemData);
+        const destination=kind==="EVENT"&&itemData[2]==="mapMarker"?"markerRows":batches[kind];
+        item[destination].push(itemData);
         item.duration=Math.max(item.duration,itemData[0]);
       }catch{skipped++;}
       continue;
@@ -474,11 +475,83 @@ function parseRPT(input){
     delete item.medicalBatches;
     delete item.contactBatches;
     delete item.vehicleBatches;
+    item.markerTracks=buildMarkerTracks(item.markerRows);
+    delete item.markerRows;
     item.recordsWeapons ||= item.events.some(row=>["shot","hit","trace","enemyTrace","friendlyTrace","blueOnBlue"].includes(row[2]));
     recoverRecordedImpacts(item.events);
     item.enemiesSeen=countEnemiesSeen(item);
   }
   return {usable,skipped};
+}
+
+function buildMarkerTracks(rows){
+  const tracks=new Map(),parts=new Map();
+  const pair=value=>Array.isArray(value)&&value.length===2&&value.every(Number.isFinite);
+  for(const [stamp,author,,,,,data] of rows){
+    if(stamp<0||!Array.isArray(data))continue;
+    const [action,id]=data;
+    if(!Number.isSafeInteger(id)||id<1)continue;
+    const append=state=>{
+      if(!tracks.has(id))tracks.set(id,[]);
+      tracks.get(id).push({stamp,state});
+    };
+    if(action==="delete"){
+      parts.delete(id);
+      append(null);
+      continue;
+    }
+    if(action==="set"){
+      parts.delete(id);
+      const [,,style,viewCount,pathCount]=data;
+      if(!Array.isArray(style)||!Number.isSafeInteger(viewCount)||viewCount<0||
+        !Number.isSafeInteger(pathCount)||pathCount<0||pathCount%2!==0)continue;
+      const [channel,shape,pos,size,dir,color,alpha,text,icon,brush]=style;
+      if(!Number.isInteger(channel)||!["ICON","RECTANGLE","ELLIPSE","POLYLINE"].includes(shape)||
+        !pair(pos)||!pair(size)||!Number.isFinite(dir)||!Number.isFinite(alpha)||
+        typeof text!=="string"||typeof icon!=="string"||typeof brush!=="string"||
+        (shape==="POLYLINE"?pathCount<4:pathCount!==0))continue;
+      parts.set(id,{stamp,author,viewCount,pathCount,state:{
+        channel,shape,pos,size,dir,color:mapMarkerColor(color),alpha:Math.max(0,Math.min(1,alpha)),
+        text,icon,brush,viewers:[],path:[]
+      }});
+    }else{
+      const pending=parts.get(id),chunk=data[2];
+      if(!pending||pending.stamp!==stamp||pending.author!==author||!Array.isArray(chunk)||!chunk.length)continue;
+      if(action==="scope"&&chunk.every(value=>Number.isSafeInteger(value)&&value>0)&&
+        pending.state.viewers.length+chunk.length<=pending.viewCount)pending.state.viewers.push(...chunk);
+      else if(action==="path"&&chunk.length%2===0&&chunk.every(Number.isFinite)&&
+        pending.state.path.length+chunk.length<=pending.pathCount)pending.state.path.push(...chunk);
+      else continue;
+    }
+    const pending=parts.get(id);
+    if(pending&&pending.state.viewers.length===pending.viewCount&&pending.state.path.length===pending.pathCount){
+      append(pending.state);
+      parts.delete(id);
+    }
+  }
+  return [...tracks.values()].map(track=>track.sort((a,b)=>a.stamp-b.stamp));
+}
+
+function mapMarkerColor(color){
+  const rgb=values=>{
+    const [r,g,b,a=1]=values.map(value=>Math.max(0,Math.min(1,value)));
+    return `rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${a})`;
+  };
+  if(Array.isArray(color)&&color.length===4&&color.every(Number.isFinite))return rgb(color);
+  if(typeof color==="string"){
+    if(/^#(?:[\da-f]{6}|[\da-f]{8})$/i.test(color))return color;
+    const tuple=/^#\(([\d.,+\-\s]+)\)$/.exec(color)?.[1].split(",").map(Number);
+    if(tuple&&[3,4].includes(tuple.length)&&tuple.every(Number.isFinite))return rgb(tuple);
+    const palette={
+      colorblack:"#252627",colorwhite:"#fff",colorred:"#ef545b",colorgreen:"#8abd51",colorblue:"#51aaff",
+      coloryellow:"#f5d252",colororange:"#fea34e",colorpink:"#f48ab8",colorbrown:"#a77656",
+      colorgrey:"#a9a9a9",colorwest:"#62aaff",coloreast:"#f05a61",colorguer:"#9fc865",
+      colorciv:"#b898ef",colorcivilian:"#b898ef",colorindependent:"#9fc865"
+    };
+    const name=color.toLowerCase();
+    if(Object.hasOwn(palette,name))return palette[name];
+  }
+  return "#f5d252";
 }
 
 
@@ -1059,8 +1132,11 @@ function countEnemiesSeen(item) {
   return hasFactionData?seen.size:null;
 }
 
-function choose(recording){
+function choose(recording,sharedLayer){
   session=recording;
+  const world=recording.world.toLowerCase();
+  layerChoices.delete(world);
+  if(typeof sharedLayer==="string")layerChoices.set(world,sharedLayer);
   $("share-replay").disabled=!recording.shareEntry;
   eventSelection=undefined;
   time=0;selected=session.players.size===1?session.players.keys().next().value:null;playing=false;
@@ -1335,7 +1411,10 @@ async function atlasMap(key){
 
 async function selectMap(recording,retry=false){
   const key=recording?.world.toLowerCase()||"tanoa";
-  if(key===mapKey&&!retry)return;
+  if(key===mapKey&&!retry){
+    refreshMapLayers();
+    return;
+  }
   if(key!==mapKey)bundledMapLoads.clear();
   const version=++mapVersion;
   mapKey=key;
@@ -1386,7 +1465,8 @@ function refreshMapLayers(){
   }
   mapLayers.push(...locals);
   const choice=layerChoices.get(mapKey);
-  mapLayer=mapLayers.find(layer=>layer.key===choice)||locals[0]
+  const satellite=locals.find(layer=>layer.type==="satellite")||mapLayers.find(layer=>/^satellite$/i.test(layer.type));
+  mapLayer=mapLayers.find(layer=>layer.key===choice)||satellite||mapLayers.find(layer=>layer.type==="Aerial")||locals[0]
     ||bundledLayers[0]||mapLayers.find(layer=>layer.isDefault)||mapLayers[0]||null;
   $("map-layers").replaceChildren(...mapLayers.map(layer=>{
     const label=document.createElement("label");
@@ -2091,6 +2171,102 @@ function drawPlayerMarker(x,y,radius,angle,unconscious,flash){
   ctx.restore();
 }
 
+function mapMarkerAt(track,stamp){
+  let low=0,high=track.length;
+  while(low<high){
+    const middle=(low+high)>>>1;
+    if(track[middle].stamp<=stamp)low=middle+1;
+    else high=middle;
+  }
+  return track[low-1]?.state;
+}
+
+function drawMapMarkerIcon(marker,x,y){
+  const type=marker.icon.toLowerCase();
+  if(type===""||type==="empty"||marker.size.some(value=>value<=0))return;
+  ctx.translate(x,y);
+  ctx.rotate(marker.dir*Math.PI/180);
+  ctx.scale(...marker.size.map(value=>Math.max(.4,Math.min(3,value))));
+  ctx.beginPath();
+  if(type.includes("arrow")||type.includes("triangle")){
+    ctx.moveTo(0,-8);ctx.lineTo(7,6);ctx.lineTo(0,type.includes("arrow")?3:6);ctx.lineTo(-7,6);ctx.closePath();
+  }else if(type.includes("flag")){
+    ctx.moveTo(-5,8);ctx.lineTo(-5,-8);ctx.lineTo(7,-4);ctx.lineTo(-5,1);
+  }else if(type.includes("circle")||type.includes("dot")){
+    ctx.arc(0,0,5,0,2*Math.PI);
+  }else if(type.includes("cross")||type.includes("destroy")){
+    ctx.moveTo(-5,-5);ctx.lineTo(5,5);ctx.moveTo(5,-5);ctx.lineTo(-5,5);
+  }else if(/^[boin]_/.test(type)||type.includes("box")){
+    ctx.rect(-8,-5,16,10);
+  }else{
+    ctx.moveTo(0,-7);ctx.lineTo(7,0);ctx.lineTo(0,7);ctx.lineTo(-7,0);ctx.closePath();
+  }
+  ctx.fill();
+  ctx.strokeStyle="#151b1e";
+  ctx.lineWidth=1.5;
+  ctx.stroke();
+  if(type.includes("cross")||type.includes("destroy")||type.includes("flag")){
+    ctx.strokeStyle=marker.color;
+    ctx.lineWidth=1;
+    ctx.stroke();
+  }
+}
+
+function drawReplayMapMarkers(tracks,project,scale){
+  for(const track of tracks){
+    const marker=mapMarkerAt(track,time);
+    if(!marker||marker.alpha<=0||(selected!==null&&marker.channel>0&&!marker.viewers.includes(selected)))continue;
+    const [x,y]=project(marker.pos);
+    let labelX=x+12,labelY=y+4;
+    ctx.save();
+    ctx.globalAlpha=marker.alpha;
+    ctx.fillStyle=ctx.strokeStyle=marker.color;
+    if(marker.shape==="ICON"){
+      ctx.save();
+      drawMapMarkerIcon(marker,x,y);
+      ctx.restore();
+    }else if(marker.shape==="POLYLINE"){
+      const path=marker.path;
+      ctx.beginPath();
+      ctx.moveTo(...project([path[0],path[1]]));
+      for(let index=2;index<path.length;index+=2)ctx.lineTo(...project([path[index],path[index+1]]));
+      ctx.lineJoin=ctx.lineCap="round";
+      ctx.strokeStyle="#151b1e";ctx.lineWidth=4;ctx.stroke();
+      ctx.strokeStyle=marker.color;ctx.lineWidth=2;ctx.stroke();
+      const labelIndex=2*Math.floor(path.length/4);
+      [labelX,labelY]=project([path[labelIndex],path[labelIndex+1]]);
+      labelX+=6;labelY-=6;
+    }else{
+      const [rx,ry]=marker.size.map(value=>Math.abs(value)*scale);
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(marker.dir*Math.PI/180);
+      ctx.beginPath();
+      if(marker.shape==="RECTANGLE")ctx.rect(-rx,-ry,2*rx,2*ry);
+      else ctx.ellipse(0,0,rx,ry,0,0,2*Math.PI);
+      if(!/^border$|^empty$/i.test(marker.brush)){
+        ctx.globalAlpha*=.25;
+        ctx.fill();
+        ctx.globalAlpha=marker.alpha;
+      }
+      ctx.lineWidth=3;ctx.strokeStyle="#151b1e";ctx.stroke();
+      ctx.lineWidth=1.5;ctx.strokeStyle=marker.color;ctx.stroke();
+      ctx.restore();
+      labelY=y-7;
+    }
+    if(marker.text){
+      ctx.font="600 12px system-ui";
+      ctx.lineJoin="round";
+      ctx.lineWidth=3;
+      ctx.strokeStyle="#13191e";
+      ctx.strokeText(marker.text,labelX,labelY);
+      ctx.fillStyle=marker.color;
+      ctx.fillText(marker.text,labelX,labelY);
+    }
+    ctx.restore();
+  }
+}
+
 function draw(){
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
@@ -2113,6 +2289,7 @@ function draw(){
   const observers=(focus?[focus]:people).filter(([,s])=>s?.active);
   const aware=observers.filter(([,state])=>state.frame.medical?.[0]!=="Inconsciente");
   drawVision(aware,project,scale,w,h,dpr);
+  drawReplayMapMarkers(session.markerTracks??[],project,scale);
   const contacts=contactsAt(aware);
   const events=session.events.filter(row=>eventAffectsPlayer(row,selected));
   const flashes=playerFlashes(session.events);
@@ -2359,7 +2536,7 @@ function formatWebEntry(record){
   const date=timestamp?new Intl.DateTimeFormat("es-ES",{
     dateStyle:"short",timeStyle:"short",timeZone:"Europe/Madrid"
   }).format(timestamp):"";
-  const label=[date,record.title||"Operativo ODIN",record.closed===false?"Incompleta":""].filter(Boolean).join(" · ");
+  const label=[date,record.title||"Operativo ODIN"].filter(Boolean).join(" · ");
   const entry={id,contentUrl:contentUrl.href,timestamp,label};
   return record.local_archive===true&&location.hostname==="127.0.0.1"
     ?{...entry,archiveId:webId}:{...entry,webId,canShare:record.can_share};
@@ -2735,13 +2912,12 @@ async function openSharedReplay(encoded,embedded=false){
       }catch{}
     }
   }
-  if(typeof payload.layer==="string")layerChoices.set(key,payload.layer);
   const entry={id:recording.id,file:new Blob([payload.rpt]),label:payload.label};
   recording.shareEntry=entry;
   recording.fromPortable=embedded;
   entries=[entry];
   updateOperatives(entry);
-  choose(recording);
+  choose(recording,payload.layer);
   time=Number.isFinite(payload.time)?Math.max(0,Math.min(recording.duration,payload.time)):0;
   selected=recording.players.has(payload.player)?payload.player:null;
   refreshMapLayers();

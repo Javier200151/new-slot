@@ -57,3 +57,45 @@ Si hay incidencias, se omiten las correspondencias dudosas y se devuelve código
 - Probar una grabación nueva con vehículos y otra antigua; comprobar todas las capas disponibles, Atlas, Tanoa, exportación HTML y enlaces compartidos; las revisiones antiguas que descartaron líneas VEHICLE no se reconstruyen automáticamente.
 - Comprobar sesión de invitado, permisos de importación, restricciones de la audiencia, originales privados y no exposición de tokens. Mantener el tema 004 y el botón de regreso a Squad ALPHA.
 - La cartografía no puede darse por instalada hasta recibir físicamente los mapas y comprobar coincidencias en producción. No se requiere modificar la lógica del recolector o del addon para el traslado.
+
+## V3 / parche 006 — Política de grabación por lanzamiento
+
+Este apartado sustituye las indicaciones V2 relativas al addon compilado y a la asociación de sesiones. Fuente de verdad: `original/CONTRATO-LANZAMIENTO-ODIN.md`. El PBO y DLL originales **ya vienen compilados** en `original/@ODIN/addons/odin.pbo` y `original/@ODIN/odin_launch_x64.dll`. El proyecto original conserva el recolector. No se repaquetan los PBO de las misiones, no se cambian OCAP, Launcher, Controller, Mission Control Client ni sus payloads/API pública existentes.
+
+### Activación posterior a los tests y al merge autorizado
+
+1. Copia de seguridad, `php artisan migrate --force`, `php artisan optimize:clear`. La nueva migración añade `activities.odin_enabled` (false por defecto), las tablas de políticas y `odin_recordings.launch_id`. No borra datos existentes. El visor y sus marcadores V3 pueden usarse aunque la política siga deshabilitada.
+2. Generar un secreto **nuevo e independiente** en producción con `docker compose exec php php -r '$t=bin2hex(random_bytes(32)); echo "Token Windows: ",$t,PHP_EOL,"SHA-256 Laravel: ",hash("sha256",$t),PHP_EOL;'`. No reutilizar el token del recolector, la clave de Mission Control ni credenciales de los ZIP. No enviar los valores por chat, ni escribirlos en Git. Mantener el token de importación actual si ya fue generado de forma independiente y segura.
+3. Antes de habilitar, confirmar los nombres exactos de `profileName` (o `ODIN_LAUNCH_PROFILE`) y la carpeta de RPT que comunica el recolector (usa `$file.Directory.Name`). El identificador de servidor de resolución debe ser el mismo `ODIN_SERVER_ID` que autoriza la importación, actualmente `operativos`. El servidor fijo conserva el límite de identidad existente (64 caracteres alfanuméricos, `_` o `-`). Los perfiles se autorizan por lista explícita; no se deducen ni se crean a partir de nombres de actividades. Los pares perfil/carpeta deben ser inequívocos. Los tres modos pueden utilizar el mismo perfil si así funciona el servidor real. No copiar los valores ilustrativos siguientes sin confirmarlos:
+
+```dotenv
+ODIN_LAUNCH_ENABLED=false
+ODIN_LAUNCH_TOKEN_SHA256=
+# Ejemplo ilustrativo: nombre de resolución -> carpeta RPT real del recolector.
+ODIN_LAUNCH_PROFILES='{"perfil-real":"carpeta-rpt-real"}'
+ODIN_LAUNCH_PROFILE_STANDARD=perfil-real
+ODIN_LAUNCH_PROFILE_MULTICLANES=perfil-real
+ODIN_LAUNCH_PROFILE_CAMPAIGN=perfil-real
+ODIN_LAUNCH_WINDOW_SECONDS=120
+```
+
+La ventana está acotada a 30–300 s, inicialmente 120 s. Validar sincronización NTP del dedicado y de Laravel. La misión se normaliza al basename sin `.pbo` ni sufijo del terreno conocido, en minúsculas; no se hacen coincidencias parciales ni se elimina un prefijo arbitrario. El terreno procede del sufijo del PBO efectivamente solicitado (campañas: catálogo original de Mission Control, por `web_id` exacto). Si el nombre real de Arma no coincide, confirmar antes de ampliar reglas. Con la política habilitada, una identidad de lanzamiento no verificable impide enviar la orden manual; no debe habilitarse hasta configurar todos los perfiles usados.
+
+4. En Windows, instalar los dos binarios originales en el mod `@ODIN` de servidor y disponer de .NET Framework 4.8. Las variables deben existir en el entorno **del proceso Arma** desde su arranque, según el contrato:
+
+```text
+ODIN_LAUNCH_URL=https://www.squadalpha.es/odin/api/v1/lanzamientos/resolver
+ODIN_LAUNCH_TOKEN=(token nuevo, sin hash)
+ODIN_LAUNCH_SERVER_ID=operativos
+ODIN_LAUNCH_ON_ERROR=record
+```
+
+`ODIN_LAUNCH_PROFILE` es opcional, únicamente si se necesita sustituir `profileName` y coincide con la lista autorizada; no establecer uno global si se usan perfiles diferenciados. No modificar el Launcher ni Controller. La actualización entra en vigor al próximo reinicio previsto del dedicado. No es necesario reconstruir PHP o reinstalar el recolector. Después de verificar la configuración real y con autorización, activar `ODIN_LAUNCH_ENABLED=true`, limpiar cachés y reiniciar el worker ODIN con los dos archivos Compose. El check de excepción aparece habilitado cuando la política y el perfil correspondiente están configurados. Configurar el addon antes de utilizar el check como garantía de no grabación; `record` ante fallo de comunicación es la decisión original. `skip` omite ante errores de política, pero NO cambia la respuesta 204 (misión autónoma).
+
+### Semántica y verificación
+
+- La política se registra tras el preflight y la última confirmación, inmediatamente antes de la orden manual existente. Los valores heredado/true/false se guardan por intento con `launch_id` y decisión efectiva, sin alterar la actividad. No se introduce ningún campo en el cuerpo enviado al Launcher. Un rechazo HTTP definitivo cancela una solicitud aún pendiente; ante fallo de transporte no se afirma que la orden no se ejecutó y se conserva la ventana corta. No iniciar manualmente el mismo PBO desde otra herramienta mientras exista una solicitud pendiente.
+- `POST /odin/api/v1/lanzamientos/resolver` implementa el contrato original: 200 con UUID y booleano, 204 autónomo, 409 ambiguo. La decisión se persiste por `instance_id`; la reclamación se serializa con bloqueo de base de datos. No permite reclamar un lanzamiento ya vinculado a otra instancia. Token y hash no aparecen en respuestas ni auditorías. La asociación con un evento solo procede de una recepción autenticada del recolector que trae `launch_id` válido en `ODIN START` de la propia sesión, con servidor, perfil y terreno coincidentes. Un UUID inválido no asocia ni publica la importación; se conserva el original privado y queda error recuperable. Las cargas manuales siguen permitiendo asignación explícita, pero no reclaman por UUID del texto. No sobreescribir asignaciones previas distintas.
+- **Limitación deliberada:** la función de arranque automático vive en Mission Control Windows (`GET/PUT /lanzamiento-automatico`); no existe en el Laravel suministrado una orden previa de lanzamiento por cada evento automático. Tampoco se conoce un punto equivalente para reinicios del mismo evento. No se crean solicitudes anticipadas a partir del calendario, de un sondeo de estado o del nombre de misión, porque no prueban una orden ya solicitada y pueden asociar otra misión. Esos arranques siguen intactos y ODIN resuelve 204/autónomo si no hay solicitud válida. Para completar el control automático se necesita evidencia de un punto de integración previo ya existente, sin cambiar el protocolo del Launcher/Controller. La interfaz avisa de esta limitación.
+- Validar manualmente las cuatro combinaciones OCAP/ODIN, una solicitud caducada, un perfil incorrecto, una misión iniciada fuera de la web y múltiples sesiones de la misma ejecución. Revisar `odin_launches`, `odin_launch_instances`, `odin_recordings.launch_id`, logs del addon y del worker sin exponer tokens. Validar un operativo con marcadores y una grabación V2. El plazo original de 5 s HTTPS/7 s SQF permanece sin cambios.
+- Changelog de este incremental: `docs/changelog/odin-006.bbcode`. Sustituir `PENDIENTE DE VERSION` por la versión real y revisar antes de importarlo/publicarlo en Filament. No reemplaza un changelog acumulado que no está en el ZIP base.

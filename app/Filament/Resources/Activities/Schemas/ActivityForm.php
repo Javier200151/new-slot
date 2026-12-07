@@ -164,7 +164,8 @@ class ActivityForm
 
                             return $type !== null
                                 && (
-                                    $type->supportsOcap()
+                                    ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))
+                                    || $type->supportsOcap()
                                     || $type->supportsRespawn()
                                     || $type->supportsJip()
                                 );
@@ -179,6 +180,12 @@ class ActivityForm
                                     ActivityTypeConfiguration::find($get('activity_type_id'))?->supportsOcap()
                                     ?? false
                             ),
+                        Toggle::make('odin_enabled')
+                            ->inline(false)
+                            ->label('Grabar actividad con ODIN')
+                            ->default(false)
+                            ->helperText('Valor predeterminado para los lanzamientos web. Se puede cambiar excepcionalmente en Gestión de servidores.')
+                            ->visible(fn (Get $get): bool => ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))),
                         Toggle::make('respawn')
                             ->inline(false)
                             ->label('Respawn')

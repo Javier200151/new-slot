@@ -203,6 +203,7 @@
                                 <span x-text="displayActivity.event"></span>
                                 <span x-show="displayActivity.mode" x-text="displayActivity.mode"></span>
                                 <span x-text="ocapLabel(displayActivity)"></span>
+                                <span x-text="odinLabel(displayActivity)"></span>
                                 <a x-show="displayActivity.webLink" :href="displayActivity.webLink" target="_blank" rel="noopener noreferrer">Ver en la web</a>
                             </div>
 
@@ -256,6 +257,15 @@
                             </label>
                             <p class="sqa-server-panel__hint-box" x-show="hasOcapException">Cambio excepcional. No modifica la actividad.</p>
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOcapException" :disabled="!canLaunchSelected || !!confirmation" @click="ocapOverride = null">Restaurar configuración de la actividad</button>
+                        </div>
+                        <div x-show="hasSelected && typeof selectedActivity?.odin === 'boolean'" x-cloak>
+                            <label class="sqa-server-panel__check-label">
+                                <input type="checkbox" :checked="effectiveOdin" @change="setLaunchOdin($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation || !selectedActivity?.odinPolicyReady"/>
+                                <span>Grabar actividad con ODIN</span>
+                            </label>
+                            <p class="sqa-server-panel__hint-box" x-show="!selectedActivity?.odinPolicyReady">Política ODIN no habilitada: el addon funciona de forma autónoma.</p>
+                            <p class="sqa-server-panel__hint-box" x-show="hasOdinException">Cambio excepcional. No modifica la actividad.</p>
+                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOdinException" :disabled="!canLaunchSelected || !!confirmation" @click="odinOverride = null">Restaurar configuración ODIN de la actividad</button>
                         </div>
                         <label class="sqa-server-panel__check-label sqa-server-panel__stop-academies"><input type="checkbox" x-model="stopAcademies" :disabled="!canLaunchSelected"/><span>Parar las academias durante el evento y volver a arrancarlas al terminar</span></label>
                         <button type="button" class="sqa-server-panel__launch-button" :disabled="!canLaunchSelected" @click="command('operativos', 'operativos', 'lanzar')">

@@ -136,6 +136,10 @@ class ActivitiesTable
                     ->label('OCAP')
                     ->boolean(),
 
+                IconColumn::make('odin_enabled')
+                    ->label('ODIN')
+                    ->boolean(),
+
                 IconColumn::make('respawn')
                     ->label('Respawn')
                     ->boolean(),

@@ -28,6 +28,10 @@
             </form>
             <p class="sqa-server-panel__settings-help">Mission Control solo arranca eventos ACTIVO de tipo OPERACIÓN, no sustituye los arranques manuales y respeta los servidores que ya están en uso.</p>
 
+            @if (config('odin.launch_enabled'))
+                <p class="sqa-server-panel__settings-help">ODIN: la política web se aplica a los lanzamientos manuales desde esta página. El arranque automático de Windows sigue siendo independiente; ODIN graba en modo autónomo si no hay una solicitud web reconocida.</p>
+            @endif
+
             <div class="sqa-server-panel__settings-events">
                 <h3>Eventos del calendario</h3>
                 @forelse ($autoLaunchEvents as $event)
