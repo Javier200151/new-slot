@@ -16,6 +16,11 @@ class GameMap extends Model
         'image',
         'url',
         'platform_id',
+        'odin_world_id',
+        'odin_metadata_path',
+        'odin_orography_path',
+        'odin_satellite_path',
+        'odin_relief_path',
     ];
 
     public function platform()

@@ -31,6 +31,17 @@ final class OdinRptParserTest extends TestCase
         self::assertSame($a['content'], (new OdinRptParser)->parse($a['content'])['sessions'][0]['content']);
     }
 
+    public function test_preserves_vehicle_telemetry_from_updated_addon(): void
+    {
+        $source = 'ODIN PLAYER 1-2 [1,2,"player","group",[1,2,3],[0,1,0],[]]'."\n".
+            'ODIN VEHICLE 1-2 [2,2,"vehicle","flight",[150,130,-2,90,90,1,-1,true,false,true,false,false,false,"",4]]'."\n";
+        $result = (new OdinRptParser)->parse($source);
+        self::assertCount(1, $result['sessions']);
+        self::assertSame(0, $result['skipped']);
+        self::assertSame(2.0, $result['sessions'][0]['duration_seconds']);
+        self::assertStringContainsString('ODIN VEHICLE 1-2', $result['sessions'][0]['content']);
+    }
+
     public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
     {
         $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');

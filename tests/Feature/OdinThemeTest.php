@@ -16,8 +16,16 @@ class OdinThemeTest extends TestCase
         $response = OdinViewer::render($context);
         $html = $response->getContent();
 
-        self::assertStringContainsString('--bg: #05070a;', $html);
-        self::assertStringContainsString('--mint: #f59e0b;', $html);
+        self::assertStringContainsString('--bg: #000000;', $html);
+        self::assertStringContainsString('--sqa-action: #f59e0b;', $html);
+        foreach (['.roster{--panel-accent:#77b9f2}', '.medical-card{--panel-accent:#ed929c}', '.equipment{--panel-accent:#eac17a}', '.statistics{--panel-accent:#a7e5c4}', '.vehicle-card{--panel-accent:#8ed8de}', '.selection{--panel-accent:#baadfa'] as $semanticColor) {
+            self::assertStringContainsString($semanticColor, $html);
+        }
+        self::assertStringNotContainsString('--panel-accent', $theme);
+        self::assertStringContainsString('href="/" id="sqa-home"', $html);
+        self::assertStringContainsString('aria-label="Volver a Squad ALPHA"', $html);
+        self::assertStringContainsString('src="/images/sqa-header-logo.png"', $html);
+        self::assertFileExists(public_path('images/sqa-header-logo.png'));
         self::assertSame(1, substr_count($html, $theme));
         self::assertStringContainsString('id="odin-web-context"', $html);
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));

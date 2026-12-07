@@ -18,8 +18,13 @@ final class OdinImportService
         try {
             $import = DB::table('odin_imports')->where('id', $id)->first();
             $path = 'imports/'.$id.'.rpt';
-            if ($disk->size($path) > OdinRptParser::MAX_BYTES) { throw new RuntimeException('RPT demasiado grande'); }
-            $result = $parser->parse($disk->get($path));
+            $stream = OdinRptFile::open($disk->path($path));
+            if (! is_resource($stream)) { throw new RuntimeException('No se pudo abrir el RPT.'); }
+            try {
+                $result = $parser->parseStream($stream, $import->mission_name ?? 'Evento ODIN',
+                    $import->expected_session_id ?? null,
+                    min(OdinRptParser::MAX_BYTES, (int) config('odin.max_expanded_rpt_kib', 131072) * 1024));
+            } finally { fclose($stream); }
             if (! $result['sessions']) { throw new \InvalidArgumentException('El RPT no contiene muestras PLAYER válidas.'); }
             $messages = ['recordings' => [], 'warnings' => []];
             if ($result['skipped']) { $messages['warnings'][] = $result['skipped'].' registros inválidos omitidos.'; }
@@ -34,7 +39,8 @@ final class OdinImportService
                     ]);
                     $r = DB::table('odin_recordings')->where('server_id', $import->server_id)
                         ->where('odin_session_id', $s['id'])->lockForUpdate()->first();
-                    if ((string) $r->operation_id !== (string) $import->operation_id) {
+                    if ((string) $r->operation_id !== (string) $import->operation_id
+                        && ! (($import->source_profile ?? null) !== null && $import->operation_id === null)) {
                         $messages['warnings'][] = 'Sesión existente asociada a otro evento; requiere revisión.';
                         return;
                     }
@@ -45,8 +51,9 @@ final class OdinImportService
                     $status = 'ready';
                     if ($current) {
                         $old = $disk->get(OdinCatalog::revisionPath($current->id));
+                        if (is_string($old) && str_starts_with($old, $s['content'])) { return; }
                         if (! is_string($old) || ! OdinRptParser::extends($old, $s['content'])
-                            || $s['player_samples'] <= $current->player_samples
+                            || $s['player_samples'] < $current->player_samples
                             || $s['duration_seconds'] < (float) $current->duration_seconds
                             || ($current->closed && ! $s['closed'])) {
                             $status = 'review';
@@ -71,12 +78,13 @@ final class OdinImportService
             }
             DB::table('odin_imports')->where('id', $id)->update(['status' => 'lista', 'messages' => json_encode($messages, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
         } catch (\Throwable $e) {
+            $invalid = $e instanceof \InvalidArgumentException;
             DB::table('odin_imports')->where('id', $id)->update([
-                'status' => 'error', 'messages' => json_encode(['recordings' => [], 'warnings' => [
+                'status' => $invalid ? 'error' : 'pendiente', 'messages' => json_encode(['recordings' => [], 'warnings' => [
                     $e instanceof \InvalidArgumentException ? $e->getMessage() : 'No se pudo procesar el RPT.',
                 ]], JSON_THROW_ON_ERROR), 'updated_at' => now(),
             ]);
-            if (! $e instanceof \InvalidArgumentException) { report($e); }
+            if (! $invalid) { throw $e; }
         }
     }
 }

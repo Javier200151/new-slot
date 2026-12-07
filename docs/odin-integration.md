@@ -18,7 +18,7 @@ El HTML del ZIP original (no el HTML de una grabación portátil) y las teselas 
 - El acceso a las revisiones listas implica mostrar la telemetría ODIN a la audiencia configurada. El parser elimina líneas ajenas a ODIN, pero no anonimiza su contenido; revisar la audiencia antes de publicar datos sensibles. Los RPT originales nunca se sirven.
 - operativo_id / operation_id corresponde a events.id.
 - Originales privados en imports/{uuid}.rpt; revisiones inmutables en revisions/{uuid}.rpt.
-- Importación manual hasta 16 MiB, máximo 64 sesiones, en cola Laravel (php artisan queue:work).
+- Importación manual RPT/TXT/RPT.GZ y servicio Windows: 64 MiB recibidos y 128 MiB descomprimidos por defecto, máximo 64 sesiones. Cola `odin`; ver ops/odin/README.md.
 - Importaciones repetidas mantienen ID para el mismo servidor y hash. Revisiones divergentes se conservan para revisión y no reemplazan la versión activa.
 - Fecha UTC desde systemTimeUTC del ID ODIN. El visor muestra Europe/Madrid.
 
@@ -33,10 +33,25 @@ El HTML del ZIP original (no el HTML de una grabación portátil) y las teselas 
 ## Pendiente antes de producción
 - Ejecutar suite Laravel completa y pruebas manuales de reproducción, Atlas/capas, permisos, importación real y revocación en incógnito.
 - Validar los límites del worker y PHP, recuperación de importaciones fallidas, políticas de retención/limpieza, auditoría sin tokens.
-- Definir e implementar identidad de servicio para el recolector Windows y asociación automática de eventos. No publicar el endpoint de servicio sin autenticación específica.
+- Configurar el token de servicio del recolector original y desplegar el worker. Según el contrato original, las capturas automáticas llegan sin operativo asignado; se asocian con `odin:operativo UUID ID`, sin inferir eventos por hora o nombre.
 - Confirmar autorización de redistribución de recursos gráficos/cartográficos y atribución.
 
 ## Diagnóstico de subida RPT
-- En el PHP que atiende HTTP, `upload_max_filesize` debe ser al menos 16M y `post_max_size` debe ser mayor (por ejemplo 20M), para incluir el formulario multipart. Comprobar también cualquier límite de cuerpo del proxy y reiniciar el servicio PHP tras cambiar su configuración.
+- En el PHP que atiende HTTP, `upload_max_filesize` debe cubrir el máximo de carga configurado y `post_max_size` debe ser mayor (para cartografía, 200M/220M; para solo RPT, 64M/72M), para incluir el formulario multipart. Comprobar también cualquier límite de cuerpo del proxy y reiniciar el servicio PHP tras cambiar su configuración.
 - Un HTTP 413 puede proceder de PHP, Laravel o el proxy incluso con un archivo inferior a 16 MiB. HTTP 422 indica archivo o campos inválidos; un estado pendiente prolongado requiere comprobar el worker de la cola.
 - Los valores de PHP CLI pueden diferir de los del servicio HTTP.
+
+## Actualización del visor original (fase 004)
+- Visor trasladado desde ODIN-original-v2-sin-mapas.zip (HTML SHA-256 3cf908f639a8025d4e2a1f277356c87d78ae6e2024e18851f054a4950994777e), manteniendo el motor original de reproducción y los colores funcionales. Se conservan las adaptaciones de catálogo, audiencia, importación y enlaces de Squad ALPHA.
+- Fondo negro, acciones genéricas en naranja y botón con el logo existente que vuelve a la portada.
+- Se preservan las líneas ODIN VEHICLE en las revisiones nuevas, para que el visor original pueda interpretar los datos de vehículos. Las revisiones antiguas que descartaron estas líneas no se reconstruyen automáticamente.
+- La fase 004 solo trasladó el visor; la fase 005 descrita a continuación incorpora el resto del contrato web y la cartografía. Los mapas pesados se suministran por separado.
+- Validación pendiente: suite Laravel y prueba visual y de reproducción con RPT de la nueva versión.
+
+## Fase 005 — integración del resto del proyecto original
+- El recolector PowerShell y el addon fuente se conservan byte a byte en `ops/odin/original`. La validación gzip procede de `laravel/app/Odin/Rpt.php` del proyecto original; se adapta a la persistencia existente, no se introduce un segundo recolector ni esquema de grabaciones.
+- `POST /odin/api/v1/importaciones/servidor` acepta el multipart original (rpt, odin_session_id, profile, mission_name), Bearer token verificado por SHA-256 y respuesta id/estado/status_url. No requiere sesión de navegador; la excepción CSRF se aplica solo a este endpoint. El original se almacena privado, también si llega comprimido. El estado se puede consultar con la misma identidad de servicio.
+- Los límites del RPT expandido se comprueban antes de encolar; la lectura es incremental y conserva el formato de revisión canónico existente. Se deduplica por hash de los bytes descomprimidos y servidor. Una ampliación válida conserva el UUID, incluso si solo incorpora el cierre y si ya se asignó el evento. Divergencias quedan para revisión.
+- `odin:operativo` y `odin:aprobar` adaptan las operaciones de consola del original a la estructura de datos y permisos existentes. La aprobación exige usuario identificado con `odin.import` y la opción de publicación habilitada. `odin:reintentar` permite recuperar importaciones sin borrar originales.
+- `odin:mapas` importa los `mapa.json` y WebP originales mediante coincidencias exactas normalizadas y una opción explícita para resolver casos ambiguos. Por defecto es una simulación. No copia ni ejecuta `capas.js`. Filament permite gestionar las cuatro rutas asociadas al objeto Mapas existente. El visor usa un manifiesto JSON y sirve las capas WebP a la misma audiencia que la página; conserva coordenadas, atribuciones, etiquetas, Atlas, las teselas de Tanoa existentes y exportación HTML con capas incrustadas.
+- No se incluyen los 3,4 GB de cartografía, RPT reales, credenciales ni el PBO compilado (la V2 entregada contiene el fuente y el compilador). Ver `ops/odin/README.md` para instalación después de la validación.

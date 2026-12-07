@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Odin\OdinCatalog;
-use App\Services\Odin\OdinRptParser;
+use App\Services\Odin\OdinPublicationService;
 use App\Services\Odin\OdinViewer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -12,30 +12,20 @@ use Illuminate\Support\Str;
 
 final class OdinPublicationController extends Controller
 {
-    public function approve(Request $request, OdinCatalog $catalog, OdinRptParser $parser, string $uuid)
+    public function approve(Request $request, OdinCatalog $catalog, OdinPublicationService $service, string $uuid)
     {
         $row = $this->recording($request, $catalog, $uuid);
         $data = $request->validate([
-            'rpt' => ['required', 'file', 'max:16384', 'extensions:rpt,txt'],
+            'rpt' => ['required', 'file', 'max:'.config('odin.max_rpt_kib', 65536)],
             'title' => ['required', 'string', 'max:255'],
             'reviewed' => ['accepted'],
         ]);
-        // An explicitly reviewed copy, never an implicit copy of a private revision.
-        $result = $parser->parse(file_get_contents($data['rpt']->getRealPath()));
-        abort_unless(count($result['sessions']) === 1 && $result['skipped'] === 0
-            && $result['sessions'][0]['id'] === $row->odin_session_id, 422);
-        $s = $result['sessions'][0];
-        $id = (string) Str::uuid();
-        $disk = Storage::disk('odin');
-        $path = 'publications/'.$id.'.rpt';
-        abort_unless($disk->put($path, $s['content']), 503);
-        try {
-            DB::table('odin_publications')->insert([
-                'id' => $id, 'recording_id' => $row->id, 'revision_id' => $row->revision_id,
-                'approved_by' => $request->user()->id, 'title' => $data['title'],
-                'sha256' => hash('sha256', $s['content']), 'created_at' => now(), 'updated_at' => now(),
-            ]);
-        } catch (\Throwable $e) { $disk->delete($path); throw $e; }
+        // A reviewed copy must be explicitly supplied; never publish an original automatically.
+        abort_unless(preg_match('/\.(?:rpt(?:\.gz)?|txt)$/iD', $data['rpt']->getClientOriginalName()), 422);
+        try { $id = $service->approve($row, $data['rpt']->getRealPath(), $data['title'], $request->user()->id); }
+        catch (\DomainException|\InvalidArgumentException $error) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['rpt' => $error->getMessage()]);
+        }
         return response()->json(['id' => $id], 201)->header('Cache-Control', 'no-store');
     }
 

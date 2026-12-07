@@ -8,7 +8,6 @@ Route::prefix('odin')->name('odin.')->middleware('throttle:60,1')->group(functio
     Route::prefix('api/v1')->group(function (): void {
         Route::middleware('auth')->group(function (): void {
             Route::post('/importaciones', [\App\Http\Controllers\OdinImportController::class, 'store'])->middleware('throttle:5,1,odin-import:')->name('imports.store');
-            Route::get('/importaciones/{id}', [\App\Http\Controllers\OdinImportController::class, 'show'])->whereUuid('id')->name('imports.show');
             Route::post('/partidas/{uuid}/aprobaciones', [\App\Http\Controllers\OdinPublicationController::class, 'approve'])->whereUuid('uuid')->middleware('throttle:5,1,odin-approve:')->name('publications.approve');
             Route::post('/partidas/{uuid}/enlaces', [\App\Http\Controllers\OdinPublicationController::class, 'createLink'])->whereUuid('uuid')->name('links.store');
             Route::get('/partidas/{uuid}/enlaces', [\App\Http\Controllers\OdinPublicationController::class, 'links'])->whereUuid('uuid')->name('links.index');
@@ -20,7 +19,22 @@ Route::prefix('odin')->name('odin.')->middleware('throttle:60,1')->group(functio
     });
 });
 
+// The original Windows service uses a Bearer token, never browser session authorization.
+Route::post('odin/api/v1/importaciones/servidor', [\App\Http\Controllers\OdinImportController::class, 'storeServer'])
+    ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+    ->middleware('throttle:120,1,odin-server:')->name('odin.imports.server');
+Route::get('odin/api/v1/importaciones/{id}', [\App\Http\Controllers\OdinImportController::class, 'show'])
+    ->whereUuid('id')->middleware('throttle:120,1,odin-import-status:')->name('odin.imports.show');
+
 Route::prefix('odin/p')->name('odin.public.')->middleware('throttle:60,1')->group(function (): void {
     Route::get('/{token}', [\App\Http\Controllers\OdinPublicationController::class, 'publicPage'])->where('token', '[a-f0-9]{64}')->name('show');
     Route::get('/{token}/contenido', [\App\Http\Controllers\OdinPublicationController::class, 'publicContent'])->where('token', '[a-f0-9]{64}')->name('content');
+});
+
+// The map resources follow the same page audience as recordings. No executable uploaded JavaScript.
+Route::prefix('odin/mapa')->name('odin.maps.')->middleware('throttle:120,1,odin-map:')->group(function (): void {
+    Route::get('/{world}/manifest.json', [\App\Http\Controllers\OdinMapController::class, 'manifest'])
+        ->where('world', '[a-z0-9_-]{1,100}')->name('manifest');
+    Route::get('/{world}/capas/{layer}', [\App\Http\Controllers\OdinMapController::class, 'layer'])
+        ->where(['world' => '[a-z0-9_-]{1,100}', 'layer' => 'orografia|satellite|relieve'])->name('layer');
 });

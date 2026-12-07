@@ -71,6 +71,7 @@ class FileAuditService
 
     private function diskFor(string $path): string
     {
+        if (str_starts_with($path, 'maps/cartography/')) { return 'odin'; }
         return str_starts_with($path, 'activity-pbos/') ? 'local' : 'public';
     }
 

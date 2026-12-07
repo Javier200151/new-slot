@@ -1,67 +1,19 @@
-/* Squad ALPHA — presentation only. Keep the viewer layout and tactical colors. */
-:root {
-    --bg: #05070a;
-    --panel: #0e1219;
-    --line: #282e38;
-    --text: #f7f7f8;
-    --muted: #adb4c0;
-    --mint: #f59e0b;
-    --gold: #ffb52d;
-    --sqa-control: #111720;
-    --sqa-inset: #090c11;
-    --sqa-accent-border: rgba(245, 158, 11, .38);
+/* Squad ALPHA shell; ODIN owns semantic panel and tactical colours. */
+:root { --bg: #000000; --sqa-action: #f59e0b; }
+body { background: var(--bg); }
+#sqa-home, #sqa-import, #sqa-publish, #sqa-submit,
+#play:not(:disabled), #copy-replay, #telegram-replay {
+    color: var(--sqa-action);
+    border-color: rgba(245, 158, 11, .38);
+    background: rgba(245, 158, 11, .10);
 }
-body {
-    background: radial-gradient(circle at 15% 7%, rgba(245, 158, 11, .06), transparent 27%), var(--bg);
+#sqa-home:hover, #sqa-import:hover, #sqa-submit:hover:not(:disabled) {
+    background: rgba(245, 158, 11, .18);
 }
-.roster, .statistics, .selection { --panel-accent: #f59e0b; }
-.equipment { --panel-accent: #ffb52d; }
-.medical-card { --panel-accent: #ed929c; }
-button, select, .file-picker, .popup > summary, .button-link {
-    background: var(--sqa-control);
-    border-color: var(--line);
-}
-button:hover:not(:disabled), select:hover:not(:disabled), .file-picker:hover,
-.popup > summary:hover, .button-link:hover {
-    border-color: var(--sqa-accent-border);
-    color: var(--gold);
-}
-.icon-button[aria-expanded=true] { border-color: var(--sqa-accent-border); color: var(--gold); }
-#sqa-import, #sqa-submit, #publish-replay, #play:not(:disabled) {
-    background: rgba(245, 158, 11, .12);
-    border-color: var(--sqa-accent-border);
-    color: var(--gold);
-}
-#sqa-import:hover, #sqa-submit:hover:not(:disabled) {
-    background: rgba(245, 158, 11, .2);
-}
-.scroll, aside { scrollbar-color: #4b4140 transparent; }
-#players button[aria-pressed=true], #events button[aria-current=true] {
-    background: rgba(245, 158, 11, .13);
-    border-color: var(--sqa-accent-border);
-    color: var(--text);
-}
-.metric { background: var(--sqa-inset); border-color: var(--line); }
-.metric dt { color: var(--muted); }
-.medical-state { background: var(--sqa-inset); color: #a7e5c4; }
-.medical-state[data-state=alert] { color: #ffadad; background: #2b1d26; }
-.medical-state[data-state=unknown] { color: var(--muted); }
-#body { background: var(--sqa-inset); }
-.kat-treatment { background: var(--sqa-control); }
-.side-label { color: var(--muted); }
-.map-controls select, .map-controls summary { background: #0e1219eb; }
-.layer-option:hover, .layer-option:has(input:checked) { background: rgba(245, 158, 11, .12); }
-.map-quality, .legend { background: #090c11db; color: var(--text); }
-dialog::backdrop { background: #05070aad; }
-dialog input:not([type=checkbox]):not([type=radio]), #share-link {
-    background: var(--sqa-inset);
-    color: var(--text);
-    border-color: var(--line);
-}
-dialog input[type=checkbox], dialog input[type=radio] { accent-color: var(--mint); }
-dialog input::file-selector-button {
-    background: var(--sqa-control);
-    color: var(--text);
-    border: 1px solid var(--line);
-}
-::selection { color: #111; background: var(--mint); }
+
+/* A quiet, recognizable navigation button. Keep panel accents intact. */
+#sqa-home { gap: 7px; padding: 4px 8px; border-color: #494949; background: #141414; color: #b7b7b7; }
+#sqa-home img { display: block; width: auto; height: 24px; max-width: 120px; object-fit: contain; }
+#sqa-home span { font-size: 13px; }
+#sqa-home:hover { background: #222; border-color: var(--sqa-action); color: var(--sqa-action); }
+#sqa-home:focus-visible { outline: 2px solid var(--sqa-action); outline-offset: 2px; }
