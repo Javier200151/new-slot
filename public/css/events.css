@@ -6427,3 +6427,18 @@ a.event-comment__author:hover {
     object-fit: contain;
     flex: 0 0 auto;
 }
+
+/* Keep the option badge neutral/green until a replay is available. */
+.event-detail__options .odin-tag--empty,
+.event-card__topline .odin-tag--empty {
+    border-color: var(--border, rgba(255,255,255,.12));
+    color: #68717e;
+    background: transparent;
+    box-shadow: none;
+}
+.event-detail__options .odin-tag--empty.is-enabled,
+.event-card__topline .odin-tag--empty.is-enabled {
+    border-color: rgba(34,197,94,.28);
+    color: #86efac;
+    background: rgba(34,197,94,.08);
+}

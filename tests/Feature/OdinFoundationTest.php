@@ -80,7 +80,7 @@ class OdinFoundationTest extends TestCase
                 'CREATE TABLE activity_types (id INTEGER PRIMARY KEY)',
                 'CREATE TABLE activities (id INTEGER PRIMARY KEY, activity_type_id INTEGER, platform_id INTEGER, deleted_at TEXT)',
                 'CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, deleted_at TEXT)',
-                'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT)',
+                'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT, is_hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT)',
                 'CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, title TEXT, world_id TEXT, world_size_m INTEGER, started_at TEXT, duration_seconds REAL, closed INTEGER, status TEXT, player_samples INTEGER)',
                 "INSERT INTO platforms VALUES (1,'Arma 3'), (2,'Arma Reforger')",
                 'INSERT INTO activity_types VALUES (1),(2)',
@@ -95,7 +95,7 @@ class OdinFoundationTest extends TestCase
             }
             $user = \Mockery::mock(\App\Models\User::class)->makePartial();
             $user->shouldReceive('hasRole')->with('admin')->andReturn(false);
-            $user->shouldReceive('can')->never();
+            $user->shouldReceive('can')->with('odin.manage-visibility')->andReturn(false);
             self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query($user)->orderBy('r.id')->pluck('r.id')->all());
             self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query(null)->orderBy('r.id')->pluck('r.id')->all());
 

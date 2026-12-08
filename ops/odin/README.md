@@ -143,3 +143,7 @@ ODIN_LAUNCH_MISSION_CONTROL_PROFILE=operativos
 ```
 
 Las variables `ODIN_LAUNCH_PROFILE_STANDARD`, `ODIN_LAUNCH_PROFILES_STANDARD`, `ODIN_LAUNCH_PROFILE_MULTICLANES` y `ODIN_LAUNCH_PROFILE_CAMPAIGN` ya no se leen. Si se requiere permitir perfiles autónomos FASTER, conservar sus entradas autorizadas en el mapa además de `operativos`, nunca seleccionarlos para los lanzamientos de la web. No se modifican los binarios, scripts Windows ni el contrato del Launcher en 010. No habilitar el resolver ni el recolector hasta adaptar este último a `C:\ProgramData\SqaMissionControl\servers\operativos\server` con identidad `operativos`, obtener autorización para añadir el addon al servidor principal, y verificar la configuración efectiva. Conservar el corte UTC existente y ambos tokens. No realizar migraciones ni reconstruir Docker.
+
+## Parche 011 — puesta en marcha con Mission Control
+
+La guia vigente para la instalacion ya existente es `mission-control/README.md`. Los scripts adaptados se mantienen separados de los originales y no requieren reinstalar credenciales. La tarea permanece Disabled. La ruta y el perfil nuevos se verifican antes de fijar el inicio oficial. Las pruebas con Windows y la validacion de campanas siguen pendientes.

@@ -15,6 +15,7 @@ final class OdinController extends Controller
             return \App\Services\Odin\OdinViewer::render([
                 'public' => false,
                 'canImport' => OdinCatalog::permitted($request->user(), 'import'),
+                'canManageVisibility' => OdinCatalog::permitted($request->user(), 'manage-visibility'),
                 'serverId' => config('odin.server'),
                 'canPublish' => config('odin.publication_enabled') && OdinCatalog::permitted($request->user(), 'import'),
                 'csrf' => csrf_token(),
@@ -56,6 +57,18 @@ final class OdinController extends Controller
             if (! is_resource($stream)) { return; }
             try { fpassthru($stream); } finally { fclose($stream); }
         }, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    public function visibility(Request $request, OdinCatalog $catalog, string $uuid)
+    {
+        $this->authorizeView($request);
+        abort_unless(OdinCatalog::permitted($request->user(), 'manage-visibility'), 403);
+        $data = $request->validate(['hidden' => ['required', 'boolean']]);
+        $row = $this->find($request, $catalog, $uuid);
+        \Illuminate\Support\Facades\DB::table('odin_recordings')->where('id', $row->id)->update([
+            'is_hidden' => (bool) $data['hidden'], 'updated_at' => now(),
+        ]);
+        return response()->json(['id' => $row->id, 'hidden' => (bool) $data['hidden']])->header('Cache-Control', 'no-store');
     }
 
     private function find(Request $request, OdinCatalog $catalog, string $uuid): object

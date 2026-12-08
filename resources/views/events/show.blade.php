@@ -317,6 +317,7 @@
                 || ($activity->activityType?->supportsOcap() ?? false)
                 || ($activity->activityType?->supportsRespawn() ?? false)
                 || ($activity->activityType?->supportsJip() ?? false)
+                || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
                 || $publishedAar
             )
                 <section class="event-detail__options" aria-label="Opciones de la actividad">
@@ -347,6 +348,8 @@
                             <span>OCAP</span>
                         @endif
                     @endif
+
+                    @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event])
 
                     @if($activity->activityType?->supportsRespawn())
                         <span @class(['is-enabled' => $activity->respawn])>Respawn</span>

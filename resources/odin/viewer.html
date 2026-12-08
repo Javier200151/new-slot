@@ -174,6 +174,7 @@ dialog p{color:var(--muted);font-size:13px}
       <label class="file-picker">Abrir RPT<input id="file" type="file"></label>
       <span class="session-controls">
         <select id="sessions" aria-label="Elige operativo" disabled><option value="">Elige operativo</option></select>
+        <button id="sqa-visibility" class="icon-button" type="button" hidden disabled aria-label="Ocultar grabación" title="Ocultar grabación"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="sqa-visibility-slash" d="M3 3l18 18" visibility="hidden"/></svg></button>
         <button id="share-replay" class="icon-button" type="button" aria-label="Compartir grabación" title="Compartir grabación" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 11l8-5M8 13l8 5"/><circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="5" r="2.5"/><circle cx="18.5" cy="19" r="2.5"/></svg></button>
       </span>
       <details class="popup" id="event-menu">
@@ -2651,7 +2652,7 @@ function formatWebEntry(record){
   const label=[date,record.title||"Operativo ODIN"].filter(Boolean).join(" · ");
   const entry={id,contentUrl:contentUrl.href,timestamp,label};
   return record.local_archive===true&&location.hostname==="127.0.0.1"
-    ?{...entry,archiveId:webId}:{...entry,webId,canShare:record.can_share};
+    ?{...entry,archiveId:webId}:{...entry,webId,canShare:record.can_share,hidden:record.visibility==="hidden"};
 }
 
 async function loadWebCatalog(openRequested=false){
@@ -2756,9 +2757,10 @@ function updateOperatives(active){
   const list=$("sessions");
   const prompt=new Option("Elige operativo","");
   prompt.disabled=true;
-  list.replaceChildren(prompt,...entries.map((entry,index)=>new Option(entry.label,index)));
+  list.replaceChildren(prompt,...entries.map((entry,index)=>new Option(entry.label+(entry.hidden?" · Oculta":""),index)));
   list.value=active?String(entries.indexOf(active)):"";
   list.disabled=!entries.length;
+  updateVisibilityButton();
 }
 
 async function importRPT(file){
@@ -2800,7 +2802,37 @@ function mapSetting(mode,key,value){
 }
 
 const readSetting=key=>mapSetting("readonly",key);
-$("sessions").onchange=e=>{if(e.target.value!=="")openEntry(Number(e.target.value));};
+function selectedVisibilityEntry(){
+  const value=$("sessions").value;
+  return value===""?null:entries[Number(value)];
+}
+function updateVisibilityButton(){
+  const button=$("sqa-visibility"),entry=selectedVisibilityEntry();
+  button.hidden=!(catalogPage&&webContext.canManageVisibility);
+  button.disabled=button.hidden||!entry?.webId||button.dataset.busy==="true";
+  const label=entry?.hidden?"Mostrar grabación al público":"Ocultar grabación al público";
+  button.title=label;button.setAttribute("aria-label",label);
+  button.setAttribute("aria-pressed",String(!!entry?.hidden));
+  $("sqa-visibility-slash").setAttribute("visibility",entry?.hidden?"visible":"hidden");
+}
+$("sqa-visibility").onclick=async()=>{
+  const button=$("sqa-visibility"),entry=selectedVisibilityEntry();
+  if(!catalogPage||!webContext.canManageVisibility||!entry?.webId||button.dataset.busy==="true")return;
+  button.dataset.busy="true";updateVisibilityButton();
+  try{
+    const response=await webResponse("/odin/api/v1/partidas/"+encodeURIComponent(entry.webId)+"/visibilidad",{
+      method:"PATCH",headers:{Accept:"application/json","Content-Type":"application/json","X-CSRF-TOKEN":webContext.csrf||""},
+      body:JSON.stringify({hidden:!entry.hidden})
+    });
+    const result=await response.json();
+    if(result.id!==entry.webId||typeof result.hidden!=="boolean")throw Error("Respuesta inválida");
+    entry.hidden=result.hidden;
+    updateOperatives(selectedVisibilityEntry());
+    $("status").textContent=entry.hidden?"Grabación oculta al público.":"Grabación visible para el público autorizado.";
+  }catch{ $("status").textContent="No se pudo cambiar la visibilidad de la grabación."; }
+  finally{delete button.dataset.busy;updateVisibilityButton();}
+};
+$("sessions").onchange=e=>{updateVisibilityButton();if(e.target.value!=="")openEntry(Number(e.target.value));};
 $("file").onchange=e=>{
   const file=e.target.files[0];
   e.target.value="";

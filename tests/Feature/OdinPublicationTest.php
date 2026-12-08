@@ -26,11 +26,13 @@ final class OdinPublicationTest extends TestCase
         Storage::fake('odin');
         try {
             $this->installOdinPage();
-            DB::statement('CREATE TABLE odin_publications (id TEXT PRIMARY KEY, title TEXT)');
+            DB::statement('CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, is_hidden INTEGER NOT NULL DEFAULT 0)');
+            DB::statement('CREATE TABLE odin_publications (id TEXT PRIMARY KEY, title TEXT, recording_id TEXT)');
             DB::statement('CREATE TABLE odin_links (id TEXT PRIMARY KEY, publication_id TEXT, token_hash TEXT, expires_at TEXT, revoked_at TEXT)');
             $id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
             $token = str_repeat('b', 64);
-            DB::table('odin_publications')->insert(['id' => $id, 'title' => 'Approved']);
+            DB::table('odin_recordings')->insert(['id' => $id]);
+            DB::table('odin_publications')->insert(['id' => $id, 'title' => 'Approved', 'recording_id' => $id]);
             DB::table('odin_links')->insert(['id' => 'link', 'publication_id' => $id, 'token_hash' => hash('sha256', $token)]);
             Storage::disk('odin')->put('publications/'.$id.'.rpt', 'reviewed copy');
             Storage::disk('odin')->put('revisions/'.$id.'.rpt', 'private original');
@@ -38,6 +40,11 @@ final class OdinPublicationTest extends TestCase
             $response = $this->get($url)->assertOk()->assertHeader('Referrer-Policy', 'no-referrer');
             self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
             self::assertSame('reviewed copy', $response->streamedContent());
+            DB::table('odin_recordings')->update(['is_hidden' => true]);
+            $this->get($url)->assertNotFound();
+            $this->get('/odin/p/'.$token)->assertNotFound();
+            DB::table('odin_recordings')->update(['is_hidden' => false]);
+            $this->get($url)->assertOk();
             DB::table('pages')->where('slug', 'odin')->update(['visible_to' => json_encode(['ACTIVO'])]);
             $this->get($url)->assertNotFound();
             DB::table('pages')->where('slug', 'odin')->update(['visible_to' => null]);

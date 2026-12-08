@@ -2504,3 +2504,33 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
     border-color: color-mix(in srgb, var(--status-color, #ffffff) 25%, transparent);
     background: color-mix(in srgb, var(--status-color, #111827) 13%, rgba(7, 8, 10, 0.72));
 }
+
+/* ODIN replay link remains above the clickable card overlay. */
+.activity-card__options .activity-card__odin-link {
+    position: relative;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 7px;
+    border: 1px solid rgba(245, 158, 11, .38);
+    border-radius: 999px;
+    color: #fbbf24;
+    background: rgba(245, 158, 11, .09);
+    font-size: .57rem;
+    font-weight: 850;
+    letter-spacing: .06em;
+    text-decoration: none;
+}
+.activity-card__options .activity-card__odin-link:hover,
+.activity-card__options .activity-card__odin-link:focus-visible { color: #fff; }
+
+.activity-card__options .activity-card__odin-link.odin-tag--empty {
+    color: #50545c;
+    border-color: rgba(255,255,255,.07);
+    background: rgba(255,255,255,.025);
+}
+.activity-card__options .activity-card__odin-link.odin-tag--empty.is-enabled {
+    color: #d9dde3;
+    border-color: rgba(255,255,255,.13);
+    background: rgba(255,255,255,.055);
+}

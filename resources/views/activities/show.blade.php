@@ -359,6 +359,7 @@
                 ($activity->activityType?->supportsOcap() ?? false)
                 || ($activity->activityType?->supportsRespawn() ?? false)
                 || ($activity->activityType?->supportsJip() ?? false)
+                || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
             )
                 <section
                     class="event-detail__options"
@@ -367,6 +368,8 @@
                     @if($activity->activityType?->supportsOcap())
                         <span @class(['is-enabled' => $activity->ocap])>OCAP</span>
                     @endif
+
+                    @include('odin.tag', ['activity' => $activity])
 
                     @if($activity->activityType?->supportsRespawn())
                         <span @class(['is-enabled' => $activity->respawn])>Respawn</span>
@@ -1088,6 +1091,8 @@
 
                                                     @endif
 
+                                                    @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])
+
                                                 </div>
 
 
@@ -1445,6 +1450,8 @@
                                                         </a>
 
                                                     @endif
+
+                                                    @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])
 
                                                 </div>
 
