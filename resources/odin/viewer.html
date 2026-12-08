@@ -80,6 +80,10 @@ button:focus-visible,select:focus-visible,summary:focus-visible:focus-visible,.f
 #players button,#events button{display:block;width:100%;text-align:left;margin-bottom:4px;overflow-wrap:anywhere}
 #players button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:32px}
 #players button span:first-child{min-width:0}
+#players .roster-slot{display:block;color:var(--muted);font-size:11px;font-weight:400;margin-top:2px}
+#selection-slot{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+#selection-slot[hidden]{display:none}
+#selection-slot img{width:20px;height:20px;object-fit:contain;flex:none}
 #players .controls-label{flex:none;color:var(--mint);font-size:10px}
 #players h3{overflow-wrap:anywhere}
 #players button[aria-pressed=true]{background:#274c43;border-color:var(--mint);color:#e0ffef}
@@ -252,7 +256,7 @@ dialog p{color:var(--muted);font-size:13px}
     </details>
   </aside>
   <aside class="right" aria-label="Ficha del jugador">
-    <div class="selection"><h2 id="selection">Vista global</h2><p id="details"></p><dl id="global-contacts" class="metrics"></dl></div>
+    <div class="selection"><h2 id="selection">Vista global</h2><div id="selection-slot" hidden></div><p id="details"></p><dl id="global-contacts" class="metrics"></dl></div>
     <details class="card equipment" open>
       <summary><h2>Equipamiento</h2></summary>
       <div class="panel-content"><dl id="gear" class="metrics"></dl></div>
@@ -1190,6 +1194,29 @@ function rosterOwnPlayerId(players,nick){
   const matches=Array.from(players).filter(player=>normalize(player.name)===target);
   return matches.length===1?matches[0].id:null;
 }
+function playerOrbatSlot(player,group,slots,players){
+  const normalize=value=>typeof value==="string"?value.trim().normalize("NFC").toLowerCase():"";
+  const nick=normalize(player?.name);
+  if(!nick||Array.from(players).filter(p=>normalize(p.name)===nick).length!==1)return null;
+  const matches=(Array.isArray(slots)?slots:[]).filter(slot=>normalize(slot.nick)===nick&&typeof slot.name==="string"&&slot.name.trim());
+  const sameGroup=matches.filter(slot=>normalize(group)&&normalize(slot.group)===normalize(group));
+  return sameGroup.length===1?sameGroup[0]:sameGroup.length===0&&matches.length===1?matches[0]:null;
+}
+let lastSelectionSlot;
+function showSelectionSlot(slot){
+  if(slot===lastSelectionSlot)return;
+  lastSelectionSlot=slot;
+  const panel=$("selection-slot");
+  panel.replaceChildren();panel.hidden=!slot;
+  if(!slot)return;
+  const icon=webUrl(slot.icon);
+  if(icon&&icon.pathname.startsWith("/storage/")){
+    const image=document.createElement("img");image.src=icon.href;image.alt="";
+    image.addEventListener("error",()=>image.remove());panel.append(image);
+  }
+  const text=document.createElement("span");text.textContent=slot.name;
+  panel.append(text);panel.title=["Slot ORBAT",slot.type].filter(Boolean).join(" · ");
+}
 let rosterKey=null;
 function updateRoster(people){
   const grouping=people.map(([player,state])=>[player,state?.frame.group??player.group]);
@@ -1205,10 +1232,11 @@ function updateRoster(people){
   const scrollTop=list.scrollTop;
   list.replaceChildren();
   const ownId=rosterOwnPlayerId(session.players.values(),webContext.viewerNick);
-  function addButton(id,name){
+  function addButton(id,name,slot=null){
     const button=document.createElement("button");
     const label=document.createElement("span");
     label.textContent=name+(id!==null&&id===ownId?" (tú)":"");
+    if(slot){const role=document.createElement("span");role.className="roster-slot";role.textContent=slot.name;role.title="Slot ORBAT";label.append(role);}
     const controls=document.createElement("span");
     controls.className="controls-label";
     controls.hidden=true;
@@ -1222,7 +1250,7 @@ function updateRoster(people){
     const title=document.createElement("h3");
     title.textContent=group || "Sin grupo";
     list.append(title);
-    for(const player of players) addButton(player.id,player.name);
+    for(const player of players) addButton(player.id,player.name,playerOrbatSlot(player,group,session.playerSlots,session.players.values()));
   }
   list.scrollTop=scrollTop;
 }
@@ -2518,6 +2546,7 @@ function draw(){
   const selection=$("selection").parentElement;
   selection.dataset.scope=focus?"player":"global";
   const squad=focus?(focus[1]?.frame.group??focus[0].group):"";
+  showSelectionSlot(focus?playerOrbatSlot(focus[0],squad,session.playerSlots,session.players.values()):null);
   const stale=focus&&!focus[1]?.active?"Sin muestra reciente":"";
   $("details").textContent=[squad,focus?visibleCount+" contactos visibles":"",stale].filter(Boolean).join(" \u00b7 ");
   showRows("global-contacts",focus?[]:[
@@ -2781,6 +2810,14 @@ async function openEntry(index,stamp=null){
     const recording=usable.find(item=>item.id===entry.id);
     if(!recording)throw Error("Missing session");
     recording.shareEntry=entry.archiveId?{...entry,file}:entry;
+    if(entry.webId){
+      try{
+        const meta=await webResponse("/odin/api/v1/partidas/"+encodeURIComponent(entry.webId),{headers:{Accept:"application/json"}});
+        const data=await meta.json();
+        recording.playerSlots=Array.isArray(data.player_slots)?data.player_slots:[];
+      }catch{recording.playerSlots=[];}
+    }
+    if(task!==openTask)return;
     choose(recording);
     if(Number.isFinite(stamp)){time=Math.max(0,Math.min(recording.duration,stamp));draw();}
     $("status").textContent=skipped?skipped+" l\u00edneas omitidas":"";

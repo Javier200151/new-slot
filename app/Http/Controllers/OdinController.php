@@ -44,7 +44,9 @@ final class OdinController extends Controller
     public function recording(Request $request, OdinCatalog $catalog, string $uuid)
     {
         $row = $this->find($request, $catalog, $uuid);
-        return response()->json(OdinCatalog::metadata($row))->header('Cache-Control', 'no-store');
+        return response()->json(OdinCatalog::metadata($row) + [
+            'player_slots' => app(\App\Services\Odin\OdinPlayerSlots::class)->forEvent($row->operation_id === null ? null : (int) $row->operation_id),
+        ])->header('Cache-Control', 'no-store');
     }
 
     public function content(Request $request, OdinCatalog $catalog, string $uuid)

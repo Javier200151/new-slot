@@ -72,6 +72,36 @@ final class OdinRecordingLinksTest extends TestCase
         self::assertStringContainsString('Test &lt;safe&gt;', $list);
     }
 
+    public function test_recording_detail_exposes_only_visible_assigned_slots_of_its_event(): void
+    {
+        DB::statement('ALTER TABLE events ADD COLUMN orbat TEXT');
+        DB::statement('CREATE TABLE event_slots (id INTEGER PRIMARY KEY, event_id INTEGER, slot_key TEXT, user_id INTEGER, ally_id INTEGER, ally_nickname TEXT)');
+        DB::statement('CREATE TABLE slot_types (id INTEGER PRIMARY KEY, name TEXT, image TEXT)');
+        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, nick TEXT, deleted_at TEXT)');
+        DB::table('users')->insert(['id' => 101, 'nick' => 'Falcon']);
+        DB::table('slot_types')->insert(['id' => 1, 'name' => 'Fusilero', 'image' => 'slots/rifle.png']);
+        DB::table('events')->where('id', 1)->update(['orbat' => json_encode(['groups' => [
+            ['name' => 'ALPHA 2-1', 'slots' => [
+                ['slot_key' => 'visible', 'name' => 'Fusilero', 'slot_type_id' => 1],
+                ['slot_key' => 'hidden', 'name' => 'Oculto', 'slot_type_id' => 1, 'visible' => false],
+            ]],
+            ['name' => 'Oculto', 'visible' => false, 'slots' => [
+                ['slot_key' => 'hidden-group', 'name' => 'Otro', 'slot_type_id' => 1],
+            ]],
+        ]])]);
+        foreach (['visible', 'hidden', 'hidden-group'] as $key) {
+            DB::table('event_slots')->insert(['event_id' => 1, 'slot_key' => $key, 'user_id' => 101]);
+        }
+        $id = $this->recording(1, '2026-12-08 18:45:00');
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertOk()->assertJsonCount(1, 'player_slots')
+            ->assertJsonPath('player_slots.0.nick', 'Falcon')->assertJsonPath('player_slots.0.name', 'Fusilero')
+            ->assertJsonPath('player_slots.0.icon', '/storage/slots/rifle.png');
+        $other = $this->recording(2, '2026-12-09 18:45:00');
+        $this->getJson('/odin/api/v1/partidas/'.$other)->assertOk()->assertJsonCount(0, 'player_slots');
+        DB::table('odin_recordings')->where('id', $id)->update(['is_hidden' => true]);
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();
+    }
+
     public function test_hidden_recordings_are_excluded_from_public_activity_and_event_links(): void
     {
         $visible = $this->recording(1, '2026-12-08 18:45:00');
