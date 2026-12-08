@@ -26,6 +26,7 @@ final class OdinPublicationController extends Controller
         catch (\DomainException|\InvalidArgumentException $error) {
             throw \Illuminate\Validation\ValidationException::withMessages(['rpt' => $error->getMessage()]);
         }
+        app(\App\Services\AuditLogger::class)->action('odin_publication_approved', ['recording_id' => $uuid, 'publication_id' => $id, 'title' => $data['title']]);
         return response()->json(['id' => $id], 201)->header('Cache-Control', 'no-store');
     }
 
@@ -44,6 +45,7 @@ final class OdinPublicationController extends Controller
             'created_by' => $request->user()->id, 'expires_at' => $expires?->format('Y-m-d H:i:s'),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        app(\App\Services\AuditLogger::class)->action('odin_public_link_created', ['recording_id' => $uuid, 'link_id' => $id, 'expires_at' => $expires?->toIso8601ZuluString()]);
         return response()->json(['id' => $id, 'url' => route('odin.public.show', ['token' => $token], false), 'expires_at' => $expires?->toIso8601ZuluString()], 201)->header('Cache-Control', 'no-store');
     }
 
@@ -63,7 +65,9 @@ final class OdinPublicationController extends Controller
             ->where('l.id', $id)->first(['p.recording_id']);
         abort_unless($link, 404);
         $this->recording($request, $catalog, $link->recording_id);
-        DB::table('odin_links')->where('id', $id)->whereNull('revoked_at')->update(['revoked_at' => now(), 'updated_at' => now()]);
+        if (DB::table('odin_links')->where('id', $id)->whereNull('revoked_at')->update(['revoked_at' => now(), 'updated_at' => now()])) {
+            app(\App\Services\AuditLogger::class)->action('odin_public_link_revoked', ['recording_id' => $link->recording_id, 'link_id' => $id]);
+        }
         return response()->noContent()->header('Cache-Control', 'no-store');
     }
 

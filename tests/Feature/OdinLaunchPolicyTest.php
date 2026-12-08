@@ -150,6 +150,48 @@ final class OdinLaunchPolicyTest extends TestCase
         self::assertSame(0, DB::table('odin_launches')->where('state', 'claimed')->count());
     }
 
+    public function test_one_hour_window_allows_normal_lobby_wait_and_preserves_record_and_skip(): void
+    {
+        config(['odin.launch_window_seconds' => 3600]);
+        $start = CarbonImmutable::now('UTC');
+        foreach ([true, false] as $enabled) {
+            CarbonImmutable::setTestNow($start);
+            $id = $this->reserve($enabled);
+            $expires = DB::table('odin_launches')->where('id', $id)->value('expires_at');
+            self::assertSame($start->addHour()->format('Y-m-d H:i:s.u'), $expires);
+            $observed = $start->addMinutes($enabled ? 15 : 60);
+            CarbonImmutable::setTestNow($observed);
+            $this->resolve($this->query(['observed_at' => $observed->format('Y-m-d\TH:i:s.u\Z')]))
+                ->assertOk()->assertJsonPath('launch_id', $id)->assertJsonPath('enabled', $enabled);
+            $start = $observed->addSecond();
+        }
+    }
+
+    public function test_one_hour_window_expires_without_claiming_stale_launch(): void
+    {
+        config(['odin.launch_window_seconds' => 3600]);
+        $start = CarbonImmutable::now('UTC');
+        $id = $this->reserve(true);
+        $observed = $start->addHour()->addSecond();
+        CarbonImmutable::setTestNow($observed);
+        $this->resolve($this->query(['observed_at' => $observed->format('Y-m-d\TH:i:s.u\Z')]))->assertNoContent();
+        self::assertSame('pending', DB::table('odin_launches')->where('id', $id)->value('state'));
+        self::assertNull(DB::table('odin_launches')->where('id', $id)->value('instance_id'));
+        self::assertNotSame($id, $this->reserve(false));
+    }
+
+    public function test_configured_shorter_window_and_one_hour_safety_cap_are_respected(): void
+    {
+        $start = CarbonImmutable::now('UTC');
+        foreach ([120 => 120, 7200 => 3600, 0 => 30] as $configured => $effective) {
+            config(['odin.launch_window_seconds' => $configured]);
+            $id = $this->reserve(true);
+            self::assertSame($start->addSeconds($effective)->format('Y-m-d H:i:s.u'),
+                DB::table('odin_launches')->where('id', $id)->value('expires_at'));
+            (new OdinLaunchPolicy)->cancel($id);
+        }
+    }
+
     public function test_unresolved_request_is_not_silently_superseded(): void
     {
         $this->reserve(true);

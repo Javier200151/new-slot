@@ -53,6 +53,10 @@ final class OdinPublicAccessTest extends TestCase
         $manager->setRelation('status', new Status(['name' => 'ACTIVO']));
         $manager->shouldReceive('hasRole')->with('admin')->andReturn(false);
         $manager->shouldReceive('can')->with('odin.manage-visibility')->andReturn(true);
+        $audit = \Mockery::mock(\App\Services\AuditLogger::class)->shouldIgnoreMissing();
+        $audit->shouldReceive('action')->once()->with('odin_recording_hidden', \Mockery::on(fn ($p) => $p['recording_id'] === $id && $p['hidden'] === true && $p['previous_hidden'] === false && auth()->id() === 902));
+        $audit->shouldReceive('action')->once()->with('odin_recording_shown', \Mockery::on(fn ($p) => $p['recording_id'] === $id && $p['hidden'] === false && $p['previous_hidden'] === true && auth()->id() === 902));
+        $this->app->instance(\App\Services\AuditLogger::class, $audit);
         $this->actingAs($manager)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => true])->assertOk()->assertJsonPath('hidden', true);
         $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();

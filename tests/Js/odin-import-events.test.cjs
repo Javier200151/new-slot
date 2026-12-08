@@ -1,0 +1,20 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const html = fs.readFileSync(require('node:path').join(__dirname, '../../resources/odin/viewer.html'), 'utf8');
+test('Odin event selector searches names and dates, retains selected ID and handles loading errors', async()=>{
+    const nodes = new Map();
+    const $ = id => { if (!nodes.has(id)) nodes.set(id,{value:'',replaceChildren(...children){this.children=children;this.value='';}});return nodes.get(id); };
+    const submit={}; let fail=false;
+    const context={$,submit,headers:{},generation:1,Option:function(text,value){this.text=text;this.value=value;},webResponse:async()=>{if(fail)throw Error();return {json:async()=>({data:[{id:7,name:'Operación Alfa',date:'08/12/2026 20:00'},{id:8,name:'Operación Alfa',date:'09/12/2026 20:00'},{id:9,name:'Bravo',date:'08/12/2026 22:00'}]})}}};
+    vm.runInNewContext(html.slice(html.indexOf('  const eventSearch='),html.indexOf('  function showManagement(next)')),context);
+    await context.loadImportEvents('8',1);
+    const select=$('sqa-event-select'), search=$('sqa-event-search');
+    assert.equal(select.value,'8');assert.equal(select.children.length,4);
+    search.value='operacion 08/12';search.oninput();
+    assert.deepEqual(select.children.map(x=>x.value),['','8','7']);
+    select.value='7';search.value='Bravo';search.oninput();assert.equal(select.value,'7');
+    select.value='';search.oninput();assert.deepEqual(select.children.map(x=>x.value),['','9']);
+    fail=true;await context.loadImportEvents('',1);assert.equal(submit.disabled,true);assert.equal($('sqa-event-retry').hidden,false);
+});
