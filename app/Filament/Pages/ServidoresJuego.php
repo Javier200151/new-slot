@@ -338,7 +338,7 @@ class ServidoresJuego extends Page
      * A force retry requires a short-lived token issued only after the agent's 409.
      * @return array<string,mixed>
      */
-    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null, ?bool $odinOverride = null, ?string $odinProfile = null): array
+    public function controlServer(string $server, string $action, string $selection = '', bool $stopAcademies = false, bool $force = false, string $forceToken = '', string $campaignWarningToken = '', ?bool $ocapOverride = null, ?bool $odinOverride = null): array
     {
         abort_unless(static::canAccess(), 403);
         $isLaunch = in_array($action, ['lanzar', 'arrancar'], true);
@@ -350,6 +350,7 @@ class ServidoresJuego extends Page
             return ['ok' => false, 'message' => 'Acción o servidor no válido.'];
         }
 
+        $odinProfile = $action === 'lanzar' ? \App\Services\Odin\OdinLaunchPolicy::missionControlProfile() : null;
         app(\App\Services\AuditLogger::class)->action('server_order_requested', [
             'server' => $server, 'action' => $action,
             'selection' => preg_match('/\A(?:event|activity):[1-9][0-9]{0,9}\z/D', $selection) ? $selection : null,
@@ -467,7 +468,7 @@ class ServidoresJuego extends Page
                 // Reserve the ODIN policy before dispatch; Arma may consult it before launch returns.
                 // No fields are added to the existing Launcher/Controller protocol.
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
-                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client, $odinProfile);
+                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
                 try {
                     $client->launch($payload);
                 } catch (MissionControlException $error) {

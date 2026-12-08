@@ -225,8 +225,7 @@ final class MissionControlDashboard
             : (! $pboReady ? 'El PBO todavía no está confirmado en Windows.'
                 : (! $addonsReady ? 'Revisa los addons de esta actividad: falta una selección válida o hay addons sin instalar.' : null));
         $dateLabel = $event?->date?->copy()->locale('es')->translatedFormat('D d/m H:i') ?? '';
-        $odinMode = $isCampaign ? 'campaign' : ($event?->multiclans ? 'multiclanes' : 'standard');
-        $odinProfiles = \App\Services\Odin\OdinLaunchPolicy::profileOptions($odinMode);
+        $odinProfile = \App\Services\Odin\OdinLaunchPolicy::missionControlProfile();
 
         return [
             'id' => $event ? 'event:'.$event->id : 'activity:'.$activity->id,
@@ -245,8 +244,8 @@ final class MissionControlDashboard
             'ocap' => (bool) $activity->ocap,
             'odin' => (bool) $activity->odin_enabled,
             'odinPolicyEnabled' => (bool) config('odin.launch_enabled'),
-            'odinPolicyReady' => $odinProfiles !== [],
-            'odinProfiles' => array_map(fn ($profile, $label) => ['id' => $profile, 'label' => $label], array_keys($odinProfiles), array_values($odinProfiles)),
+            'odinPolicyReady' => $odinProfile !== null,
+            'odinPolicyProfile' => $odinProfile,
             'missingAddons' => $missing,
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
             'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',

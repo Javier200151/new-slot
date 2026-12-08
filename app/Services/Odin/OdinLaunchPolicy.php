@@ -36,48 +36,15 @@ final class OdinLaunchPolicy
             && self::profiles() !== [];
     }
 
-    /** Exact allowed policy profiles for the launch mode, with operator-facing labels. */
-    public static function profileOptions(string $mode): array
+    /** The new Launcher uses one physical Arma profile for its operativos server.
+     * Logical modes (standard, multiclanes, campaign) are not profileName.
+     * The browser never supplies the policy identity.
+     */
+    public static function missionControlProfile(): ?string
     {
-        if (! self::configured() || ! in_array($mode, ['standard', 'multiclanes', 'campaign'], true)) { return []; }
-        $profiles = self::profiles();
-        if ($mode === 'standard') {
-            $options = config('odin.launch_profiles_standard', []);
-            if (! is_array($options)) { return []; }
-            if ($options !== []) {
-                foreach ($options as $profile => $label) {
-                    if (! is_string($profile) || ! isset($profiles[$profile]) || ! is_string($label)
-                        || trim($label) === '' || mb_strlen($label) > 80 || preg_match('/[\x00-\x1f\x7f]/', $label)) {
-                        return [];
-                    }
-                }
-                return $options;
-            }
-        }
-        $profile = config('odin.launch_profile_'.$mode);
-        return is_string($profile) && isset($profiles[$profile]) ? [$profile => $profile] : [];
-    }
-
-    public static function readyFor(string $mode): bool
-    {
-        return self::profileOptions($mode) !== [];
-    }
-
-    /** No inference from date, name, or an undocumented Launcher field. */
-    private static function selectProfile(string $mode, ?string $selected): string
-    {
-        $options = self::profileOptions($mode);
-        if ($options === []) {
-            throw new MissionControlException('Falta el perfil real de ODIN para este tipo de lanzamiento.', 'odin_perfil_no_configurado');
-        }
-        if ($selected === null || $selected === '') {
-            if (count($options) === 1) { return array_key_first($options); }
-            throw new MissionControlException('Selecciona el perfil real de ODIN que utilizará este lanzamiento.', 'odin_perfil_requerido');
-        }
-        if (! isset($options[$selected])) {
-            throw new MissionControlException('El perfil ODIN seleccionado no está autorizado para este tipo de lanzamiento.', 'odin_perfil_invalido');
-        }
-        return $selected;
+        if (! self::configured()) { return null; }
+        $profile = config('odin.launch_mission_control_profile');
+        return is_string($profile) && isset(self::profiles()[$profile]) ? $profile : null;
     }
 
     /** Exact normalization only: basename, .pbo and the known terrain suffix; no fuzzy matching. */
@@ -104,16 +71,19 @@ final class OdinLaunchPolicy
     }
 
     /** Called only after final confirmation and successful preflight, immediately before dispatch. */
-    public function request(array $payload, ?bool $override, MissionControlClient $client, ?string $selectedProfile = null): ?string
+    public function request(array $payload, ?bool $override, MissionControlClient $client): ?string
     {
         if (! config('odin.launch_enabled')) {
-            if ($override !== null || ($selectedProfile !== null && $selectedProfile !== '')) { throw new MissionControlException('La política ODIN no está habilitada.', 'odin_sin_configurar'); }
+            if ($override !== null) { throw new MissionControlException('La política ODIN no está habilitada.', 'odin_sin_configurar'); }
             return null;
         }
         if (! self::configured()) { throw new MissionControlException('Configura primero la política de lanzamiento de ODIN.', 'odin_sin_configurar'); }
         $activity = Activity::query()->findOrFail($payload['actividad']['id']);
         $mode = isset($payload['campana']) ? 'campaign' : (($payload['perfil'] ?? null) === 'multiclanes' ? 'multiclanes' : 'standard');
-        $profile = self::selectProfile($mode, $selectedProfile);
+        $profile = self::missionControlProfile();
+        if ($profile === null) {
+            throw new MissionControlException('Falta configurar el perfil ODIN del servidor de operativos.', 'odin_perfil_no_configurado');
+        }
         $profiles = self::profiles();
         $pbo = $payload['pbo']['nombre'] ?? null;
         if ($mode === 'campaign') {

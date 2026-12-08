@@ -12,11 +12,8 @@ return [
     'launch_enabled' => (bool) env('ODIN_LAUNCH_ENABLED', false),
     'launch_token_hash' => env('ODIN_LAUNCH_TOKEN_SHA256', ''),
     'launch_profiles' => json_decode((string) env('ODIN_LAUNCH_PROFILES', '{}'), true) ?: [],
-    'launch_profile_standard' => env('ODIN_LAUNCH_PROFILE_STANDARD'),
-    // Explicit policy-profile => display label; invalid JSON must not fall back silently.
-    'launch_profiles_standard' => json_decode((string) env('ODIN_LAUNCH_PROFILES_STANDARD', '{}'), true),
-    'launch_profile_multiclanes' => env('ODIN_LAUNCH_PROFILE_MULTICLANES'),
-    'launch_profile_campaign' => env('ODIN_LAUNCH_PROFILE_CAMPAIGN'),
+    // One physical Mission Control server, independent of the logical mission mode.
+    'launch_mission_control_profile' => env('ODIN_LAUNCH_MISSION_CONTROL_PROFILE', 'operativos'),
     'launch_window_seconds' => (int) env('ODIN_LAUNCH_WINDOW_SECONDS', 120),
     'publication_enabled' => (bool) env('ODIN_PUBLICATION_ENABLED', false),
 ];
