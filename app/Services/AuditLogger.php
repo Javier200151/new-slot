@@ -145,6 +145,16 @@ class AuditLogger
         ]);
     }
 
+    /** Best-effort audit for service receipts; never turn a completed operation into a retry. */
+    public function automaticReceipt(string $event, array $properties = [], string $process = 'automatic'): void
+    {
+        try {
+            $this->automatic($event, $properties, null, $process);
+        } catch (\Throwable $exception) {
+            Log::error('No se pudo guardar un registro de auditoría automático.', ['event' => $event, 'exception' => $exception::class]);
+        }
+    }
+
     public function system(
         string $event,
         array $properties = [],

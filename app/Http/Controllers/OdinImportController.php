@@ -31,13 +31,33 @@ final class OdinImportController extends Controller
         ]);
         $event = $data['operativo_id'] ?? null;
         if ($event !== null) {
-            $platforms = Platform::query()->get(['id', 'name'])->filter(fn ($p) => $p->isArma3())->pluck('id')->all();
-            abort_unless(DB::table('events as e')->join('activities as a', 'a.id', '=', 'e.activity_id')
-                ->where('e.id', $event)->whereNull('e.deleted_at')->whereNull('a.deleted_at')
-                ->whereIn('a.platform_id', $platforms)->exists(), 404);
+            abort_unless($this->eligibleEvents()->where('e.id', $event)->exists(), 404);
         }
         return $this->schedule($file, $data['servidor_id'], $event, $request->user()->id,
             $request->user()->hasRole('admin'));
+    }
+
+    /** All events accepted by manual RPT import, regardless of event status or date. */
+    public function events(Request $request)
+    {
+        $this->authorizeImport($request);
+
+        $events = $this->eligibleEvents()->orderByDesc('e.date')->orderByDesc('e.id')
+            ->get(['e.id', 'e.name', 'e.date'])->map(fn ($event) => [
+                'id' => (int) $event->id,
+                'name' => $event->name,
+                'date' => $event->date === null ? null : \Carbon\CarbonImmutable::parse($event->date, config('app.timezone'))->format('d/m/Y H:i'),
+            ]);
+
+        return response()->json(['data' => $events])->header('Cache-Control', 'no-store');
+    }
+
+    private function eligibleEvents(): \Illuminate\Database\Query\Builder
+    {
+        $platforms = Platform::query()->get(['id', 'name'])->filter(fn ($p) => $p->isArma3())->pluck('id')->all();
+
+        return DB::table('events as e')->join('activities as a', 'a.id', '=', 'e.activity_id')
+            ->whereNull('e.deleted_at')->whereNull('a.deleted_at')->whereIn('a.platform_id', $platforms);
     }
 
     /** Original Windows collector protocol: Bearer token + multipart session, profile and mission. */
@@ -128,8 +148,14 @@ final class OdinImportController extends Controller
         if (! $created) { $disk->delete($path); }
         $id = $row->id;
         if ($created && $serverImport) {
-            app(AuditLogger::class)->action('odin_server_import_received', [
+            app(AuditLogger::class)->automaticReceipt('odin_server_import_received', [
                 'import_id' => $id, 'server_id' => $server, 'session_id' => $metadata['expected_session_id'],
+                'profile' => $metadata['source_profile'], 'title' => $metadata['mission_name'], 'result' => 'recibida',
+            ], 'odin-collector');
+        } elseif ($created) {
+            app(AuditLogger::class)->action('odin_manual_import_received', [
+                'import_id' => $id, 'server_id' => $server, 'event_id' => $event,
+                'original_name' => basename(str_replace('\\', '/', $file->getClientOriginalName())), 'result' => 'recibida',
             ]);
         }
         if ($row->status === 'pendiente') {

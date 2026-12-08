@@ -14,6 +14,6 @@ return [
     'launch_profiles' => json_decode((string) env('ODIN_LAUNCH_PROFILES', '{}'), true) ?: [],
     // One physical Mission Control server, independent of the logical mission mode.
     'launch_mission_control_profile' => env('ODIN_LAUNCH_MISSION_CONTROL_PROFILE', 'operativos'),
-    'launch_window_seconds' => (int) env('ODIN_LAUNCH_WINDOW_SECONDS', 120),
+    'launch_window_seconds' => (int) env('ODIN_LAUNCH_WINDOW_SECONDS', 3600),
     'publication_enabled' => (bool) env('ODIN_PUBLICATION_ENABLED', false),
 ];

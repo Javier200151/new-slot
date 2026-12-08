@@ -391,6 +391,7 @@ class ServidoresJuego extends Page
         }
 
         RateLimiter::hit($rateKey, 60);
+        $auditContext = ['force' => $force, 'stop_academies' => $stopAcademies];
         try {
             $client = app(MissionControlClient::class);
             if (! $client->isConfigured()) {
@@ -422,6 +423,14 @@ class ServidoresJuego extends Page
                 $ocapDefault = $payload['actividad']['ocap'];
                 $ocapEnabled = $ocapOverride ?? $ocapDefault;
                 $ocapException = $ocapOverride !== null && $ocapOverride !== $ocapDefault;
+                $auditContext += [
+                    'activity_id' => $payload['actividad']['id'], 'activity_name' => $payload['actividad']['nombre'],
+                    'event_id' => $payload['evento']['id'] ?? null, 'event_name' => $payload['evento']['nombre'] ?? null,
+                    'event_date' => $payload['evento']['fecha'] ?? null, 'ocap_requested' => $ocapEnabled,
+                    'ocap_original' => $ocapDefault, 'ocap_exception' => $ocapException,
+                    'odin_override' => $odinOverride, 'campaign_id' => $payload['campana']['id'] ?? null,
+                    'pbo_name' => $payload['pbo']['nombre'] ?? null,
+                ];
                 // The selected checkbox is the requested launch configuration.
                 // Keep both fields consistent for agents reading either representation.
                 $payload['actividad']['ocap'] = $ocapEnabled;
@@ -469,6 +478,8 @@ class ServidoresJuego extends Page
                 // No fields are added to the existing Launcher/Controller protocol.
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
                 $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                $auditContext['odin_launch_id'] = $odinLaunchId;
+                $auditContext['odin_requested'] = $odinLaunchId === null ? null : (bool) \Illuminate\Support\Facades\DB::table('odin_launches')->where('id', $odinLaunchId)->value('enabled');
                 try {
                     $client->launch($payload);
                 } catch (MissionControlException $error) {
@@ -488,13 +499,13 @@ class ServidoresJuego extends Page
             }
 
             Cache::put($recentKey, true, now()->addSeconds(6));
-            $this->logAction($actor, $server, $action, $subject, 'aceptada');
+            $this->logAction($actor, $server, $action, $subject, 'aceptada', null, $auditContext);
             if ($action === 'lanzar') {
                 app(\App\Services\AuditLogger::class)->action('server_launch_accepted', [
                     'activity_id' => $payload['actividad']['id'], 'ocap_original' => $ocapDefault,
                     'ocap_requested' => $ocapEnabled, 'ocap_exception' => $ocapException, 'force' => $force,
-                    'odin_launch_id' => $odinLaunchId,
-                ]);
+                    'odin_launch_id' => $odinLaunchId, 'server' => $server, 'result' => 'aceptada',
+                ] + $auditContext);
             }
             return ['ok' => true, 'message' => match ($action) {
                 'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. '.($odinLaunchId ? 'Política ODIN solicitada, pendiente de resolución del dedicado. ' : 'ODIN autónomo (política web no habilitada). ').'Consulta el estado del servidor.',
@@ -513,11 +524,11 @@ class ServidoresJuego extends Page
                     : 'Hay '.$number.' '.($number === 1 ? 'jugador conectado' : 'jugadores conectados').'. ¿Seguro que quieres continuar? Saldrán del servidor.';
                 return ['ok' => false, 'requiresForce' => true, 'forceToken' => $token, 'players' => $number, 'message' => $message];
             }
-            $this->logAction($actor, $server, $action, $subject, 'error', $e->getMessage());
+            $this->logAction($actor, $server, $action, $subject, 'error', $e->getMessage(), $auditContext + ['error_code' => $e->errorCode]);
             return ['ok' => false, 'message' => $e->getMessage()];
         } catch (Throwable $e) {
             report($e);
-            $this->logAction($actor, $server, $action, $subject, 'error', 'Error al procesar la acción.');
+            $this->logAction($actor, $server, $action, $subject, 'error', 'Error al procesar la acción.', $auditContext);
             return ['ok' => false, 'message' => 'No se pudo confirmar la orden. Comprueba el estado antes de repetirla.'];
         } finally {
             $lock->release();
@@ -574,11 +585,11 @@ class ServidoresJuego extends Page
         return ['id' => (int) $user->id, 'nombre' => (string) ($user->nick ?: 'Administrador')];
     }
 
-    private function logAction(array $actor, string $server, string $action, string $subject, string $result, ?string $detail = null): void
+    private function logAction(array $actor, string $server, string $action, string $subject, string $result, ?string $detail = null, array $context = []): void
     {
         app(\App\Services\AuditLogger::class)->action('server_order_result', [
             'server' => $server, 'action' => $action, 'subject' => mb_substr($subject, 0, 255), 'result' => $result,
-        ]);
+        ] + $context);
         try {
             GameServerActionLog::query()->create([
                 'user_id' => $actor['id'], 'actor' => $actor['nombre'], 'server_id' => $server,

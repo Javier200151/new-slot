@@ -130,7 +130,7 @@ final class OdinLaunchPolicy
             $id = (string) Str::uuid();
             DB::table('odin_launches')->insert($fields + [
                 'id' => $id, 'state' => 'pending', 'requested_at' => $stamp,
-                'expires_at' => $now->addSeconds(max(30, min(300, (int) config('odin.launch_window_seconds', 120))))->format('Y-m-d H:i:s.u'),
+                'expires_at' => $now->addSeconds(max(30, min(3600, (int) config('odin.launch_window_seconds', 3600))))->format('Y-m-d H:i:s.u'),
             ]);
             return $id;
         }, 3);
@@ -151,7 +151,9 @@ final class OdinLaunchPolicy
         $world = strtolower(trim($input['world_name']));
         $mission = self::mission($input['mission_name'], $world);
         $observed = self::time($input['observed_at'])->format('Y-m-d H:i:s.u');
-        return DB::transaction(function () use ($input, $id, $world, $mission, $observed): array {
+        $newDecision = false;
+        $result = DB::transaction(function () use ($input, $id, $world, $mission, $observed, &$newDecision): array {
+            $newDecision = false;
             self::lockScope($input['server_id']);
             $existing = DB::table('odin_launch_instances')->where('id', $id)->first();
             if ($existing) {
@@ -181,8 +183,19 @@ final class OdinLaunchPolicy
                 'mission' => $mission, 'world' => $world, 'http_status' => $status,
                 'launch_id' => $launch?->id, 'enabled' => $launch?->enabled, 'observed_at' => $observed, 'created_at' => $now,
             ]);
+            $newDecision = true;
             return [$status, $launch ? ['instance_id' => $input['instance_id'], 'launch_id' => $launch->id, 'enabled' => (bool) $launch->enabled] : null];
         }, 3);
+        if ($newDecision) {
+            [$status, $body] = $result;
+            app(\App\Services\AuditLogger::class)->automaticReceipt('odin_launch_resolved', [
+                'instance_id' => $id, 'server_id' => $input['server_id'], 'profile' => $input['profile'],
+                'mission' => $mission, 'world' => $world, 'launch_id' => $body['launch_id'] ?? null,
+                'odin_enabled' => $body['enabled'] ?? null, 'http_status' => $status,
+                'result' => $status === 200 ? ($body['enabled'] ? 'record' : 'skip') : ($status === 204 ? 'autonomo' : 'ambiguo'),
+            ], 'odin-resolver');
+        }
+        return $result;
     }
 
     /** Only an authenticated collector receipt with matching scope can use a launch UUID. */

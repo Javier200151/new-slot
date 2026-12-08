@@ -318,7 +318,12 @@ dialog p{color:var(--muted);font-size:13px}
 </dialog>
 <dialog id="sqa-manage"><form id="sqa-form"><h2 id="sqa-title"></h2>
 <label id="sqa-server-label">Servidor<select name="servidor_id"><option value="operativos">Operativos</option><option value="academia">Academia</option><option value="academia_vietnam">Academia Vietnam</option><option value="academia_ww2">Academia WWII</option></select></label>
-<label id="sqa-event-label">ID del evento (opcional para administradores)<input name="operativo_id" type="number" min="1"></label>
+<div id="sqa-event-label">
+<label>Buscar evento<input id="sqa-event-search" type="search" placeholder="Nombre, fecha o ID" autocomplete="off"></label>
+<label>Evento (opcional)<select name="operativo_id" id="sqa-event-select"><option value="">Sin evento asociado</option></select></label>
+<p id="sqa-event-note" role="status"></p>
+<button type="button" id="sqa-event-retry" hidden>Reintentar carga de eventos</button>
+</div>
 <label id="sqa-public-title" hidden>Título público<input name="title" maxlength="255"></label>
 <label>Archivo RPT<input type="file" name="rpt" accept=".rpt,.txt" required></label>
 <label id="sqa-reviewed" hidden><span>Confirmo que he revisado y excluido todos los datos reservados de esta copia.</span><input type="checkbox" name="reviewed" value="1"></label>
@@ -3327,6 +3332,36 @@ if(catalogPage||publicReplayPage){
   const dialog=$("sqa-manage"), form=$("sqa-form"), note=$("sqa-note"), submit=$("sqa-submit");
   let mode="import", targetId=null, generation=0;
   const headers={Accept:"application/json","X-CSRF-TOKEN":webContext.csrf||""};
+  const eventSearch=$("sqa-event-search"),eventSelect=$("sqa-event-select"),eventNote=$("sqa-event-note"),eventRetry=$("sqa-event-retry");
+  let importEvents=[];
+  function eventText(row){return `${row.name||"Evento"} · ${row.date||"Sin fecha"} · #${row.id}`;}
+  function eventKey(value){return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();}
+  function renderImportEvents(preferred=eventSelect.value){
+    const terms=eventKey(eventSearch.value).trim().split(/\s+/).filter(Boolean);
+    const matches=importEvents.filter(row=>terms.every(term=>eventKey(eventText(row)).includes(term)));
+    const chosen=importEvents.find(row=>String(row.id)===String(preferred));
+    if(chosen&&!matches.includes(chosen))matches.unshift(chosen);
+    eventSelect.replaceChildren(new Option("Sin evento asociado",""),...matches.map(row=>new Option(eventText(row),String(row.id))));
+    eventSelect.value=chosen?String(chosen.id):"";
+    eventNote.textContent=preferred&&!chosen?"El evento solicitado no está disponible. Selecciona otro o importa sin asociación.":`${matches.length} eventos`;
+  }
+  async function loadImportEvents(preferred,version){
+    importEvents=[];eventSelect.replaceChildren(new Option("Sin evento asociado",""));
+    eventSearch.disabled=eventSelect.disabled=submit.disabled=true;eventRetry.hidden=true;
+    eventNote.textContent="Cargando eventos…";
+    try{
+      const response=await webResponse("/odin/api/v1/importaciones/eventos",{headers});
+      const result=await response.json();
+      if(version!==generation)return;
+      importEvents=result.data;renderImportEvents(preferred);
+      eventSearch.disabled=eventSelect.disabled=submit.disabled=false;
+    }catch{
+      if(version!==generation)return;
+      eventNote.textContent="No se pudieron cargar los eventos. Reintenta antes de importar.";eventRetry.hidden=false;
+    }
+  }
+  eventSearch.oninput=()=>renderImportEvents();
+  eventRetry.onclick=()=>loadImportEvents(new URLSearchParams(location.search).get("operativo_id")||"",generation);
   function showManagement(next){
     const entry=session?.shareEntry;
     if(next==="publish"&&!entry?.webId){$("status").textContent="Selecciona una grabación primero.";return;}
@@ -3337,7 +3372,7 @@ if(catalogPage||publicReplayPage){
     $("sqa-server-label").hidden=$("sqa-event-label").hidden=mode!=="import";
     $("sqa-public-title").hidden=$("sqa-reviewed").hidden=mode!=="publish";
     form.elements.title.required=form.elements.reviewed.required=mode==="publish";
-    if(mode==="import")form.elements.operativo_id.value=new URLSearchParams(location.search).get("operativo_id")||"";
+    if(mode==="import"){eventSearch.value="";loadImportEvents(new URLSearchParams(location.search).get("operativo_id")||"",generation);}
     else{form.elements.title.value=entry.label;showLinks(targetId,generation);}
     dialog.showModal();
   }
@@ -3358,7 +3393,7 @@ if(catalogPage||publicReplayPage){
   $("sqa-import").onclick=()=>showManagement("import");$("sqa-publish").onclick=()=>showManagement("publish");
   $("sqa-close").onclick=()=>dialog.close();dialog.addEventListener("close",()=>generation++);
   form.onsubmit=async e=>{
-    e.preventDefault();const version=generation;submit.disabled=true;note.textContent="Enviando archivo…";
+    e.preventDefault();if(submit.disabled)return;const version=generation;submit.disabled=true;note.textContent="Enviando archivo…";
     try{
       const data=new FormData(form);
       if(mode==="publish"){

@@ -99,6 +99,11 @@ final class OdinImportService
                 }, 3);
             }
             DB::table('odin_imports')->where('id', $id)->update(['status' => 'lista', 'messages' => json_encode($messages, JSON_THROW_ON_ERROR), 'updated_at' => now()]);
+            app(\App\Services\AuditLogger::class)->automaticReceipt('odin_import_processed', [
+                'import_id' => $id, 'server_id' => $import->server_id, 'event_id' => $import->operation_id,
+                'uploaded_by' => $import->uploaded_by, 'recording_ids' => $messages['recordings'],
+                'warning_count' => count($messages['warnings']), 'result' => 'lista',
+            ], 'odin-worker');
         } catch (\Throwable $e) {
             $invalid = $e instanceof \InvalidArgumentException;
             DB::table('odin_imports')->where('id', $id)->update([
@@ -106,6 +111,9 @@ final class OdinImportService
                     $e instanceof \InvalidArgumentException ? $e->getMessage() : 'No se pudo procesar el RPT.',
                 ]], JSON_THROW_ON_ERROR), 'updated_at' => now(),
             ]);
+            app(\App\Services\AuditLogger::class)->automaticReceipt('odin_import_processing_failed', [
+                'import_id' => $id, 'result' => $invalid ? 'error' : 'reintento', 'exception_class' => $e::class,
+            ], 'odin-worker');
             if (! $invalid) { throw $e; }
         }
     }
