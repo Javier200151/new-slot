@@ -131,3 +131,15 @@ Se trasladan los 11 bloques de cambios del HTML original del 7/12 (19:41 en el Z
 El PBO y los archivos SQF/config.cpp coinciden con el nuevo ZIP original. La DLL no cambia. El PBO y la DLL también coinciden con los hashes del paquete del autor `ODIN-V3-Puesta-en-marcha.zip`. **No degradar los PowerShell:** el ZIP del proyecto contiene scripts más antiguos, sin el corte persistente de sesiones nuevas. Se conserva la revisión posterior del paquete de puesta en marcha (copiada sin cambios a `original/ODIN/servidor/` junto a `original/PUESTA-EN-MARCHA-ODIN.md`). Esta revisión prevalece sobre las instrucciones antiguas de archivado/sincronización de `original/DESPLIEGUE.md` y los apartados previos de este README. Solo instalar/verificar desde Windows con el responsable del dedicado; no activar la tarea hasta la prueba conjunta y fijar `-FijarInicioImportacion` justo antes de la primera actividad coordinada. No reiniciar un dedicado en uso. No se importan grabaciones de ejemplo ni archivos históricos en producción. No se transfieren mapas nuevamente.
 
 No hay migraciones ni variables nuevas para Laravel, ni necesidad de reconstruir Docker. Tras merge, actualizar código y limpiar cachés. En Windows, comprobar versiones con `-Verificar` según la guía original más reciente; si ambas ya coinciden, no reinstalar los binarios. La captura de nuevos marcadores requiere el PBO actualizado en los nuevos procesos de Arma. Validar visualmente el visor y los canales de marcadores con una grabación nueva. El changelog se encuentra en `docs/changelog/odin-009.bbcode`; sustituir el marcador de versión antes de publicar.
+
+## Parche 010 — adaptación web al Launcher nuevo
+
+Reemplaza la configuración por modo de los apartados 006/007 por estas variables (mantener los hashes existentes y las demás variables de ODIN):
+
+```dotenv
+ODIN_LAUNCH_ENABLED=false
+ODIN_LAUNCH_PROFILES='{"operativos":"operativos"}'
+ODIN_LAUNCH_MISSION_CONTROL_PROFILE=operativos
+```
+
+Las variables `ODIN_LAUNCH_PROFILE_STANDARD`, `ODIN_LAUNCH_PROFILES_STANDARD`, `ODIN_LAUNCH_PROFILE_MULTICLANES` y `ODIN_LAUNCH_PROFILE_CAMPAIGN` ya no se leen. Si se requiere permitir perfiles autónomos FASTER, conservar sus entradas autorizadas en el mapa además de `operativos`, nunca seleccionarlos para los lanzamientos de la web. No se modifican los binarios, scripts Windows ni el contrato del Launcher en 010. No habilitar el resolver ni el recolector hasta adaptar este último a `C:\ProgramData\SqaMissionControl\servers\operativos\server` con identidad `operativos`, obtener autorización para añadir el addon al servidor principal, y verificar la configuración efectiva. Conservar el corte UTC existente y ambos tokens. No realizar migraciones ni reconstruir Docker.

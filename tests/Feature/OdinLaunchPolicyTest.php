@@ -35,7 +35,7 @@ final class OdinLaunchPolicyTest extends TestCase
             'odin.launch_token_hash' => hash('sha256', self::TOKEN),
             'odin.import_token_hash' => hash('sha256', self::IMPORT_TOKEN),
             'odin.launch_profiles' => ['operativos-1' => 'rpt-profile', 'other' => 'other'],
-            'odin.launch_profile_standard' => 'operativos-1', 'odin.launch_profiles_standard' => [], 'odin.launch_window_seconds' => 120,
+            'odin.launch_mission_control_profile' => 'operativos-1', 'odin.launch_window_seconds' => 120,
             'odin.queue_connection' => 'sync',
         ]);
         Storage::fake('odin');
@@ -203,68 +203,73 @@ final class OdinLaunchPolicyTest extends TestCase
         self::assertSame(1, DB::table('odin_revisions')->count());
     }
 
-    public function test_multiple_standard_profiles_require_explicit_selection_without_changing_launcher_payload(): void
+    public function test_new_launcher_uses_operativos_automatically_even_with_legacy_profiles_present(): void
     {
         config([
-            'odin.launch_profiles' => ['operativos-1' => 'rpt-profile', 'other' => 'other', 'third' => 'third-rpt', 'multi' => 'multi-rpt', 'campaign' => 'campaign-rpt'],
-            'odin.launch_profiles_standard' => ['operativos-1' => 'Martes', 'other' => 'Viernes', 'third' => 'Sábado'],
-            'odin.launch_profile_multiclanes' => 'multi', 'odin.launch_profile_campaign' => 'campaign',
+            'odin.launch_profiles' => ['operativos' => 'operativos', 'legacy-tuesday' => 'legacy-tuesday'],
+            'odin.launch_mission_control_profile' => 'operativos',
+            'odin.launch_profiles_standard' => ['legacy-tuesday' => 'Martes'],
+            'odin.launch_profile_multiclanes' => 'legacy-tuesday',
         ]);
         $policy = new OdinLaunchPolicy;
-        self::assertSame(['operativos-1' => 'Martes', 'other' => 'Viernes', 'third' => 'Sábado'], $policy::profileOptions('standard'));
-        self::assertSame(['multi' => 'multi'], $policy::profileOptions('multiclanes'));
-        self::assertSame(['campaign' => 'campaign'], $policy::profileOptions('campaign'));
-        foreach ([null, 'multi', 'unlisted'] as $profile) {
-            try {
-                $policy->request($this->payload(), true, new MissionControlClient, $profile);
-                self::fail('A standard launch needs an explicitly authorized standard profile.');
-            } catch (MissionControlException $e) {
-                self::assertSame(0, DB::table('odin_launches')->count());
-            }
+        self::assertSame('operativos', $policy::missionControlProfile());
+        foreach ([[], ['perfil' => 'multiclanes']] as $mode) {
+            $payload = $this->payload() + $mode;
+            $original = $payload;
+            $id = $policy->request($payload, true, new MissionControlClient);
+            self::assertSame($original, $payload);
+            self::assertSame('operativos', DB::table('odin_launches')->where('id', $id)->value('profile'));
+            self::assertSame('operativos', DB::table('odin_launches')->where('id', $id)->value('collector_profile'));
+            $this->resolve($this->query(['profile' => 'legacy-tuesday']))->assertNoContent();
+            $this->resolve($this->query(['profile' => 'operativos']))->assertOk()->assertJsonPath('launch_id', $id)->assertJsonPath('enabled', true);
         }
-        $payload = $this->payload();
-        $original = $payload;
-        $id = $policy->request($payload, true, new MissionControlClient, 'other');
-        self::assertSame($original, $payload);
-        $this->resolve($this->query())->assertNoContent();
-        $this->resolve($this->query(['profile' => 'third']))->assertNoContent();
-        $this->resolve($this->query(['profile' => 'other']))->assertOk()->assertJsonPath('launch_id', $id);
-        $this->resolve($this->query(['profile' => 'other']))->assertNoContent();
-        $this->upload($id, 'rpt-profile')->assertAccepted()->assertJsonPath('estado', 'error');
-        $this->upload($id, 'other', '2026-12-7-16-30-10-123-587214-2')->assertAccepted()->assertJsonPath('estado', 'lista');
+        $this->upload($id, 'legacy-tuesday')->assertAccepted()->assertJsonPath('estado', 'error');
+        $this->upload($id, 'operativos', '2026-12-7-16-30-10-123-587214-2')->assertAccepted()->assertJsonPath('estado', 'lista');
         self::assertSame(1, DB::table('odin_recordings')->where('launch_id', $id)->where('operation_id', 449)->count());
         self::assertFalse((bool) DB::table('activities')->value('odin_enabled'));
         self::assertTrue((bool) DB::table('activities')->value('ocap'));
     }
 
-    public function test_invalid_standard_profile_list_does_not_fall_back_to_legacy_profile(): void
+    public function test_missing_or_unmapped_mission_control_profile_does_not_fall_back_to_faster(): void
     {
-        foreach ([null, 'not-json', ['unknown' => 'Unknown'], ['operativos-1' => ''], ['operativos-1']] as $invalid) {
-            config(['odin.launch_profiles_standard' => $invalid]);
-            self::assertFalse(OdinLaunchPolicy::readyFor('standard'));
-            self::assertSame([], OdinLaunchPolicy::profileOptions('standard'));
+        foreach ([null, '', 'unknown', ['operativos']] as $invalid) {
+            config(['odin.launch_mission_control_profile' => $invalid]);
+            self::assertNull(OdinLaunchPolicy::missionControlProfile());
+            try {
+                $this->reserve(true);
+                self::fail('An unmapped profile must never reserve a launch.');
+            } catch (MissionControlException $e) {
+                self::assertSame(0, DB::table('odin_launches')->count());
+            }
         }
-        config(['odin.launch_profiles_standard' => []]);
-        self::assertTrue(OdinLaunchPolicy::readyFor('standard'));
-        self::assertSame(['operativos-1' => 'operativos-1'], OdinLaunchPolicy::profileOptions('standard'));
-        $this->reserve(true);
-        self::assertSame('operativos-1', DB::table('odin_launches')->value('profile'));
     }
 
-    public function test_multiclan_profile_is_fixed_and_cannot_use_standard_selection(): void
+    public function test_campaign_uses_same_physical_profile_and_preserves_catalogued_pbo(): void
     {
-        config(['odin.launch_profile_multiclanes' => 'other']);
-        $payload = $this->payload() + ['perfil' => 'multiclanes'];
-        $policy = new OdinLaunchPolicy;
+        $certificate = tempnam(sys_get_temp_dir(), 'sqa-odin-ca-');
+        file_put_contents($certificate, "test CA certificate\n");
         try {
-            $policy->request($payload, false, new MissionControlClient, 'operativos-1');
-            self::fail('A standard profile must not be used for Multiclanes.');
-        } catch (MissionControlException $e) {
-            self::assertSame(0, DB::table('odin_launches')->count());
+            config([
+                'odin.launch_profiles' => ['operativos' => 'operativos'],
+                'odin.launch_mission_control_profile' => 'operativos',
+                'mission_control.enabled' => true,
+                'mission_control.url' => 'https://192.168.37.1:8443/api/v1',
+                'mission_control.secret' => str_repeat('s', 40),
+                'mission_control.ca_certificate' => $certificate,
+            ]);
+            \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response(['data' => [
+                ['web_id' => 42, 'pbo' => 'SavedCampaign.Tanoa.pbo'],
+            ]], 200)]);
+            $payload = $this->payload() + ['campana' => ['id' => 42]];
+            unset($payload['pbo']);
+            $original = $payload;
+            $id = (new OdinLaunchPolicy)->request($payload, false, new MissionControlClient);
+            self::assertSame($original, $payload);
+            $this->resolve($this->query(['profile' => 'operativos', 'mission_name' => 'SavedCampaign.Tanoa', 'world_name' => 'Tanoa']))
+                ->assertOk()->assertJsonPath('launch_id', $id)->assertJsonPath('enabled', false);
+        } finally {
+            unlink($certificate);
         }
-        $id = $policy->request($payload, false, new MissionControlClient);
-        $this->resolve($this->query())->assertNoContent();
-        $this->resolve($this->query(['profile' => 'other']))->assertOk()->assertJsonPath('launch_id', $id)->assertJsonPath('enabled', false);
     }
 
     public function test_malformed_timestamp_and_disabled_feature_do_not_resolve(): void

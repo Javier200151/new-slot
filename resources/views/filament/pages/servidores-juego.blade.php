@@ -264,17 +264,7 @@
                                 <span>Grabar actividad con ODIN</span>
                             </label>
                             <p class="sqa-server-panel__hint-box" x-show="!selectedActivity?.odinPolicyEnabled">Política ODIN no habilitada: el addon funciona de forma autónoma.</p>
-                            <p class="sqa-server-panel__hint-box" x-show="selectedActivity?.odinPolicyEnabled && !selectedActivity?.odinPolicyReady">Falta configurar un perfil autorizado de ODIN para este lanzamiento.</p>
-                            <div x-show="odinProfileOptions.length > 1" class="sqa-server-panel__logs-file" x-cloak>
-                                <label for="sqa-odin-profile">Perfil ODIN del dedicado</label>
-                                <select id="sqa-odin-profile" x-model="odinProfile" :disabled="!canLaunchSelected || !!confirmation">
-                                    <option value="">Selecciona el perfil real</option>
-                                    <template x-for="profile in odinProfileOptions" :key="profile.id">
-                                        <option :value="profile.id" x-text="profile.label"></option>
-                                    </template>
-                                </select>
-                                <p class="sqa-server-panel__hint-box">Indica el perfil que utilizará el Launcher. Esta opción solo identifica la política ODIN; no cambia el destino del lanzamiento.</p>
-                            </div>
+                            <p class="sqa-server-panel__hint-box" x-show="selectedActivity?.odinPolicyEnabled && !selectedActivity?.odinPolicyReady">Falta configurar ODIN para el servidor de operativos.</p>
                             <p class="sqa-server-panel__hint-box" x-show="hasOdinException">Cambio excepcional. No modifica la actividad.</p>
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOdinException" :disabled="!canLaunchSelected || !!confirmation" @click="odinOverride = null">Restaurar configuración ODIN de la actividad</button>
                         </div>

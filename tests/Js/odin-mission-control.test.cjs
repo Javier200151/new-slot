@@ -39,49 +39,46 @@ test('declining exceptional ODIN change restores the input and preserves origina
     assert.equal(p.launchFingerprint(p.selectedActivity),before);
 });
 
-test('standard ODIN launch requires an explicit allowed profile and fingerprints the choice',()=>{
+test('new Launcher profile is supplied automatically and never picked by the user',()=>{
     const p=panel();
     p.activities[0].odinPolicyEnabled=true;
-    p.activities[0].odinProfiles=[{id:'one',label:'Martes'},{id:'two',label:'Viernes'},{id:'three',label:'Sábado'}];
-    assert.equal(p.odinProfileComplete,false);
-    p.odinProfile='unknown';
-    assert.equal(p.effectiveOdinProfile,null);
-    p.odinProfile='one';
+    p.activities[0].odinPolicyProfile='operativos';
     assert.equal(p.odinProfileComplete,true);
-    assert.equal(p.odinProfileLabel,'Martes');
+    assert.equal(p.effectiveOdinProfile,'operativos');
     const before=p.launchFingerprint(p.selectedActivity);
-    p.odinProfile='two';
-    assert.equal(p.odinProfileLabel,'Viernes');
+    p.odinProfile='forged';
+    assert.equal(p.effectiveOdinProfile,'operativos');
+    assert.equal(p.launchFingerprint(p.selectedActivity),before);
+    p.activities[0].odinPolicyProfile='other';
     assert.notEqual(p.launchFingerprint(p.selectedActivity),before);
     assert.equal(p.effectiveOcap,true);
     assert.equal(p.effectiveOdin,false);
-    p.activities[0].odinProfiles=p.activities[0].odinProfiles.filter(x=>x.id!=='two');
-    assert.equal(p.odinProfileComplete,false);
 });
 
-test('choosing a different activity resets ODIN profile; a fixed profile needs no selection',()=>{
+test('changing activity resets exception but keeps automatic physical profile for any mode',()=>{
     const p=panel();
-    p.activities[0].odinPolicyEnabled=true;
-    p.activities[0].odinProfiles=[{id:'one',label:'Martes'},{id:'two',label:'Viernes'}];
-    p.activities[1].odinPolicyEnabled=true;
-    p.activities[1].odinProfiles=[{id:'campaign',label:'Campaña'}];
+    for (const activity of p.activities) {
+        activity.odinPolicyEnabled=true;
+        activity.odinPolicyProfile='operativos';
+    }
+    p.activities[1].mode='Campaña';
     p.canPick=()=>true;
     p.closeActivityPicker=()=>{};
-    p.odinProfile='two';
+    p.odinOverride=true;
     p.chooseActivity(p.activities[1]);
-    assert.equal(p.odinProfile,'');
-    assert.equal(p.effectiveOdinProfile,'campaign');
+    assert.equal(p.odinOverride,null);
+    assert.equal(p.effectiveOdinProfile,'operativos');
     assert.equal(p.odinProfileComplete,true);
     p.chooseActivity(p.activities[0]);
-    assert.equal(p.effectiveOdinProfile,null);
-    assert.equal(p.odinProfileComplete,false);
+    assert.equal(p.effectiveOdinProfile,'operativos');
+    assert.equal(p.odinProfileComplete,true);
 });
 
 test('disabled policy preserves ordinary launching; invalid enabled configuration blocks it',()=>{
     const p=panel();
     p.activities[0].odinPolicyEnabled=false;
     p.activities[0].odinPolicyReady=false;
-    p.activities[0].odinProfiles=[];
+    p.activities[0].odinPolicyProfile=null;
     assert.equal(p.effectiveOdinProfile,null);
     assert.equal(p.odinProfileComplete,true);
     p.activities[0].odinPolicyEnabled=true;
