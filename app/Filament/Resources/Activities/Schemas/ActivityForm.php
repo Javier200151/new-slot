@@ -182,7 +182,7 @@ class ActivityForm
                             ),
                         Toggle::make('odin_enabled')
                             ->inline(false)
-                            ->label('Grabar actividad con ODIN')
+                            ->label('ODIN')
                             ->default(false)
                             ->visible(fn (Get $get): bool => ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))),
                         Toggle::make('respawn')
