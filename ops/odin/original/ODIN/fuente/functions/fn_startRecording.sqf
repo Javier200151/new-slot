@@ -135,9 +135,20 @@ addMissionEventHandler ["EntityKilled", {
 
 ODIN_mapMarkers = createHashMap;
 ODIN_mapMarkerSnapshots = createHashMap;
+ODIN_markerObservations = createHashMap;
+ODIN_markerNativeDeletes = createHashMap;
+ODIN_localMarkerNames = createHashMap;
 ODIN_mapMarkerSequence = 0;
 addMissionEventHandler ["MarkerCreated", {
     params ["_marker", "_channel", "_creator"];
+    ODIN_markerNativeDeletes deleteAt _marker;
+    {
+        private _i = _y find _marker;
+        if (_i >= 0) then {
+            [[_x, _marker]] call ODIN_fnc_emitMarker;
+            _y deleteAt _i;
+        };
+    } forEach ODIN_localMarkerNames;
     [_marker, _creator, _channel] call ODIN_fnc_recordMarker;
 }];
 addMissionEventHandler ["MarkerUpdated", {
@@ -145,19 +156,17 @@ addMissionEventHandler ["MarkerUpdated", {
 }];
 addMissionEventHandler ["MarkerDeleted", {
     params ["_marker"];
-    private _snapshot = ODIN_mapMarkerSnapshots getOrDefault [_marker, []];
-    if (ODIN_sessionId != "" && {_snapshot isNotEqualTo []}) then {
-        _snapshot params ["_id", "_author"];
-        diag_log format ["ODIN EVENT %1 %2", ODIN_sessionId,
-            [diag_tickTime - ODIN_startedAt, _author, "mapMarker", "", [], [], ["delete", _id]]];
+    if ((_marker select [0, 15]) == "_USER_DEFINED #") then {
+        ODIN_markerNativeDeletes set [_marker, true];
     };
+    ODIN_markerObservations deleteAt _marker;
+    [_marker] call ODIN_fnc_emitMarker;
     ODIN_mapMarkers deleteAt _marker;
-    ODIN_mapMarkerSnapshots deleteAt _marker;
 }];
 
 [] call ODIN_fnc_installCombat;
 if (isNil "CBA_fnc_addEventHandler") then {
-    diag_log "[ODIN] CBA is unavailable. Only the server can capture local combat.";
+    diag_log "[ODIN] CBA is unavailable. Only the server can capture combat and markers.";
 } else {
     ODIN_combatPeers = createHashMap;
     ["ODIN_combatHello", {
@@ -177,18 +186,23 @@ if (isNil "CBA_fnc_addEventHandler") then {
         ODIN_combatKey = nil;
     }] call CBA_fnc_addEventHandler;
     ["ODIN_combatBatch", ODIN_fnc_receiveCombat] call CBA_fnc_addEventHandler;
+    ["ODIN_markerBatch", ODIN_fnc_receiveMarkers] call CBA_fnc_addEventHandler;
     addMissionEventHandler ["PlayerDisconnected", {
         params ["", "", "", "", "_peer"];
         ODIN_combatPeers deleteAt _peer;
+        [_peer] call ODIN_fnc_clearMarkerPeer;
     }];
 
     // Keep both pieces in one JIP message so late joiners cannot initialize out of order.
-    private _bootstrap = [[ODIN_fnc_watchCombat, ODIN_fnc_watchOrdnance, ODIN_fnc_installCombat], {
+    private _bootstrap = [[ODIN_fnc_watchCombat, ODIN_fnc_watchOrdnance, ODIN_fnc_installCombat,
+        ODIN_fnc_markerData, ODIN_fnc_installMarkers], {
         if (isServer || {!isRemoteExecuted} || {remoteExecutedOwner != 2}) exitWith {};
-        params ["_watchCombat", "_watchOrdnance", "_installCombat"];
+        params ["_watchCombat", "_watchOrdnance", "_installCombat", "_markerData", "_installMarkers"];
         if (isNil "ODIN_fnc_watchCombat") then {ODIN_fnc_watchCombat = _watchCombat};
         if (isNil "ODIN_fnc_watchOrdnance") then {ODIN_fnc_watchOrdnance = _watchOrdnance};
         [] call _installCombat;
+        ODIN_fnc_markerData = _markerData;
+        [] call _installMarkers;
     }] remoteExec ["call", -2, "ODIN_combatBootstrap"];
     if (isNil "_bootstrap") then {
         diag_log "[ODIN] Remote combat bootstrap rejected. Check mission remote execution restrictions.";
@@ -222,15 +236,18 @@ if (isNil "CBA_fnc_addEventHandler") then {
                 ODIN_startedAt = diag_tickTime;
                 ODIN_playerIds = createHashMap;
                 ODIN_wounds = createHashMap;
-                publicVariable "ODIN_sessionId";
+                ODIN_mapMarkerSnapshots = createHashMap;
+                ODIN_markerObservations = createHashMap;
+                ODIN_localMarkerNames = createHashMap;
                 private _line = format ["ODIN START %1 %2 850 combat odin2 bob1 combat3 serverOnly1 medical2 ordnance2 vehicle1 flight1 turret1 markers1 size=%3", ODIN_sessionId, worldName, worldSize];
                 if (_launchId isNotEqualTo "") then { _line = _line + " launch_id=" + _launchId };
                 diag_log _line;
-                ODIN_mapMarkerSnapshots = createHashMap;
+                publicVariable "ODIN_sessionId";
                 {[_x] call ODIN_fnc_recordMarker} forEach allMapMarkers;
             } else {
                 // Refresh marker audiences as players join or change seats or groups.
-                {[_x] call ODIN_fnc_recordMarker} forEach (keys ODIN_mapMarkers);
+                private _markers = allMapMarkers + (keys ODIN_markerObservations);
+                {[_x] call ODIN_fnc_recordMarker} forEach (_markers arrayIntersect _markers);
             };
             private _candidates = allUnits + allDeadMen + (vehicles select {
                 _x isKindOf "LandVehicle" || {_x isKindOf "Air"} || {_x isKindOf "Ship"}

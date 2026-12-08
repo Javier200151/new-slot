@@ -1,13 +1,21 @@
 /* Squad ALPHA shell; ODIN owns semantic panel and tactical colours. */
 :root { --bg: #000000; --sqa-action: #f59e0b; }
 body { background: var(--bg); }
-#sqa-home, #sqa-import, #sqa-publish, #sqa-submit,
-#play:not(:disabled), #copy-replay, #telegram-replay {
+/* Explicit generic actions only: leave every dropdown, panel, marker and toggle state to ODIN. */
+#sqa-import, #sqa-publish, #sqa-submit, #sqa-close,
+.file-picker, #share-replay:not(:disabled), #play:not(:disabled),
+#fit:not(:disabled), #fullmap:not(:disabled), #minus:not(:disabled), #plus:not(:disabled),
+#copy-replay, #telegram-replay, #share-file, #close-share,
+#save-replay:not(:disabled), #publish-replay, #cancel-map, #save-map {
     color: var(--sqa-action);
     border-color: rgba(245, 158, 11, .38);
     background: rgba(245, 158, 11, .10);
 }
-#sqa-home:hover, #sqa-import:hover, #sqa-submit:hover:not(:disabled) {
+#sqa-import:hover, #sqa-publish:hover, #sqa-submit:hover:not(:disabled), #sqa-close:hover,
+.file-picker:hover, #share-replay:hover:not(:disabled), #play:hover:not(:disabled),
+#fit:hover:not(:disabled), #fullmap:hover:not(:disabled), #minus:hover:not(:disabled), #plus:hover:not(:disabled),
+#copy-replay:hover, #telegram-replay:hover, #share-file:hover, #close-share:hover,
+#save-replay:hover:not(:disabled), #publish-replay:hover, #cancel-map:hover, #save-map:hover {
     background: rgba(245, 158, 11, .18);
 }
 

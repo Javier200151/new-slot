@@ -62,7 +62,9 @@ pwsh -NoProfile -File C:\ODIN\ODIN\servidor\recoger-rpt.ps1 -RptRoot C:\Arma3Ser
 
 Programa el comando para que arranque con Windows. Configura la tarea para omitir instancias concurrentes y para seguir ejecutándose sin un límite de duración. El modo `-Vigilar` revisa los archivos cada 20 segundos. Quita `-SincronizarWeb` para archivar únicamente en el dedicado.
 
-El recolector guarda la copia en `.rpt` mientras la sesión está activa. Cuando detecta el cierre, el inicio de otra sesión en el mismo RPT o 15 minutos sin cambios en el archivo, la comprime a `.rpt.gz`. El catálogo muestra la fecha y el nombre del operativo. `-MinutosInactividad` ajusta la espera.
+El recolector guarda la copia activa en `.rpt`. Un minuto después del cierre registrado de la sesión, o del inicio de la siguiente sesión en el mismo RPT si falta el cierre, la comprime a `.rpt.gz`. Si el RPT se queda sin actividad y carece de esas señales, el plazo predeterminado es de 15 minutos y lo ajusta `-MinutosInactividad`.
+
+La copia se llama `odin-nombre-partida-AAAA-MM-DD_HH-mm-ss.rpt.gz`, con fecha y hora de inicio en Madrid. El recolector añade el ID de sesión si ya existe otra grabación con el mismo nombre y segundo de inicio. La misma base se usa durante la grabación. Por ejemplo, `odin-palantir-choose-v1-2026-12-05_22-45-20.rpt.gz`.
 
 Actualiza Laravel antes de habilitar los envíos gzip. Habilita zlib en PHP. Configura los límites de petición en PHP y el proxy de acuerdo con `ODIN_MAX_RPT_KIB`. Laravel comprueba además el tamaño descomprimido con `ODIN_MAX_EXPANDED_RPT_KIB`.
 

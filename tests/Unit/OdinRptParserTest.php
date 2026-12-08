@@ -68,4 +68,22 @@ final class OdinRptParserTest extends TestCase
         $bad = (new OdinRptParser)->parse($source."ODIN START 1-2 Altis 850 size=30720 launch_id=invalid\n");
         self::assertTrue($bad['sessions'][0]['launch_invalid']);
     }
+
+    public function test_updated_original_local_marker_fragments_preserve_scope_and_channel(): void
+    {
+        $source = "ODIN START 1-2 Altis 850 markers1 size=30720\n".
+            'ODIN PLAYER 1-2 [1,2,"P","G",[1,2,3],[0,1,0],[]]'."\n".
+            'ODIN EVENT 1-2 [2,0,"mapMarker","",[],[],["set",1,[66,"ICON",[100,200],[1,1],0,"ColorDefault",1,"Local","b_inf","Solid"],1,0]]'."\n".
+            'ODIN EVENT 1-2 [2,0,"mapMarker","",[],[],["scope",1,[2]]]'."\n".
+            'ODIN EVENT 1-2 [3,0,"mapMarker","",[],[],["delete",1]]'."\n";
+        $result = (new OdinRptParser)->parse($source);
+        self::assertCount(1, $result['sessions']);
+        self::assertSame(0, $result['skipped']);
+        $content = $result['sessions'][0]['content'];
+        self::assertStringContainsString('[66,""ICON""', $content);
+        self::assertStringContainsString('[""scope"",1,[2]]', $content);
+        self::assertStringContainsString('[""delete"",1]', $content);
+        self::assertSame($content, (new OdinRptParser)->parse($content)['sessions'][0]['content']);
+    }
+
 }
