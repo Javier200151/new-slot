@@ -4,6 +4,7 @@ param(
     [string]$ImportUrl = $env:ODIN_IMPORT_URL,
     [string]$StatePath = (Join-Path $env:LOCALAPPDATA 'ODIN\importaciones.json'),
     [string]$ArchivarEn,
+    [string]$InicioImportacionUtc,
     [switch]$RutasLocales,
     [switch]$Vigilar,
     [switch]$SincronizarWeb,
@@ -69,16 +70,16 @@ function Test-OdinPlayer([string]$Payload) {
     } catch { return $false }
 }
 
-function Get-OdinStartTime([string]$Id, [datetime]$Fallback) {
+function Get-OdinStartTime([string]$Id) {
     $parts = $Id.Split('-')
     if ($parts.Length -ge 6) {
         try {
             $milliseconds = if ($parts.Length -gt 6 -and $parts[6] -match '^[0-9]{1,3}$') { [int]$parts[6] } else { 0 }
             return [datetime]::new([int]$parts[0], [int]$parts[1], [int]$parts[2], [int]$parts[3],
                 [int]$parts[4], [int]$parts[5], $milliseconds, [DateTimeKind]::Utc)
-        } catch { return $Fallback }
+        } catch { return $null }
     }
-    return $Fallback
+    return $null
 }
 
 function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeStarted, [datetime]$FallbackTime) {
@@ -100,12 +101,14 @@ function Get-OdinSessions([string]$Text, [string]$FallbackTitle, [bool]$IncludeS
             $kind, $id, $payload = $Matches[1], $Matches[2], $Matches[3]
             if ($id.Length -gt 96 -or $id -notmatch '^\d+(?:-\d+)*$') { continue }
             if (-not $sessions.ContainsKey($id)) {
+                $startUtc = Get-OdinStartTime $id
                 $sessions[$id] = [pscustomobject]@{
                     Id = $id
                     Mission = $FallbackTitle
                     World = ''
                     Started = $false
-                    StartedAt = Get-OdinStartTime $id $FallbackTime
+                    StartedAt = if ($null -ne $startUtc) { $startUtc } else { $FallbackTime }
+                    VerifiedStartUtc = $startUtc
                     Closed = $false
                     ClosedAt = $null
                     SupersededAt = $null
@@ -280,7 +283,8 @@ function Save-OdinState([hashtable]$Files, [string]$Destination) {
     [void][IO.Directory]::CreateDirectory($parent)
     $temporary = [IO.Path]::Combine($parent, [IO.Path]::GetRandomFileName())
     try {
-        $json = @{ source = $root; endpoint = $endpoint.AbsoluteUri; files = $Files } | ConvertTo-Json -Depth 6
+        $json = @{ source = $root; endpoint = $endpoint.AbsoluteUri; files = $Files; since_utc = $InicioImportacionUtc } |
+            ConvertTo-Json -Depth 6
         [IO.File]::WriteAllText($temporary, $json, $odinUtf8)
         if ([IO.File]::Exists($Destination)) { [IO.File]::Replace($temporary, $Destination, [System.Management.Automation.Language.NullString]::Value) }
         else { [IO.File]::Move($temporary, $Destination) }
@@ -318,6 +322,15 @@ if (-not $RutasLocales -and -not (Test-Path -LiteralPath $root -PathType Contain
 }
 $archive = $ArchivarEn -and -not $Listar
 $upload = -not $Listar -and (-not $ArchivarEn -or $SincronizarWeb)
+$since = [datetime]::MinValue
+if ($upload -and !$InicioImportacionUtc) {
+    throw 'La importacion web requiere fijar primero el inicio oficial en UTC.'
+}
+if ($InicioImportacionUtc -and (
+    ![datetime]::TryParseExact($InicioImportacionUtc, 'o', $invariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind, [ref]$since) -or $since.Kind -ne 'Utc')) {
+    throw 'InicioImportacionUtc debe usar ISO 8601 UTC, por ejemplo 2026-12-07T22:30:00.0000000Z.'
+}
 $archiveMutex = $null
 if ($archive) {
     $ArchivarEn = [IO.Path]::GetFullPath($ArchivarEn)
@@ -344,7 +357,9 @@ if ($upload) {
     $StatePath = [IO.Path]::GetFullPath($StatePath)
     if (Test-Path -LiteralPath $StatePath -PathType Leaf) {
         $saved = Get-Content -LiteralPath $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($saved.source -eq $root -and $saved.endpoint -eq $endpoint.AbsoluteUri) {
+        $savedSince = $saved.PSObject.Properties['since_utc']
+        if ($saved.source -eq $root -and $saved.endpoint -eq $endpoint.AbsoluteUri -and $savedSince -and
+            ([datetime]$savedSince.Value).ToUniversalTime() -eq $since) {
             foreach ($property in $saved.files.PSObject.Properties) { $state[$property.Name] = $property.Value }
         }
     }
@@ -376,6 +391,8 @@ try {
                 $sessions = @(Get-OdinSessions (Read-OdinRpt $file.FullName) $file.BaseName $needsArchive $file.CreationTimeUtc)
                 $nextCheck = $null
                 foreach ($session in $sessions) {
+                    if ($InicioImportacionUtc -and (!$session.Started -or $null -eq $session.VerifiedStartUtc -or
+                        $session.VerifiedStartUtc -lt $since)) { continue }
                     $closedAt = if ($session.Closed) { $session.ClosedAt } else { $session.SupersededAt }
                     $final = $idle
                     if ($null -ne $closedAt) {

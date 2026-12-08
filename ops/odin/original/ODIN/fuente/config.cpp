@@ -22,7 +22,12 @@ class CfgFunctions
             class startRecording {};
             class sample {};
             class recordVehicle {};
+            class markerData {};
+            class emitMarker {};
             class recordMarker {};
+            class installMarkers {};
+            class receiveMarkers {};
+            class clearMarkerPeer {};
             class medical {};
             class installCombat {};
             class watchCombat {};
