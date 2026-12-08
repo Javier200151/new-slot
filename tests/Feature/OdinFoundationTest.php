@@ -102,6 +102,9 @@ class OdinFoundationTest extends TestCase
             $admin = \Mockery::mock(\App\Models\User::class)->makePartial();
             $admin->shouldReceive('hasRole')->with('admin')->andReturn(true);
             self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->query($admin)->orderBy('r.id')->pluck('r.id')->all());
+            $db->table('odin_recordings')->where('id', 'r0')->update(['is_hidden' => true]);
+            self::assertSame(['r1', 'r5'], (new OdinCatalog)->query($admin)->orderBy('r.id')->pluck('r.id')->all());
+            self::assertSame(['r0', 'r1', 'r5'], (new OdinCatalog)->managementQuery($admin)->orderBy('r.id')->pluck('r.id')->all());
         } finally {
             \Illuminate\Support\Facades\DB::setDefaultConnection($previous);
             \Illuminate\Support\Facades\DB::purge('odin_test');

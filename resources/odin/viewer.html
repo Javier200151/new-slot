@@ -164,6 +164,17 @@ dialog p{color:var(--muted);font-size:13px}
 }
 
 .button-link{display:inline-flex;align-items:center;text-decoration:none;padding:6px 9px;border:1px solid var(--line);border-radius:6px;color:var(--text);background:var(--panel)}
+#visibility-dialog{width:min(720px,calc(100% - 24px));max-height:85vh;overflow:auto;box-sizing:border-box}
+#visibility-dialog h2{margin-top:0}
+#visibility-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-bottom:12px}
+#visibility-filters input{min-width:0;width:100%;box-sizing:border-box}
+#visibility-rows{display:grid;gap:6px;max-height:48vh;overflow:auto}
+.visibility-row{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:6px;padding:8px}
+.visibility-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.visibility-row small{display:block;color:var(--muted);margin-top:4px}
+.visibility-row button{flex:none;color:#f59e0b}
+#visibility-pagination{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px}
+@media(max-width:550px){#visibility-filters{grid-template-columns:1fr 1fr}#visibility-filters label:first-child{grid-column:1/-1}}
 </style>
 <main>
   <div class="center">
@@ -174,7 +185,7 @@ dialog p{color:var(--muted);font-size:13px}
       <label class="file-picker">Abrir RPT<input id="file" type="file"></label>
       <span class="session-controls">
         <select id="sessions" aria-label="Elige operativo" disabled><option value="">Elige operativo</option></select>
-        <button id="sqa-visibility" class="icon-button" type="button" hidden disabled aria-label="Ocultar grabación" title="Ocultar grabación"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="sqa-visibility-slash" d="M3 3l18 18" visibility="hidden"/></svg></button>
+        <button id="sqa-visibility" class="icon-button" type="button" hidden disabled aria-label="Gestionar visibilidad de grabaciones" title="Gestionar visibilidad de grabaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button id="share-replay" class="icon-button" type="button" aria-label="Compartir grabación" title="Compartir grabación" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 11l8-5M8 13l8 5"/><circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="5" r="2.5"/><circle cx="18.5" cy="19" r="2.5"/></svg></button>
       </span>
       <details class="popup" id="event-menu">
@@ -280,6 +291,18 @@ dialog p{color:var(--muted);font-size:13px}
     </details>
   </aside>
 </main>
+<dialog id="visibility-dialog" aria-labelledby="visibility-title">
+  <h2 id="visibility-title">Visibilidad de grabaciones ODIN</h2>
+  <p>Oculta o muestra grabaciones sin eliminarlas. El selector normal solo incluye las visibles.</p>
+  <div id="visibility-filters">
+    <label>Buscar grabación<input id="visibility-search" type="search" maxlength="150" placeholder="Nombre del operativo"></label>
+    <label>Desde<input id="visibility-from" type="date"></label>
+    <label>Hasta<input id="visibility-to" type="date"></label>
+  </div>
+  <div id="visibility-rows"></div><p id="visibility-note" role="status" aria-live="polite"></p>
+  <div id="visibility-pagination"><button type="button" id="visibility-prev">Anterior</button><span id="visibility-page"></span><button type="button" id="visibility-next">Siguiente</button></div>
+  <div class="map-actions"><button type="button" id="visibility-close">Cerrar</button></div>
+</dialog>
 <dialog id="share-dialog" aria-labelledby="share-title">
   <h2 id="share-title">Compartir grabación</h2>
   <p id="share-note" role="status"></p>
@@ -2671,7 +2694,7 @@ async function loadWebCatalog(openRequested=false){
       if(!Array.isArray(page.data))throw Error("Catálogo inválido");
       for(const row of page.data){
         const entry=formatWebEntry(row);
-        if(entry)records.set(entry.webId,entry);
+        if(entry&&!entry.hidden)records.set(entry.webId,entry);
       }
       next=page.next_page_url?webUrl(page.next_page_url):null;
       if(page.next_page_url&&!next)throw Error("Paginación inválida");
@@ -2757,9 +2780,9 @@ function updateOperatives(active){
   const list=$("sessions");
   const prompt=new Option("Elige operativo","");
   prompt.disabled=true;
-  list.replaceChildren(prompt,...entries.map((entry,index)=>new Option(entry.label+(entry.hidden?" · Oculta":""),index)));
-  list.value=active?String(entries.indexOf(active)):"";
-  list.disabled=!entries.length;
+  list.replaceChildren(prompt,...entries.map((entry,index)=>entry.hidden?null:new Option(entry.label,index)).filter(Boolean));
+  list.value=active&&!active.hidden?String(entries.indexOf(active)):"";
+  list.disabled=!entries.some(entry=>!entry.hidden);
   updateVisibilityButton();
 }
 
@@ -2802,36 +2825,88 @@ function mapSetting(mode,key,value){
 }
 
 const readSetting=key=>mapSetting("readonly",key);
-function selectedVisibilityEntry(){
-  const value=$("sessions").value;
-  return value===""?null:entries[Number(value)];
-}
 function updateVisibilityButton(){
-  const button=$("sqa-visibility"),entry=selectedVisibilityEntry();
+  const button=$("sqa-visibility");
   button.hidden=!(catalogPage&&webContext.canManageVisibility);
-  button.disabled=button.hidden||!entry?.webId||button.dataset.busy==="true";
-  const label=entry?.hidden?"Mostrar grabación al público":"Ocultar grabación al público";
-  button.title=label;button.setAttribute("aria-label",label);
-  button.setAttribute("aria-pressed",String(!!entry?.hidden));
-  $("sqa-visibility-slash").setAttribute("visibility",entry?.hidden?"visible":"hidden");
+  button.disabled=button.hidden;
 }
-$("sqa-visibility").onclick=async()=>{
-  const button=$("sqa-visibility"),entry=selectedVisibilityEntry();
-  if(!catalogPage||!webContext.canManageVisibility||!entry?.webId||button.dataset.busy==="true")return;
-  button.dataset.busy="true";updateVisibilityButton();
+const visibilityDialog=$("visibility-dialog");
+let visibilityPage=1,visibilityGeneration=0,visibilityTimer,visibilityBusy=false,visibilityChanged=false,visibilityReload=false,visibilityFilterPending=false;
+function visibilityFilters(){
+  return {q:$("visibility-search").value.trim(),from:$("visibility-from").value,to:$("visibility-to").value};
+}
+function visibilityEye(button,hidden){
+  const label=hidden?"Mostrar grabación":"Ocultar grabación";
+  button.title=label;button.setAttribute("aria-label",label);
+  button.setAttribute("aria-pressed",String(hidden));
+  button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'+(hidden?'<path d="M3 3l18 18"/>':'')+'</svg>';
+}
+async function loadVisibilityPage(page=1){
+  if(!catalogPage||!webContext.canManageVisibility||!visibilityDialog.open||visibilityBusy)return;
+  const generation=++visibilityGeneration,filters=visibilityFilters(),note=$("visibility-note"),rows=$("visibility-rows");
+  rows.replaceChildren();$("visibility-prev").disabled=true;$("visibility-next").disabled=true;
+  if(filters.from&&filters.to&&filters.from>filters.to){note.textContent="El intervalo de fechas no es válido.";return;}
+  note.textContent="Cargando grabaciones…";
+  const params=new URLSearchParams({page:String(page)});
+  for(const [key,value] of Object.entries(filters))if(value)params.set(key,value);
   try{
-    const response=await webResponse("/odin/api/v1/partidas/"+encodeURIComponent(entry.webId)+"/visibilidad",{
-      method:"PATCH",headers:{Accept:"application/json","Content-Type":"application/json","X-CSRF-TOKEN":webContext.csrf||""},
-      body:JSON.stringify({hidden:!entry.hidden})
-    });
+    const response=await webResponse("/odin/api/v1/visibilidad?"+params,{headers:{Accept:"application/json"}});
     const result=await response.json();
-    if(result.id!==entry.webId||typeof result.hidden!=="boolean")throw Error("Respuesta inválida");
-    entry.hidden=result.hidden;
-    updateOperatives(selectedVisibilityEntry());
-    $("status").textContent=entry.hidden?"Grabación oculta al público.":"Grabación visible para el público autorizado.";
-  }catch{ $("status").textContent="No se pudo cambiar la visibilidad de la grabación."; }
-  finally{delete button.dataset.busy;updateVisibilityButton();}
+    if(generation!==visibilityGeneration||!visibilityDialog.open)return;
+    if(!Array.isArray(result.data))throw Error("Catálogo inválido");
+    visibilityPage=page;
+    $("visibility-page").textContent="Página "+page;
+    $("visibility-prev").disabled=page===1;$("visibility-next").disabled=!result.next_page_url;
+    note.textContent=result.data.length?"":"No hay grabaciones con estos filtros.";
+    for(const row of result.data){
+      const item=document.createElement("div"),info=document.createElement("div"),title=document.createElement("strong"),detail=document.createElement("small"),button=document.createElement("button");
+      item.className="visibility-row";button.className="icon-button";button.type="button";
+      title.textContent=row.title||"Grabación ODIN";
+      const date=row.started_at?new Intl.DateTimeFormat("es-ES",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Madrid"}).format(new Date(row.started_at)):"Fecha desconocida";
+      const paint=()=>{detail.textContent=date+" · "+(row.hidden?"Oculta":"Visible");visibilityEye(button,row.hidden);};
+      paint();info.append(title,detail);item.append(info,button);rows.append(item);
+      button.onclick=async()=>{
+        if(visibilityBusy||generation!==visibilityGeneration||!visibilityDialog.open)return;
+        visibilityBusy=true;button.disabled=true;
+        try{
+          const response=await webResponse("/odin/api/v1/partidas/"+encodeURIComponent(row.id)+"/visibilidad",{
+            method:"PATCH",headers:{Accept:"application/json","Content-Type":"application/json","X-CSRF-TOKEN":webContext.csrf||""},body:JSON.stringify({hidden:!row.hidden})
+          });
+          const result=await response.json();
+          if(result.id!==row.id||typeof result.hidden!=="boolean")throw Error("Respuesta inválida");
+          row.hidden=result.hidden;visibilityChanged=true;paint();
+          if(row.hidden){
+            const current=entries[Number($("sessions").value)];
+            if($("sessions").value!==""&&current?.webId===row.id){openTask++;visibilityReload=true;}
+            entries=entries.filter(entry=>entry.webId!==row.id);
+            updateOperatives(entries.includes(current)?current:null);
+          }
+          if(session?.shareEntry?.webId===row.id){visibilityReload=row.hidden;if(row.hidden){playing=false;openTask++;}}
+          note.textContent=row.hidden?"Grabación oculta.":"Grabación visible.";
+        }catch{note.textContent="No se pudo cambiar la visibilidad. Vuelve a intentarlo.";}
+        finally{visibilityBusy=false;button.disabled=false;if(!visibilityDialog.open)finishVisibility();else if(visibilityFilterPending){visibilityFilterPending=false;loadVisibilityPage(1);}}
+      };
+    }
+  }catch{if(generation===visibilityGeneration)note.textContent="No se pudo cargar la lista de grabaciones.";}
+}
+function finishVisibility(){
+  if(visibilityBusy)return;
+  if(visibilityReload){const url=new URL(location.href);url.searchParams.delete("grabacion");url.searchParams.delete("t");location.replace(url.href);return;}
+  if(visibilityChanged){visibilityChanged=false;loadWebCatalog();}
+}
+$("sqa-visibility").onclick=()=>{
+  if(!catalogPage||!webContext.canManageVisibility)return;
+  playing=false;visibilityFilterPending=false;visibilityDialog.showModal();loadVisibilityPage(1);
 };
+for(const id of ["visibility-search","visibility-from","visibility-to"]){
+  $(id).addEventListener("input",()=>{clearTimeout(visibilityTimer);visibilityTimer=setTimeout(()=>{if(visibilityBusy){visibilityFilterPending=true;return;}loadVisibilityPage(1);},350);});
+}
+$("visibility-prev").onclick=()=>loadVisibilityPage(Math.max(1,visibilityPage-1));
+$("visibility-next").onclick=()=>loadVisibilityPage(visibilityPage+1);
+$("visibility-close").onclick=()=>{if(!visibilityBusy)visibilityDialog.close();};
+visibilityDialog.addEventListener("cancel",event=>{if(visibilityBusy)event.preventDefault();});
+visibilityDialog.addEventListener("close",()=>{clearTimeout(visibilityTimer);visibilityGeneration++;finishVisibility();});
+updateVisibilityButton();
 $("sessions").onchange=e=>{updateVisibilityButton();if(e.target.value!=="")openEntry(Number(e.target.value));};
 $("file").onchange=e=>{
   const file=e.target.files[0];

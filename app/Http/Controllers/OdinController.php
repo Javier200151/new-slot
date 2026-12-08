@@ -59,12 +59,46 @@ final class OdinController extends Controller
         }, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 
+    public function visibilityIndex(Request $request, OdinCatalog $catalog)
+    {
+        $query = $catalog->managementQuery($request->user());
+        $data = $request->validate([
+            'q' => ['nullable', 'string', 'max:150'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        if (! empty($data['from']) && ! empty($data['to']) && $data['from'] > $data['to']) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['to' => 'La fecha final debe ser posterior o igual a la inicial.']);
+        }
+        if (isset($data['q']) && trim($data['q']) !== '') {
+            $term = '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower(trim($data['q']))).'%';
+            $query->whereRaw("LOWER(v.title) LIKE ? ESCAPE '!'", [$term]);
+        }
+        if (! empty($data['from'])) {
+            $query->where('v.started_at', '>=', \Carbon\CarbonImmutable::parse($data['from'], 'Europe/Madrid')->startOfDay()->utc()->format('Y-m-d H:i:s'));
+        }
+        if (! empty($data['to'])) {
+            $query->where('v.started_at', '<', \Carbon\CarbonImmutable::parse($data['to'], 'Europe/Madrid')->startOfDay()->addDay()->utc()->format('Y-m-d H:i:s'));
+        }
+        $page = $query->orderByDesc('v.started_at')->orderBy('r.id')->simplePaginate(25)->withQueryString();
+        return response()->json([
+            'data' => $page->getCollection()->map(fn ($row) => [
+                'id' => $row->id, 'title' => $row->title,
+                'started_at' => OdinCatalog::metadata($row)['started_at'],
+                'hidden' => (bool) $row->is_hidden,
+            ])->values(),
+            'next_page_url' => $page->nextPageUrl(),
+        ])->header('Cache-Control', 'no-store');
+    }
+
     public function visibility(Request $request, OdinCatalog $catalog, string $uuid)
     {
         $this->authorizeView($request);
         abort_unless(OdinCatalog::permitted($request->user(), 'manage-visibility'), 403);
         $data = $request->validate(['hidden' => ['required', 'boolean']]);
-        $row = $this->find($request, $catalog, $uuid);
+        $row = $catalog->managementQuery($request->user())->where('r.id', $uuid)->first();
+        abort_if($row === null, 404);
         \Illuminate\Support\Facades\DB::table('odin_recordings')->where('id', $row->id)->update([
             'is_hidden' => (bool) $data['hidden'], 'updated_at' => now(),
         ]);

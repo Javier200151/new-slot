@@ -27,7 +27,7 @@ final class OdinPublicAccessTest extends TestCase
         $id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
         $revision = 'bbbbbbbb-bbbb-4bbb-abbb-bbbbbbbbbbbb';
         DB::table('odin_recordings')->insert(['id' => $id, 'odin_session_id' => 'sample', 'current_revision_id' => $revision]);
-        DB::table('odin_revisions')->insert(['id' => $revision, 'recording_id' => $id, 'title' => 'Test', 'status' => 'ready', 'player_samples' => 1]);
+        DB::table('odin_revisions')->insert(['id' => $revision, 'recording_id' => $id, 'title' => 'Test', 'started_at' => '2026-12-07 23:30:00', 'status' => 'ready', 'player_samples' => 1]);
         Storage::fake('odin');
         Storage::disk('odin')->put('revisions/'.$revision.'.rpt', 'ODIN replay');
         Storage::disk('odin')->put('imports/'.$id.'.rpt', 'original server log');
@@ -38,6 +38,7 @@ final class OdinPublicAccessTest extends TestCase
         $this->assertSame('ODIN replay', $response->streamedContent());
         $this->get('/odin/imports/'.$id.'.rpt')->assertNotFound();
         $this->postJson('/odin/api/v1/importaciones', [])->assertUnauthorized();
+        $this->getJson('/odin/api/v1/visibilidad')->assertUnauthorized();
 
         // A separate permission controls visibility; direct URLs are protected too.
         $user = Mockery::mock(User::class)->makePartial();
@@ -46,14 +47,29 @@ final class OdinPublicAccessTest extends TestCase
         $user->shouldReceive('hasRole')->with('admin')->andReturn(false);
         $user->shouldReceive('can')->with('odin.manage-visibility')->andReturn(false);
         $this->actingAs($user)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => true])->assertForbidden();
+        $this->getJson('/odin/api/v1/visibilidad')->assertForbidden();
         $manager = Mockery::mock(User::class)->makePartial();
         $manager->id = 902;
         $manager->setRelation('status', new Status(['name' => 'ACTIVO']));
         $manager->shouldReceive('hasRole')->with('admin')->andReturn(false);
         $manager->shouldReceive('can')->with('odin.manage-visibility')->andReturn(true);
         $this->actingAs($manager)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => true])->assertOk()->assertJsonPath('hidden', true);
-        $this->getJson('/odin/api/v1/partidas/'.$id)->assertOk()->assertJsonPath('visibility', 'hidden');
-        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertOk();
+        $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
+        $this->getJson('/odin/api/v1/visibilidad?q=TEST&from=2026-12-08&to=2026-12-08')->assertOk()
+            ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.hidden', true)
+            ->assertJsonMissingPath('data.0.content_url');
+        $this->getJson('/odin/api/v1/visibilidad?q=nomatch')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/odin/api/v1/visibilidad?to=2026-12-07')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/odin/api/v1/visibilidad?from=2026-12-09&to=2026-12-08')->assertUnprocessable();
+        $admin = Mockery::mock(User::class)->makePartial();
+        $admin->id = 903;
+        $admin->setRelation('status', new Status(['name' => 'ACTIVO']));
+        $admin->shouldReceive('hasRole')->with('admin')->andReturn(true);
+        $this->actingAs($admin)->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
+        $this->getJson('/odin/api/v1/visibilidad')->assertOk()->assertJsonPath('data.0.hidden', true);
         $this->actingAs($user)->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();
         $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
@@ -62,6 +78,8 @@ final class OdinPublicAccessTest extends TestCase
         $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
         $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
         $this->actingAs($manager)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => false])->assertOk()->assertJsonPath('hidden', false);
+        $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->getJson('/odin/api/v1/visibilidad')->assertOk()->assertJsonPath('data.0.hidden', false);
         $this->assertSame(1, DB::table('odin_recordings')->count());
         Storage::disk('odin')->assertExists('revisions/'.$revision.'.rpt');
         auth()->guard()->forgetUser();

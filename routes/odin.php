@@ -7,6 +7,7 @@ Route::prefix('odin')->name('odin.')->middleware('throttle:60,1')->group(functio
     Route::get('/', [OdinController::class, 'index'])->name('index');
     Route::prefix('api/v1')->group(function (): void {
         Route::middleware('auth')->group(function (): void {
+            Route::get('/visibilidad', [OdinController::class, 'visibilityIndex'])->name('visibility.index');
             Route::patch('/partidas/{uuid}/visibilidad', [OdinController::class, 'visibility'])->whereUuid('uuid')->name('recordings.visibility');
             Route::post('/importaciones', [\App\Http\Controllers\OdinImportController::class, 'store'])->middleware('throttle:5,1,odin-import:')->name('imports.store');
             Route::post('/partidas/{uuid}/aprobaciones', [\App\Http\Controllers\OdinPublicationController::class, 'approve'])->whereUuid('uuid')->middleware('throttle:5,1,odin-approve:')->name('publications.approve');

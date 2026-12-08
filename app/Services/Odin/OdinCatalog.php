@@ -25,6 +25,19 @@ final class OdinCatalog
     /** Only ready ODIN revisions; never expose orphaned or deleted events. */
     public function query(?User $user): Builder
     {
+        return $this->baseQuery($user)->where('r.is_hidden', false);
+    }
+
+    /** Management metadata only, never used for replay or public links. */
+    public function managementQuery(?User $user): Builder
+    {
+        abort_unless(self::canView($user), 404);
+        abort_unless(self::permitted($user, 'manage-visibility'), 403);
+        return $this->baseQuery($user);
+    }
+
+    private function baseQuery(?User $user): Builder
+    {
         abort_unless(self::canView($user), 404);
         $platforms = Platform::query()->get(['id', 'name'])->filter(fn (Platform $platform) => $platform->isArma3())->pluck('id')->all();
 
@@ -32,7 +45,6 @@ final class OdinCatalog
             ->join('odin_revisions as v', function ($join): void {
                 $join->on('v.id', '=', 'r.current_revision_id')->on('v.recording_id', '=', 'r.id');
             })
-            ->when(! self::permitted($user, 'manage-visibility'), fn (Builder $query) => $query->where('r.is_hidden', false))
             ->where('v.status', 'ready')->where('v.player_samples', '>', 0)
             ->where(function ($scope) use ($platforms): void {
                 $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($platforms));
