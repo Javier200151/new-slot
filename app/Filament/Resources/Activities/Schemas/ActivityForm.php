@@ -184,7 +184,6 @@ class ActivityForm
                             ->inline(false)
                             ->label('Grabar actividad con ODIN')
                             ->default(false)
-                            ->helperText('Valor predeterminado para los lanzamientos web. Se puede cambiar excepcionalmente en Gestión de servidores.')
                             ->visible(fn (Get $get): bool => ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))),
                         Toggle::make('respawn')
                             ->inline(false)
