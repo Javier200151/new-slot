@@ -14,6 +14,7 @@ final class OdinController extends Controller
         if (\App\Services\Odin\OdinViewer::available()) {
             return \App\Services\Odin\OdinViewer::render([
                 'public' => false,
+                'viewerNick' => $request->user()?->nick,
                 'canImport' => OdinCatalog::permitted($request->user(), 'import'),
                 'canManageVisibility' => OdinCatalog::permitted($request->user(), 'manage-visibility'),
                 'serverId' => config('odin.server'),

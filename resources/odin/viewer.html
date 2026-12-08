@@ -83,7 +83,7 @@ button:focus-visible,select:focus-visible,summary:focus-visible:focus-visible,.f
 #players .controls-label{flex:none;color:var(--mint);font-size:10px}
 #players h3{overflow-wrap:anywhere}
 #players button[aria-pressed=true]{background:#274c43;border-color:var(--mint);color:#e0ffef}
-#events button{display:grid;grid-template-columns:40px 1fr;gap:6px;font-size:12px}
+#events button{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px;font-size:12px}
 #events button time,#clock{color:var(--mint);font-variant-numeric:tabular-nums}
 #events button[aria-current=true]{border-color:var(--gold);background:#372d22}
 .metrics{display:grid;gap:5px;margin:0}
@@ -1183,6 +1183,13 @@ function choose(recording,sharedLayer){
   selectMap(recording);
   draw();
 }
+function rosterOwnPlayerId(players,nick){
+  const normalize=value=>typeof value==="string"?value.trim().normalize("NFC").toLowerCase():"";
+  const target=normalize(nick);
+  if(!target)return null;
+  const matches=Array.from(players).filter(player=>normalize(player.name)===target);
+  return matches.length===1?matches[0].id:null;
+}
 let rosterKey=null;
 function updateRoster(people){
   const grouping=people.map(([player,state])=>[player,state?.frame.group??player.group]);
@@ -1197,10 +1204,11 @@ function updateRoster(people){
   const list=$("players");
   const scrollTop=list.scrollTop;
   list.replaceChildren();
+  const ownId=rosterOwnPlayerId(session.players.values(),webContext.viewerNick);
   function addButton(id,name){
     const button=document.createElement("button");
     const label=document.createElement("span");
-    label.textContent=name;
+    label.textContent=name+(id!==null&&id===ownId?" (tú)":"");
     const controls=document.createElement("span");
     controls.className="controls-label";
     controls.hidden=true;
@@ -1266,7 +1274,7 @@ function sampleAt(frames,t){
     nextVehicle?(nextVehicle[5]||next.pos):null,nextVehicle?.[3],nextVehicle?.[7],ratio):null;
   return {frame,pos,angle,index:lo-1,active:true,next,ratio,vehicleMotion:motion};
 }
-function formatTime(t){return Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");}
+function formatTime(t){const seconds=Math.max(0,Math.floor(t));return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(value=>String(value).padStart(2,"0")).join(":");}
 const visionLayer=document.createElement("canvas");
 const visionContext=visionLayer.getContext("2d");
 
