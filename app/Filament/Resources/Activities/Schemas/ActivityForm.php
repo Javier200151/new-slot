@@ -754,6 +754,13 @@ class ActivityForm
                     }),
      
 
+                Section::make('Grabaciones ODIN')
+                    ->schema([
+                        Html::make(fn ($record) => app(\App\Services\Odin\OdinRecordingLinks::class)->listing($record)),
+                    ])
+                    ->visible(fn ($record): bool => $record !== null && app(\App\Services\Odin\OdinRecordingLinks::class)->forActivity((int) $record->id)->isNotEmpty())
+                    ->columnSpanFull(),
+
                 Section::make('Descripción')
                     ->schema([
                         Html::make(fn ($record) => $record?->getDescriptionSummaryHtml()),

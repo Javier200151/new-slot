@@ -54,6 +54,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->app->scoped(\App\Services\Odin\OdinRecordingLinks::class);
+
         /*
          * El límite debe ser el mismo en web, Artisan y workers. El valor
          * también está reflejado en public/.user.ini para PHP-FPM/CGI, pero

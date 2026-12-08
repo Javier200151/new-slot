@@ -656,6 +656,7 @@
                     data-activities-catalog
                 >
 
+                    @php(app(\App\Services\Odin\OdinRecordingLinks::class)->prime($activities->pluck('id')))
                     @foreach($activityItems as $item)
 
                         @php
@@ -1282,11 +1283,14 @@
                                             ($activity->activityType?->supportsOcap() ?? false)
                                             || ($activity->activityType?->supportsRespawn() ?? false)
                                             || ($activity->activityType?->supportsJip() ?? false)
+                                            || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
                                         )
                                             <div class="activity-card__options">
                                                 @if($activity->activityType?->supportsOcap())
                                                     <span @class(['is-enabled' => $activity->ocap])>OCAP</span>
                                                 @endif
+
+                                                @include('odin.tag', ['activity' => $activity, 'odinLinkClass' => 'activity-card__odin-link'])
 
                                                 @if($activity->activityType?->supportsRespawn())
                                                     <span @class(['is-enabled' => $activity->respawn])>Respawn</span>

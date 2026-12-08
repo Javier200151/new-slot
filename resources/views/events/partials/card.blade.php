@@ -136,6 +136,8 @@
                 </a>
             @endif
 
+            @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])
+
         </div>
 
         <div class="event-card__title-row">

@@ -21,7 +21,7 @@ final class OdinPublicAccessTest extends TestCase
             'CREATE TABLE platforms (id INTEGER PRIMARY KEY, name TEXT)',
             'CREATE TABLE activities (id INTEGER PRIMARY KEY, platform_id INTEGER, deleted_at TEXT)',
             'CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, deleted_at TEXT)',
-            'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT)',
+            'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, odin_session_id TEXT, current_revision_id TEXT, is_hidden INTEGER NOT NULL DEFAULT 0, updated_at TEXT)',
             'CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, title TEXT, world_id TEXT, world_size_m INTEGER, started_at TEXT, duration_seconds REAL, closed INTEGER, status TEXT, player_samples INTEGER)',
         ] as $sql) { DB::statement($sql); }
         $id = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
@@ -39,6 +39,35 @@ final class OdinPublicAccessTest extends TestCase
         $this->get('/odin/imports/'.$id.'.rpt')->assertNotFound();
         $this->postJson('/odin/api/v1/importaciones', [])->assertUnauthorized();
 
+        // A separate permission controls visibility; direct URLs are protected too.
+        $user = Mockery::mock(User::class)->makePartial();
+        $user->id = 901;
+        $user->setRelation('status', new Status(['name' => 'ACTIVO']));
+        $user->shouldReceive('hasRole')->with('admin')->andReturn(false);
+        $user->shouldReceive('can')->with('odin.manage-visibility')->andReturn(false);
+        $this->actingAs($user)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => true])->assertForbidden();
+        $manager = Mockery::mock(User::class)->makePartial();
+        $manager->id = 902;
+        $manager->setRelation('status', new Status(['name' => 'ACTIVO']));
+        $manager->shouldReceive('hasRole')->with('admin')->andReturn(false);
+        $manager->shouldReceive('can')->with('odin.manage-visibility')->andReturn(true);
+        $this->actingAs($manager)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => true])->assertOk()->assertJsonPath('hidden', true);
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertOk()->assertJsonPath('visibility', 'hidden');
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertOk();
+        $this->actingAs($user)->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertNotFound();
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
+        auth()->guard()->forgetUser();
+        auth()->forgetGuards();
+        $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(0, 'data');
+        $this->get('/odin/api/v1/partidas/'.$id.'/contenido')->assertNotFound();
+        $this->actingAs($manager)->patchJson('/odin/api/v1/partidas/'.$id.'/visibilidad', ['hidden' => false])->assertOk()->assertJsonPath('hidden', false);
+        $this->assertSame(1, DB::table('odin_recordings')->count());
+        Storage::disk('odin')->assertExists('revisions/'.$revision.'.rpt');
+        auth()->guard()->forgetUser();
+        auth()->forgetGuards();
+        $this->getJson('/odin/api/v1/partidas/'.$id)->assertOk();
+
         // The same audience policy is enforced on direct APIs, not just menus.
         DB::table('pages')->where('slug', 'odin')->update(['visible_to' => json_encode(['ACTIVO'])]);
         $this->get('/odin')->assertNotFound();
@@ -52,13 +81,14 @@ final class OdinPublicAccessTest extends TestCase
         $this->installOdinPage();
         config(['odin.publication_enabled' => false]);
         $actions = collect(config('newslot-permissions.groups'))->pluck('resources.odin.actions')->filter()->first();
-        $this->assertSame(['import'], array_keys($actions));
+        $this->assertSame(['import', 'manage-visibility'], array_keys($actions));
         foreach ([[false, false], [false, true], [true, false]] as $index => [$admin, $import]) {
             $user = Mockery::mock(User::class)->makePartial();
             $user->id = 123 + $index;
             $user->setRelation('status', new Status(['name' => 'ACTIVO']));
             $user->shouldReceive('hasRole')->with('admin')->andReturn($admin);
             $user->shouldReceive('can')->with('odin.import')->andReturn($import);
+            $user->shouldReceive('can')->with('odin.manage-visibility')->andReturn(false);
             $this->actingAs($user);
             $allowed = $admin || $import;
             $this->get('/odin')->assertOk()->assertSee('"canImport":'.($allowed ? 'true' : 'false'), false);

@@ -312,6 +312,7 @@ return [
                     'label' => 'ODIN',
                     'actions' => [
                         'import' => 'Importar grabaciones',
+                        'manage-visibility' => 'Ver grabaciones ocultas y gestionar su visibilidad',
                     ],
                 ],
                 'game-servers' => [

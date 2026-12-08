@@ -350,6 +350,13 @@ class EventForm
                     })
                     ->columnSpanFull(),
 
+                Section::make('Grabaciones ODIN')
+                    ->schema([
+                        Html::make(fn ($record) => app(\App\Services\Odin\OdinRecordingLinks::class)->listing($record)),
+                    ])
+                    ->visible(fn ($record): bool => $record !== null && app(\App\Services\Odin\OdinRecordingLinks::class)->forEvent($record)->isNotEmpty())
+                    ->columnSpanFull(),
+
                 Section::make('ORBAT')
                     ->schema([
                         Html::make(fn ($record) => $record?->getOrbatSummaryHtml()),

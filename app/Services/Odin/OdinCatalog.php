@@ -32,11 +32,12 @@ final class OdinCatalog
             ->join('odin_revisions as v', function ($join): void {
                 $join->on('v.id', '=', 'r.current_revision_id')->on('v.recording_id', '=', 'r.id');
             })
+            ->when(! self::permitted($user, 'manage-visibility'), fn (Builder $query) => $query->where('r.is_hidden', false))
             ->where('v.status', 'ready')->where('v.player_samples', '>', 0)
             ->where(function ($scope) use ($platforms): void {
                 $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($platforms));
             })
-            ->select(['r.id', 'r.operation_id', 'r.odin_session_id', 'v.id as revision_id', 'v.title', 'v.world_id', 'v.world_size_m', 'v.started_at', 'v.duration_seconds', 'v.closed']);
+            ->select(['r.id', 'r.operation_id', 'r.odin_session_id', 'r.is_hidden', 'v.id as revision_id', 'v.title', 'v.world_id', 'v.world_size_m', 'v.started_at', 'v.duration_seconds', 'v.closed']);
     }
 
     private function eventScope(array $platforms): Builder
@@ -59,7 +60,7 @@ final class OdinCatalog
             'started_at' => $row->started_at === null ? null : \Carbon\CarbonImmutable::parse($row->started_at, 'UTC')->utc()->toIso8601ZuluString(),
             'duration_seconds' => (float) $row->duration_seconds,
             'closed' => (bool) $row->closed,
-            'visibility' => 'page',
+            'visibility' => ($row->is_hidden ?? false) ? 'hidden' : 'page',
             'content_format' => 'odin-rpt-v1',
             'content_url' => route('odin.recordings.content', ['uuid' => $row->id], false),
         ];
