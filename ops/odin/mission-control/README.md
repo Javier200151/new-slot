@@ -18,3 +18,8 @@ La segunda instruccion debe ejecutarse solo si la primera prueba da OK. El actua
 Comprobar `RutaRPTCorrecta=True`, `RecolectorActual=True`, `Tarea=Disabled` y los restantes campos del diagnostico. Si ya existe un corte UTC, conservarlo: las sesiones nuevas de prueba posteriores a ese corte pueden ser elegibles. No cambiarlo automaticamente. Si no existe, fijarlo justo antes de la prueba autorizada con el instalador actualizado en la carpeta de configuracion original. No habilitar el recolector hasta verificar el RPT, la decision record y el launch_id. Las campanas tienen NombrePerfil propio en el JSON del Launcher: verificar su -name y ruta de RPT reales antes de dar soporte por confirmado; no inferirlos ni seleccionar perfiles manualmente. No cambiar el Launcher.
 
 El test suministrado ejecuta el parser de PowerShell y comprueba una fixture sintetica con sesiones antiguas y nuevas, RPT de HC/academias y subcarpetas. No usa red ni credenciales. La prueba Windows y la prueba real son obligatorias antes de activar la tarea. No se ha ejecutado PowerShell en el entorno de preparacion del parche.
+
+
+## Ubicación definitiva del addon (12/12/2026)
+
+El addon debe mantenerse físicamente en `C:\@Odin`. No mover `C:\ODIN\misiones`, los RPT ni la carpeta privada del recolector. La configuración actual del Launcher resuelve `@ODIN` bajo `C:\Mods_server`. Antes de modificar sus JSON, confirmar con su autor que acepta la ruta absoluta `C:\@Odin`. Alternativa sin cambiar JSON: una unión NTFS desde `C:\Mods_server\@ODIN` hacia `C:\@Odin`, después de verificar hashes y realizar respaldo, con los servidores detenidos. El comando de diagnóstico existente admite `-Verificar -AddonRoot 'C:\@Odin'`. No volver a ejecutar el instalador ni cambiar el corte UTC.

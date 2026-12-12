@@ -28,6 +28,8 @@ class EventOrbatMarkingController extends Controller
             'custom_title' => ['nullable', 'string', 'max:80'],
             'color_team_titles' => ['sometimes', 'array'],
             'color_team_titles.*' => ['nullable', 'string', 'max:80'],
+            'color_order' => ['sometimes', 'array', 'size:5'],
+            'color_order.*' => ['required', 'string', 'distinct', 'in:white,green,yellow,red,blue'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.slot_key' => ['required', 'string', 'max:191'],
             'items.*.number' => ['present', 'nullable', 'integer', 'min:1', 'max:999'],
@@ -42,6 +44,7 @@ class EventOrbatMarkingController extends Controller
             $validated['second_in_command'] ?? null,
             $validated['custom_title'] ?? null,
             $validated['color_team_titles'] ?? null,
+            $validated['color_order'] ?? null,
         );
 
         if ($changed) app(\App\Services\OrbatRealtime::class)->changed($event->id);
@@ -51,7 +54,7 @@ class EventOrbatMarkingController extends Controller
             'changed' => $changed,
             'updated_by' => $changed ? $request->user()->nick : null,
             'updated_at' => $changed ? now()->format('d/m/Y H:i') : null,
-            'message' => $changed ? 'Organización guardada.' : 'No hay cambios que guardar.',
+            'message' => $changed ? 'Numeraciones y colores guardados.' : 'No hay cambios que guardar.',
         ])->header('Cache-Control', 'no-store');
     }
 }

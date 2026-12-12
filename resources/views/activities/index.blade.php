@@ -656,7 +656,6 @@
                     data-activities-catalog
                 >
 
-                    @php(app(\App\Services\Odin\OdinRecordingLinks::class)->prime($activities->pluck('id')))
                     @foreach($activityItems as $item)
 
                         @php

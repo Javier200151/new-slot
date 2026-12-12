@@ -28,6 +28,12 @@
 
     document.addEventListener('click', (event) => {
         if (!(event.target instanceof Element)) return;
+        // Native details do not close on outside clicks by themselves.
+        document.querySelectorAll('[data-quick-access]').forEach(bar => {
+            bar.querySelectorAll('details.sqa-quick-access__server[open]').forEach(detail => {
+                if (!detail.contains(event.target)) detail.open = false;
+            });
+        });
         const toggle = event.target.closest('[data-quick-access-toggle]');
         if (toggle) {
             const bar = toggle.closest('[data-quick-access]');

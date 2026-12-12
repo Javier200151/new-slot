@@ -263,7 +263,9 @@
                 </div>
             @else
                 <div class="events-list">
-                    @php(app(\App\Services\Odin\OdinRecordingLinks::class)->prime(collect($listedEvents)->pluck('activity_id')))
+                    @php
+                        app(\App\Services\Odin\OdinRecordingLinks::class)->prime(collect($listedEvents)->pluck('activity_id'));
+                    @endphp
                     @foreach($listedEvents as $event)
                         @include('events.partials.card', ['event' => $event])
                     @endforeach

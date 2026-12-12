@@ -705,6 +705,7 @@ class PublicActivityController extends Controller
         };
 
         $activities = $activitiesQuery->get();
+        app(\App\Services\Odin\OdinRecordingLinks::class)->prime($activities->pluck('id'));
 
         /*
         |--------------------------------------------------------------------------
