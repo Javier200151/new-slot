@@ -263,7 +263,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Keep unchanged group nodes and their event handlers. A changed group is
-    // replaced as a unit because tactical permissions and controls may change.
+    // replaced as a unit because numbering and color permissions and controls may change.
     const patchOrbatGroups = (current, updated) => {
         const before = current.querySelector('.event-orbat');
         const after = updated.querySelector('.event-orbat');
@@ -285,7 +285,7 @@ document.addEventListener('DOMContentLoaded', () => {
             groupMarkup.set(newCard, markup);
             oldCard.replaceWith(newCard);
         }
-        // Header only needs replacement if the presence of tactical controls changes.
+        // Header only needs replacement if the presence of numbering and color controls changes.
         const oldHeader = current.querySelector(':scope > .event-orbat__titlebar');
         const newHeader = updated.querySelector(':scope > .event-orbat__titlebar');
         if (oldHeader && newHeader && Boolean(oldHeader.querySelector('[data-orbat-flip-all]')) !== Boolean(newHeader.querySelector('[data-orbat-flip-all]'))) {
@@ -484,7 +484,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         window.scrollTo({left: scrollX, top: scrollY, behavior: 'instant'});
 
-        // Highlight both faces, so a swap is visible even in tactical view.
+        // Highlight both faces, so a swap is visible even in numbers and colors view.
         // Preserve the remaining duration if another refresh arrives mid-glow.
         for (const slot of currentOrbat.querySelectorAll('.event-orbat__slot[data-slot-key], [data-marking-row][data-slot-key]')) {
             const highlight = orbatHighlights.get(slot.dataset.slotKey);

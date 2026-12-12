@@ -7,11 +7,10 @@ use App\Models\EventSlot;
 
 /**
  * Small dependency-free, downloadable A4 PDF of the public ORBAT.
- * The document contains public nicknames and tactical organization only.
+ * The document contains public nicknames, numbers and colors only.
  */
 class EventOrbatPdfService
 {
-    private const ORDER = ['red', 'blue', 'yellow', 'green', 'white'];
 
     private const PALETTE = [
         'white' => [0.40, 0.45, 0.52],
@@ -59,6 +58,7 @@ class EventOrbatPdfService
             $this->requireHeight(92);
             $this->heading(mb_strtoupper($name));
             $setting = $settings[$name] ?? [];
+            $orderedColors = EventOrbatMarkingService::colorOrder($setting['color_order'] ?? null);
             $entries = $slots->map(function (array $slot) use ($occupants, $markings): array {
                 $key = (string) $slot['slot_key'];
                 $occupant = $occupants->get($key);
@@ -74,14 +74,14 @@ class EventOrbatPdfService
                     'role' => (string) ($slot['name'] ?? ''),
                     'occupied' => $occupant !== null,
                 ];
-            })->sort(function (array $a, array $b): int {
-                $colorOrder = array_flip(self::ORDER);
+            })->sort(function (array $a, array $b) use ($orderedColors): int {
+                $colorOrder = array_flip($orderedColors);
                 return ($colorOrder[$a['color']] ?? 99) <=> ($colorOrder[$b['color']] ?? 99)
                     ?: (($a['number'] ?? PHP_INT_MAX) <=> ($b['number'] ?? PHP_INT_MAX));
             })->values();
 
             $titles = $setting['color_team_titles'] ?? [];
-            foreach (self::ORDER as $color) {
+            foreach ($orderedColors as $color) {
                 $label = self::LABELS[$color];
                 $count = $entries->filter(fn ($entry) =>
                     $entry['occupied'] && $entry['color'] === $color)->count();

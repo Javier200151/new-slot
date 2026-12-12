@@ -11,6 +11,8 @@ use Tests\TestCase;
 
 class PublicEventsPageTest extends TestCase
 {
+    use \Tests\Support\OdinPageFixture;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -640,6 +642,29 @@ class PublicEventsPageTest extends TestCase
             ['event_id' => 1, 'slot_key' => 'slot-2', 'user_id' => null, 'ally_id' => 20],
             ['event_id' => 1, 'slot_key' => 'slot-3', 'user_id' => null, 'ally_id' => null],
         ]);
+    }
+
+    public function test_public_activities_catalog_renders_campaigns_and_odin_links_and_survives_optional_catalog_failure(): void
+    {
+        $this->installOdinPage();
+        Schema::table('activities', fn (Blueprint $table) => $table->boolean('odin_enabled')->default(false));
+        foreach ([
+            'CREATE TABLE odin_launches (id TEXT PRIMARY KEY, activity_id INTEGER, state TEXT, enabled INTEGER)',
+            'CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, launch_id TEXT, odin_session_id TEXT, current_revision_id TEXT, is_hidden INTEGER NOT NULL DEFAULT 0)',
+            'CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, title TEXT, world_id TEXT, world_size_m INTEGER, started_at TEXT, duration_seconds REAL, closed INTEGER, status TEXT, player_samples INTEGER)',
+        ] as $sql) { DB::statement($sql); }
+        $id = (string) \Illuminate\Support\Str::uuid();
+        $revision = (string) \Illuminate\Support\Str::uuid();
+        DB::table('odin_recordings')->insert(['id' => $id, 'operation_id' => 1, 'odin_session_id' => $id, 'current_revision_id' => $revision]);
+        DB::table('odin_revisions')->insert(['id' => $revision, 'recording_id' => $id, 'title' => 'Grabación de prueba', 'status' => 'ready', 'player_samples' => 1]);
+        $this->get('/actividades')->assertOk()->assertSee('Operación Alpha')->assertSee('Campaña Centinela')
+            ->assertSee('grabacion='.$id, escape: false);
+        app()->forgetScopedInstances();
+        DB::table('odin_recordings')->where('id', $id)->update(['is_hidden' => true]);
+        $this->get('/actividades')->assertOk()->assertDontSee('grabacion='.$id, escape: false);
+        app()->forgetScopedInstances();
+        DB::statement('ALTER TABLE odin_recordings DROP COLUMN is_hidden');
+        $this->get('/actividades')->assertOk()->assertSee('Operación Alpha')->assertDontSee('grabacion='.$id, escape: false);
     }
 
     public function test_calendar_lists_active_finished_and_read_only_draft_events_for_the_selected_month(): void

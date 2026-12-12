@@ -9,7 +9,7 @@
                     <div class="event-unregister-dialog__panel">
                         <header>
                             <div>
-                                <span>Configuraciones tácticas guardadas</span>
+                                <span>Numeraciones y colores guardados</span>
                                 <small>Antes de desapuntarte</small>
                             </div>
                             <button type="button" class="event-unregister-dialog__close" data-marking-exit-cancel aria-label="Cancelar">×</button>

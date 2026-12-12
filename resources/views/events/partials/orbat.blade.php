@@ -90,16 +90,17 @@
                                 </header>
                                 @if(! empty($groupSetting['updated_at']))
                                     <div class="orbat-marking-front-meta" data-orbat-normal-face>
-                                        Última edición táctica: {{ $groupSetting['updated_by'] ?? 'Sistema' }}
+                                        Última edición de numeraciones y colores: {{ $groupSetting['updated_by'] ?? 'Sistema' }}
                                         · {{ \Carbon\Carbon::parse($groupSetting['updated_at'])->format('d/m H:i') }}
                                     </div>
                                 @endif
 
                                 @if($showMarkingFlip)
-                                    <button type="button" class="orbat-flip-corner" data-orbat-flip aria-label="Ver numeración de {{ $groupName }}" title="Girar tarjeta">↻</button>
+                                    <button type="button" class="orbat-flip-corner" data-orbat-flip aria-label="Ver numeraciones y colores de {{ $groupName }}" title="Girar tarjeta">↻</button>
                                     <div class="orbat-marking-back" data-orbat-marking-back hidden
                                          data-marking-second="{{ $secondInCommandKey }}"
-                                         data-marking-team-titles='@json($groupSetting['color_team_titles'] ?? [])'>
+                                         data-marking-team-titles='@json($groupSetting['color_team_titles'] ?? [])'
+                                         data-marking-color-order='@json($groupSetting['color_order'] ?? \App\Services\EventOrbatMarkingService::DEFAULT_COLOR_ORDER)'>
                                         <div class="orbat-marking-back__heading">
                                             <div>
                                                 <strong>Numeraciones y colores</strong>
@@ -109,6 +110,12 @@
                                             @endif
                                         </div>
                                         <div class="orbat-marking-teams" data-marking-team-preview aria-label="Equipos de fuego"></div>
+                                        @if($canEditMarkings)
+                                            <div class="orbat-color-order" data-marking-editor-only hidden>
+                                                <strong>Orden de grupos de colores</strong>
+                                                <div data-marking-order-controls></div>
+                                            </div>
+                                        @endif
                                         <div class="orbat-marking-rows" data-marking-rows>
                                             @foreach($group['slots'] as $markingSlot)
                                                 @php

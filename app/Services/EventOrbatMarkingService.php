@@ -12,6 +12,14 @@ use Illuminate\Validation\ValidationException;
 class EventOrbatMarkingService
 {
     public const COLORS = ['white', 'green', 'yellow', 'red', 'blue'];
+    public const DEFAULT_COLOR_ORDER = ['red', 'blue', 'yellow', 'green', 'white'];
+
+    public static function colorOrder(?array $order): array
+    {
+        return array_values(array_unique(array_merge(
+            array_intersect($order ?? [], self::COLORS), self::DEFAULT_COLOR_ORDER
+        )));
+    }
     /**
      * Current squads last edited by this member. Used for the opt-in departure
      * warning, including squads where they no longer occupy a slot.
@@ -109,6 +117,8 @@ class EventOrbatMarkingService
                     'new_title' => null,
                     'previous_color_team_titles' => $oldSettings->color_team_titles,
                     'new_color_team_titles' => '{}',
+                    'previous_color_order' => $oldSettings->color_order,
+                    'new_color_order' => json_encode(self::DEFAULT_COLOR_ORDER),
                     'previous_second_key' => $oldSettings->second_in_command_key,
                     'new_second_key' => null,
                     'actor_id' => $user->id,
@@ -171,6 +181,8 @@ class EventOrbatMarkingService
                 'new_title' => $settings->custom_title,
                 'previous_color_team_titles' => $settings->color_team_titles,
                 'new_color_team_titles' => $settings->color_team_titles,
+                'previous_color_order' => $settings->color_order,
+                'new_color_order' => $settings->color_order,
                 'previous_second_key' => $participantKey,
                 'new_second_key' => null,
                 'actor_id' => $user->id,
@@ -290,7 +302,7 @@ class EventOrbatMarkingService
         return DB::table('event_orbat_group_settings as g')
             ->leftJoin('users as editor', 'editor.id', '=', 'g.updated_by')
             ->where('g.event_id', $event->id)
-            ->select('g.group_name', 'g.custom_title', 'g.color_team_titles', 'g.second_in_command_key', 'g.updated_at', 'editor.nick as updated_by')
+            ->select('g.group_name', 'g.custom_title', 'g.color_team_titles', 'g.color_order', 'g.second_in_command_key', 'g.updated_at', 'editor.nick as updated_by')
             ->get()->mapWithKeys(function ($row) use ($participantSlots): array {
                 $second = $row->second_in_command_key
                     ? $participantSlots->get($row->second_in_command_key)
@@ -298,6 +310,7 @@ class EventOrbatMarkingService
                 return [$row->group_name => [
                     'custom_title' => $row->custom_title,
                     'color_team_titles' => json_decode((string) ($row->color_team_titles ?? '{}'), true) ?: [],
+                    'color_order' => self::colorOrder(json_decode((string) ($row->color_order ?? '[]'), true)),
                     'second_in_command_key' => $second && $second->slot_group === $row->group_name
                         ? (string) $second->slot_key : null,
                     'updated_by' => $row->updated_by,
@@ -310,9 +323,9 @@ class EventOrbatMarkingService
      * @param array<int, array{slot_key:string, number:?int, color:string}> $items
      * @return bool true only if something actually changed
      */
-    public function save(Event $event, User $actor, string $group, array $items, ?string $secondInCommandKey = null, ?string $customTitle = null, ?array $colorTeamTitles = null): bool
+    public function save(Event $event, User $actor, string $group, array $items, ?string $secondInCommandKey = null, ?string $customTitle = null, ?array $colorTeamTitles = null, ?array $colorOrder = null): bool
     {
-        return DB::transaction(function () use ($event, $actor, $group, $items, $secondInCommandKey, $customTitle, $colorTeamTitles): bool {
+        return DB::transaction(function () use ($event, $actor, $group, $items, $secondInCommandKey, $customTitle, $colorTeamTitles, $colorOrder): bool {
             $event = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
             $event->load('eventStatus');
             $visible = $this->visibleSlots($event);
@@ -437,16 +450,26 @@ class EventOrbatMarkingService
             ksort($newColorTitles);
             $previousTitle = trim((string) ($previousSettings?->custom_title ?? ''));
             $newTitle = $customTitle === null ? $previousTitle : trim($customTitle);
+            $previousOrder = self::colorOrder(json_decode((string) ($previousSettings?->color_order ?? '[]'), true));
+            if ($colorOrder !== null && (count($colorOrder) !== count(self::COLORS)
+                || count(array_unique($colorOrder)) !== count(self::COLORS)
+                || array_diff($colorOrder, self::COLORS))) {
+                throw ValidationException::withMessages(['color_order' => 'El orden debe incluir cada color una sola vez.']);
+            }
+            $newOrder = $colorOrder === null ? $previousOrder : array_values($colorOrder);
+            $orderChanged = $previousOrder !== $newOrder;
             $secondChanged = $previousSecond !== $secondParticipantKey;
             $titleChanged = $previousTitle !== $newTitle;
             $teamsChanged = $previousColorTitles !== $newColorTitles;
-            if ($secondChanged || $titleChanged || $teamsChanged) {
+            if ($secondChanged || $titleChanged || $teamsChanged || $orderChanged) {
                 DB::table('event_orbat_group_command_history')->insert([
                     'event_id' => $event->id,
                     'group_name' => $group,
                     'previous_title' => $previousTitle ?: null,
                     'previous_color_team_titles' => json_encode($previousColorTitles, JSON_UNESCAPED_UNICODE),
                     'new_color_team_titles' => json_encode($newColorTitles, JSON_UNESCAPED_UNICODE),
+                    'previous_color_order' => json_encode($previousOrder),
+                    'new_color_order' => json_encode($newOrder),
                     'new_title' => $newTitle ?: null,
                     'previous_second_key' => $previousSecond,
                     'new_second_key' => $secondParticipantKey,
@@ -461,6 +484,7 @@ class EventOrbatMarkingService
                     [
                         'custom_title' => $newTitle ?: null,
                         'color_team_titles' => json_encode($newColorTitles, JSON_UNESCAPED_UNICODE),
+                        'color_order' => json_encode($newOrder),
                         'second_in_command_key' => $secondParticipantKey,
                         'updated_by' => $actor->id,
                         'updated_at' => now(),

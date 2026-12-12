@@ -151,6 +151,25 @@ class EventOrbatMarkingsTest extends TestCase
         $this->assertContains('orbat-markings.edit', \App\Support\PermissionCatalog::permissionNames());
     }
 
+    public function test_color_group_order_persists_without_renumbering_and_rejects_duplicates(): void
+    {
+        $order = ['yellow', 'green', 'red', 'blue', 'white'];
+        $payload = ['group' => 'Alpha', 'items' => $this->alphaItems(), 'color_order' => $order];
+        $this->actingAs(User::findOrFail(10))->putJson(route('events.orbat.markings.update', 1), $payload)
+            ->assertOk()->assertJsonPath('changed', true);
+        $service = app(EventOrbatMarkingService::class);
+        $event = Event::findOrFail(1);
+        self::assertSame($order, $service->groupSettings($event)['Alpha']['color_order']);
+        $this->assertDatabaseHas('event_orbat_markings', ['participant_key' => 'user:10', 'number' => 1, 'color' => 'green']);
+        $this->putJson(route('events.orbat.markings.update', 1), $payload)->assertOk()->assertJsonPath('changed', false);
+        $payload['color_order'] = ['yellow', 'yellow', 'red', 'blue', 'white'];
+        $this->putJson(route('events.orbat.markings.update', 1), $payload)->assertUnprocessable();
+        self::assertSame($order, $service->groupSettings($event)['Alpha']['color_order']);
+        $this->actingAs(User::findOrFail(12))->putJson(route('events.orbat.markings.update', 1), [
+            'group' => 'Alpha', 'items' => $this->alphaItems(), 'color_order' => array_reverse($order),
+        ])->assertForbidden();
+    }
+
     public function test_squad_leader_can_save_numbers_and_colors_and_notify_only_squad_mates(): void
     {
         $this->actingAs(User::findOrFail(10))

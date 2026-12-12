@@ -49,6 +49,16 @@ final class OdinRecordingLinksTest extends TestCase
         return $id;
     }
 
+    public function test_optional_recording_links_fail_closed_when_catalog_query_fails(): void
+    {
+        DB::statement('ALTER TABLE odin_recordings DROP COLUMN is_hidden');
+        $links = new OdinRecordingLinks;
+        $links->prime([10]);
+        self::assertFalse($links->allowed());
+        self::assertTrue($links->forActivity(10)->isEmpty());
+        self::assertFalse($links->showsTag(\App\Models\Activity::findOrFail(10)));
+    }
+
     public function test_latest_activity_recording_is_not_borrowed_by_an_earlier_event(): void
     {
         $first = $this->recording(1, '2026-12-08 18:45:00'); // 19:45 Madrid -> 22:45

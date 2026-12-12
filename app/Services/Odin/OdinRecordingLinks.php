@@ -7,6 +7,7 @@ use App\Models\Event;
 use App\Models\Platform;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\HtmlString;
@@ -22,10 +23,15 @@ final class OdinRecordingLinks
 
     public function allowed(): bool
     {
-        return $this->allowed ??= (bool) (config('odin.enabled')
-            && Schema::hasTable('pages') && Schema::hasTable('odin_recordings')
-            && Schema::hasTable('odin_revisions') && Schema::hasTable('odin_launches')
-            && OdinCatalog::canView(auth()->user()));
+        try {
+            return $this->allowed ??= (bool) (config('odin.enabled')
+                && Schema::hasTable('pages') && Schema::hasTable('odin_recordings')
+                && Schema::hasTable('odin_revisions') && Schema::hasTable('odin_launches')
+                && OdinCatalog::canView(auth()->user()));
+        } catch (QueryException $exception) {
+            report($exception);
+            return $this->allowed = false;
+        }
     }
 
     public function prime(iterable $activityIds): void
@@ -35,22 +41,29 @@ final class OdinRecordingLinks
             ->reject(fn ($id) => array_key_exists($id, $this->activities))->values()->all();
         if (! $ids) { return; }
         foreach ($ids as $id) { $this->activities[$id] = collect(); }
-        $platforms = Platform::query()->get(['id', 'name'])->filter(fn (Platform $p) => $p->isArma3())->pluck('id');
-        $rows = (new OdinCatalog)->query(auth()->user())
-            ->leftJoin('events as oe', 'oe.id', '=', 'r.operation_id')
-            ->leftJoin('odin_launches as ol', function ($join): void {
-                $join->on('ol.id', '=', 'r.launch_id')->where('ol.state', 'claimed')->where('ol.enabled', true);
-            })
-            ->join('activities as oa', function ($join): void {
-                // An explicit event association takes precedence over a launch without one.
-                $join->on('oa.id', '=', DB::raw('COALESCE(oe.activity_id, ol.activity_id)'));
-            })
-            ->whereNull('oa.deleted_at')->whereIn('oa.platform_id', $platforms)
-            ->whereIn('oa.id', $ids)
-            ->addSelect('oa.id as activity_id', 'oe.date as event_date')
-            ->orderByDesc('v.started_at')->orderBy('r.id')->get();
-        foreach ($rows->groupBy('activity_id') as $id => $group) {
-            $this->activities[(int) $id] = $group->values();
+        try {
+            $platforms = Platform::query()->get(['id', 'name'])->filter(fn (Platform $p) => $p->isArma3())->pluck('id');
+            $rows = (new OdinCatalog)->query(auth()->user())
+                ->leftJoin('events as oe', 'oe.id', '=', 'r.operation_id')
+                ->leftJoin('odin_launches as ol', function ($join): void {
+                    $join->on('ol.id', '=', 'r.launch_id')->where('ol.state', 'claimed')->where('ol.enabled', true);
+                })
+                ->join('activities as oa', function ($join): void {
+                    // An explicit event association takes precedence over a launch without one.
+                    $join->on('oa.id', '=', DB::raw('COALESCE(oe.activity_id, ol.activity_id)'));
+                })
+                ->whereNull('oa.deleted_at')->whereIn('oa.platform_id', $platforms)
+                ->whereIn('oa.id', $ids)
+                ->addSelect('oa.id as activity_id', 'oe.date as event_date')
+                ->orderByDesc('v.started_at')->orderBy('r.id')->get();
+            foreach ($rows->groupBy('activity_id') as $id => $group) {
+                $this->activities[(int) $id] = $group->values();
+            }
+        } catch (QueryException $exception) {
+            report($exception);
+            $this->allowed = false;
+            $this->activities = [];
+            $this->eventResults = [];
         }
     }
 
@@ -105,6 +118,7 @@ final class OdinRecordingLinks
     {
         if (! $activity || ! $this->allowed()) { return false; }
         if ($this->forActivity((int) $activity->id)->isNotEmpty()) { return true; }
+        if (! $this->allowed()) { return false; }
         $type = $activity->activityType;
         $platform = $activity->platform;
         return (bool) ($type?->usesPbo() && $platform?->has_pbo && $platform->isArma3()

@@ -63,8 +63,10 @@ test('server status is a single exceptional dropdown in quick access and footer 
     assert.equal(state.menu.length, 1);
     assert.match(state.notice, /ya está colocado/);
     const quickView = fs.readFileSync(path.join(root,'resources/views/partials/public-quick-access.blade.php'),'utf8');
-    assert.ok(quickView.includes('data-infrastructure-status'));
-    assert.ok(quickView.includes('data-quick-access-server-trigger'));
+    assert.ok(quickView.includes("@include('partials.public-server-status-dropdown'"));
+    const shared = fs.readFileSync(path.join(root,'resources/views/partials/public-server-status-dropdown.blade.php'),'utf8');
+    assert.ok(shared.includes('data-infrastructure-status'));
+    assert.ok(shared.includes('sqa-quick-access__server-trigger'));
 });
 
 test('Odin quick access uses the map icon by default', () => {

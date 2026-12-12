@@ -28,7 +28,11 @@ class EventOrbatMobileLayoutTest extends TestCase
         $this->assertIsString($js);
         $this->assertStringContainsString("['red', 'blue', 'yellow', 'green', 'white']", $js);
         $this->assertStringContainsString('function renderMobileTeamHeadings(card)', $js);
-        $this->assertStringContainsString('const totals = activeTeams(card, false)', $js);
+        $this->assertStringContainsString('const totals = activeTeams(card)', $js);
+        $this->assertStringContainsString('function activeTeams(card, draft = editing(card))', $js);
+        $this->assertStringContainsString('const color = draft ? colorOf(row) : row.dataset.markingColor', $js);
+        $this->assertStringContainsString('const rawColor = editing(card) ? colorOf(row) : row.dataset.markingColor', $js);
+        $this->assertStringContainsString('colorOrder(card).indexOf(color(a))', $js);
         $this->assertStringContainsString('const titles = savedTeamTitles(card)', $js);
         $this->assertStringContainsString("container.insertBefore(heading, row)", $js);
         $this->assertStringContainsString('renderMobileTeamHeadings(card);', $js);

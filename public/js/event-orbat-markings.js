@@ -1,3 +1,19 @@
+function normalizeOrbatColorOrder(saved) {
+    const defaults = ['red', 'blue', 'yellow', 'green', 'white'];
+    return [...new Set([...(Array.isArray(saved) ? saved.filter(c => defaults.includes(c)) : []), ...defaults])];
+}
+
+function moveOrbatColorGroup(order, present, color, offset) {
+    const next = normalizeOrbatColorOrder(order);
+    const active = next.filter(c => present.includes(c));
+    const index = active.indexOf(color);
+    const target = active[index + offset];
+    if (index < 0 || !target || ![-1, 1].includes(offset)) return next;
+    const a = next.indexOf(color), b = next.indexOf(target);
+    [next[a], next[b]] = [next[b], next[a]];
+    return next;
+}
+
 function initializeEventOrbatMarkings(event) {
     const root = document.querySelector('[data-orbat]');
     if (!root) return;
@@ -9,7 +25,47 @@ function initializeEventOrbatMarkings(event) {
     newCards.forEach(card => { card.dataset.markingInitialized = '1'; });
 
     const colors = {white: 'Blanco', green: 'Verde', yellow: 'Amarillo', red: 'Rojo', blue: 'Azul'};
-    const colorOrder = ['red', 'blue', 'yellow', 'green', 'white'];
+    const draftOrders = new WeakMap();
+    function savedColorOrder(card) {
+        let saved = [];
+        try { saved = JSON.parse(backOf(card)?.dataset.markingColorOrder || '[]'); } catch (_) {}
+        return normalizeOrbatColorOrder(saved);
+    }
+    function colorOrder(card, draft = editing(card)) {
+        return draft && draftOrders.has(card) ? draftOrders.get(card) : savedColorOrder(card);
+    }
+    function renderOrderControls(card) {
+        const container = card.querySelector('[data-marking-order-controls]');
+        if (!container || !editing(card)) return;
+        const active = activeTeams(card, true);
+        const order = colorOrder(card);
+        const present = order.filter(c => active[c]);
+        container.replaceChildren();
+        present.forEach((color, i) => {
+            const item = document.createElement('div');
+            item.className = 'orbat-color-order-item';
+            const name = document.createElement('span');
+            name.className = 'orbat-fireteam-chip orbat-fireteam-chip--' + color;
+            name.textContent = colors[color] + ' (' + active[color] + ')';
+            item.append(name);
+            for (const [direction, offset, symbol] of [['Subir', -1, '↑'], ['Bajar', 1, '↓']]) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = symbol;
+                button.setAttribute('aria-label', direction + ' ' + colors[color]);
+                button.disabled = !present[i + offset];
+                button.addEventListener('click', () => {
+                    const next = moveOrbatColorGroup(colorOrder(card), present, color, offset);
+                    draftOrders.set(card, next);
+                    renderOrderControls(card);
+                    sortRows(card);
+                    container.querySelector(`[aria-label="${direction} ${colors[color]}"]`)?.focus();
+                });
+                item.append(button);
+            }
+            container.append(item);
+        });
+    }
     const sanitizeBbcode = text => String(text ?? '').replace(/[\[\]\r\n]/g, '').trim();
     function savedTeamTitles(card) {
         try {
@@ -45,7 +101,7 @@ function initializeEventOrbatMarkings(event) {
         target.replaceChildren();
         const titles = savedTeamTitles(card);
         const active = activeTeams(card, false);
-        const teamEntries = colorOrder.filter(color => active[color]);
+        const teamEntries = colorOrder(card, false).filter(color => active[color]);
         target.hidden = teamEntries.length === 0;
         for (const color of teamEntries) {
             const label = document.createElement('span');
@@ -64,7 +120,7 @@ function initializeEventOrbatMarkings(event) {
         const group = sanitizeBbcode(card.dataset.markingGroup).toUpperCase();
         const rows = rowsOf(card)
             .filter(row => row.dataset.markingNumber !== '' && row.dataset.markingNumber != null)
-            .sort((a, b) => colorOrder.indexOf(a.dataset.markingColor) - colorOrder.indexOf(b.dataset.markingColor)
+            .sort((a, b) => colorOrder(card, false).indexOf(a.dataset.markingColor) - colorOrder(card, false).indexOf(b.dataset.markingColor)
                 || Number(a.dataset.markingNumber) - Number(b.dataset.markingNumber));
         const colorFor = color => colors[color] ? color : 'white';
         const headerColor = colorFor(rows.find(row => row.dataset.markingColor !== 'white')?.dataset.markingColor || 'white');
@@ -79,7 +135,7 @@ function initializeEventOrbatMarkings(event) {
         });
         const teams = activeTeams(card, false);
         const titles = savedTeamTitles(card);
-        const teamNames = colorOrder.filter(color => teams[color] && titles[color])
+        const teamNames = colorOrder(card, false).filter(color => teams[color] && titles[color])
             .map(color => '[b][color=' + color + ']Equipo ' + colors[color]
                 + ': ' + sanitizeBbcode(titles[color]) + '[/color][/b]');
         return '[b][color=' + headerColor + ']' + header + '[/color][/b]' +
@@ -116,12 +172,13 @@ function initializeEventOrbatMarkings(event) {
         if (!container) return;
         container.querySelectorAll('[data-marking-mobile-team]').forEach(heading => heading.remove());
 
-        const totals = activeTeams(card, false);
+        const totals = activeTeams(card);
         const titles = savedTeamTitles(card);
         let previousColor = null;
 
         rowsOf(card).forEach(row => {
-            const color = colors[row.dataset.markingColor] ? row.dataset.markingColor : 'white';
+            const rawColor = editing(card) ? colorOf(row) : row.dataset.markingColor;
+            const color = colors[rawColor] ? rawColor : 'white';
             if (color === previousColor) return;
 
             const heading = document.createElement('div');
@@ -144,7 +201,7 @@ function initializeEventOrbatMarkings(event) {
                 const n = editing(card) ? numberOf(row) : row.dataset.markingNumber;
                 return n === '' || n == null ? Number.MAX_SAFE_INTEGER : Number(n);
             };
-            return colorOrder.indexOf(color(a)) - colorOrder.indexOf(color(b))
+            return colorOrder(card).indexOf(color(a)) - colorOrder(card).indexOf(color(b))
                 || toNumber(a) - toNumber(b)
                 || String(a.dataset.slotKey).localeCompare(String(b.dataset.slotKey));
         }).forEach(row => container.append(row));
@@ -153,6 +210,8 @@ function initializeEventOrbatMarkings(event) {
 
     function setEditor(card, enabled) {
         if (card.dataset.markingsEditable !== '1') return;
+        if (enabled) draftOrders.set(card, savedColorOrder(card));
+        else draftOrders.delete(card);
         card.classList.toggle('is-marking-editing', enabled);
         card.querySelector('[data-marking-edit]')?.setAttribute('aria-pressed', String(enabled));
         const button = card.querySelector('[data-marking-edit]');
@@ -175,6 +234,7 @@ function initializeEventOrbatMarkings(event) {
             );
         });
         refreshTeamFields(card);
+        renderOrderControls(card);
         renderTeamPreview(card);
         sortRows(card);
     }
@@ -245,7 +305,7 @@ function initializeEventOrbatMarkings(event) {
         card.querySelector('[data-marking-edit]')?.addEventListener('click', () => setEditor(card, true));
         card.querySelector('[data-marking-cancel]')?.addEventListener('click', () => restoreEditor(card));
         card.querySelectorAll('[data-marking-input-color]').forEach(select => {
-            select.addEventListener('change', () => refreshTeamFields(card));
+            select.addEventListener('change', () => { refreshTeamFields(card); renderOrderControls(card); });
         });
         renderTeamPreview(card);
         const showShareStatus = text => {
@@ -317,6 +377,7 @@ function initializeEventOrbatMarkings(event) {
                         items,
                         second_in_command: second,
                         color_team_titles: teamTitles,
+                        color_order: colorOrder(card),
                     }),
                 });
                 const data = await response.json();
@@ -338,6 +399,7 @@ function initializeEventOrbatMarkings(event) {
                 });
                 backOf(card).dataset.markingSecond = second || '';
                 backOf(card).dataset.markingTeamTitles = JSON.stringify(teamTitles);
+                backOf(card).dataset.markingColorOrder = JSON.stringify(colorOrder(card));
                 renderTeamPreview(card);
                 renderMobileTeamHeadings(card);
                 if (data.changed && data.updated_by) {
@@ -351,7 +413,7 @@ function initializeEventOrbatMarkings(event) {
                         front.dataset.orbatNormalFace = '';
                         card.querySelector(':scope > header')?.insertAdjacentElement('afterend', front);
                     }
-                    front.textContent = 'Última edición táctica: ' + data.updated_by + ' · ' + data.updated_at;
+                    front.textContent = 'Última edición de numeraciones y colores: ' + data.updated_by + ' · ' + data.updated_at;
                     if (card.classList.contains('is-marking-face')) front.hidden = true;
                 }
                 setEditor(card, false);
