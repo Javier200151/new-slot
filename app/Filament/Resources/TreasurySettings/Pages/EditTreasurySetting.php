@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\TreasurySettings\Pages;
 
 use App\Filament\Resources\TreasurySettings\TreasurySettingResource;
+use App\Filament\Pages\MarkTreasuryPayment;
+use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Enums\Width;
 
@@ -14,6 +16,12 @@ class EditTreasurySetting extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        return [];
+        return [
+            Action::make('registerPayments')
+                ->label('Marcar pago de cuota')
+                ->icon('heroicon-o-banknotes')
+                ->url(fn (): string => MarkTreasuryPayment::getUrl())
+                ->visible(fn (): bool => MarkTreasuryPayment::canAccess()),
+        ];
     }
 }

@@ -286,6 +286,7 @@ return [
                         'view' => 'Ver panel de Tesorería',
                         'update' => 'Modificar configuración de Tesorería',
                         'sync' => 'Probar conexión y ejecutar sincronizaciones',
+                        'register-payments' => 'Marcar pago de cuota',
                     ],
                 ],
             ],
