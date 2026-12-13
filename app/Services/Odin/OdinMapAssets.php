@@ -36,6 +36,12 @@ final class OdinMapAssets
         }
         try { $data = json_decode(file_get_contents($path), true, 16, JSON_THROW_ON_ERROR); }
         catch (\JsonException $error) { throw new InvalidArgumentException('mapa.json inválido.', 0, $error); }
+        return self::definition($data);
+    }
+
+    public static function definition(mixed $data): array
+    {
+        if (! is_array($data)) { throw new InvalidArgumentException('mapa.json inválido.'); }
         $bounds = $data['bounds'] ?? null;
         if (! is_array($bounds)) { throw new InvalidArgumentException('Faltan los límites del terreno.'); }
         $clean = [];

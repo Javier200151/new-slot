@@ -2,6 +2,8 @@
 
 return [
     'map_staging_directory' => storage_path('app/odin-map-staging'),
+    'map_archive_enabled' => (bool) env('ODIN_MAP_ARCHIVE_ENABLED', false),
+    'map_archive_prune_enabled' => (bool) env('ODIN_MAP_ARCHIVE_PRUNE_ENABLED', false),
     'archive_enabled' => (bool) env('ODIN_ARCHIVE_ENABLED', false),
     'archive_prune_enabled' => (bool) env('ODIN_ARCHIVE_PRUNE_ENABLED', false),
     'archive_min_free_mib' => (int) env('ODIN_ARCHIVE_MIN_FREE_MIB', 2048),

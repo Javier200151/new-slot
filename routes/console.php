@@ -60,3 +60,6 @@ Schedule::call(fn () => app(\App\Services\CommunityRouletteService::class)->refr
     ->everyTenSeconds()->name('community-roulette-lifecycle')->withoutOverlapping();
 
 Schedule::command('odin:archivo --aplicar')->everyFiveMinutes()->withoutOverlapping();
+
+// Cartography cache uses the same durable Windows archive. Legacy retirement is explicit only.
+Schedule::command('odin:mapas-archivo --aplicar')->everyFiveMinutes()->withoutOverlapping();
