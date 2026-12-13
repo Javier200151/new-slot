@@ -84,7 +84,7 @@ final class OdinPublicationController extends Controller
         $path = 'publications/'.$row->id.'.rpt';
         abort_unless($disk->exists($path), 404);
         return response()->stream(function () use ($disk, $path): void {
-            $stream = $disk->readStream($path);
+            $stream = \App\Services\Odin\OdinRptFile::open($disk->path($path));
             if (! is_resource($stream)) { return; }
             try { fpassthru($stream); } finally { fclose($stream); }
         }, 200, [
@@ -97,11 +97,13 @@ final class OdinPublicationController extends Controller
     private function publicRecording(string $token): object
     {
         abort_unless(OdinCatalog::canView(request()->user()) && config('odin.publication_enabled'), 404);
-        $row = DB::table('odin_links as l')->join('odin_publications as p', 'p.id', '=', 'l.publication_id')
+        $query = DB::table('odin_links as l')->join('odin_publications as p', 'p.id', '=', 'l.publication_id')
             ->join('odin_recordings as r', 'r.id', '=', 'p.recording_id')->where('r.is_hidden', false)
             ->where('l.token_hash', hash('sha256', $token))->whereNull('l.revoked_at')
             ->where(fn ($q) => $q->whereNull('l.expires_at')->orWhere('l.expires_at', '>', now()->utc()->format('Y-m-d H:i:s')))
-            ->first(['p.id', 'p.title']);
+            ;
+        if (\App\Services\Odin\OdinLaunchPolicy::strict()) { $query->where('r.policy_blocked', false); }
+        $row = $query->first(['p.id', 'p.title']);
         abort_unless($row, 404);
         return $row;
     }

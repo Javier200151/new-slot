@@ -425,17 +425,17 @@ function readArray(source) {
   return value();
 }
 
-function parseRPT(input){
+function createRptParser(){
   const found=new Map();
   let skipped=0;
   const vector=v=>Array.isArray(v)&&v.length>=2&&v.every(Number.isFinite);
   const batches={EVENT:"events",DETAIL:"details",CONTACTS:"contactBatches",MEDICAL:"medicalBatches",VEHICLE:"vehicleBatches"};
-  for(const line of input.split(/\r?\n/)){
+  function consume(line){
     // diag_log wraps the message in quotes and doubles its internal quotes.
     const wrapped=/"(ODIN .*)"\s*$/.exec(line);
     const message=wrapped?wrapped[1].replace(/""/g,'"'):line;
     const record=/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([\d-]+) (.*)$/.exec(message);
-    if(!record) continue;
+    if(!record) return;
     const [,kind,id,payload]=record;
     if(!found.has(id)) found.set(id,{id,players:new Map(),duration:0,events:[],details:[],contactBatches:[],medicalBatches:[],vehicleBatches:[],markerRows:[],closed:false,world:"Tanoa",range:300});
     const item=found.get(id);
@@ -449,13 +449,13 @@ function parseRPT(input){
       const size=Number(/\bsize=(\d+(?:\.\d+)?)/.exec(payload)?.[1]);
       item.worldSize=Number.isFinite(size)&&size>0?size:null;
       if(Number(range)>0&&Number(range)<=2000)item.range=Number(range);
-      continue;
+      return;
     }
     if(kind==="END"){
       const duration=Number(payload.split(/\s+/)[0]);
       if(Number.isFinite(duration)) item.duration=Math.max(item.duration,duration);
       item.closed=true;
-      continue;
+      return;
     }
     if(Object.hasOwn(batches,kind)){
       try{
@@ -465,7 +465,7 @@ function parseRPT(input){
         item[destination].push(itemData);
         item.duration=Math.max(item.duration,itemData[0]);
       }catch{skipped++;}
-      continue;
+      return;
     }
     try{
       const [stamp,pid,name,group,pos,dir,contacts,gear,medical,vision,vehicleData]=readArray(payload);
@@ -479,6 +479,7 @@ function parseRPT(input){
       item.duration=Math.max(stamp,item.duration);
     }catch{skipped++;}
   }
+  function finish(){
   const usable=[...found.values()].filter(item=>item.players.size);
 
   for(const item of usable){
@@ -523,6 +524,45 @@ function parseRPT(input){
     item.enemiesSeen=countEnemiesSeen(item);
   }
   return {usable,skipped};
+  }
+  return {consume,finish};
+}
+
+function parseRPT(input){
+  const parser=createRptParser();
+  let begin=0;
+  for(let end;(end=input.indexOf("\n",begin))!==-1;begin=end+1){
+    parser.consume(input.slice(begin,end).replace(/\r$/,""));
+  }
+  if(begin<input.length)parser.consume(input.slice(begin).replace(/\r$/,""));
+  return parser.finish();
+}
+
+// Feed the original parser by line, avoiding a second full copy of a large web RPT.
+async function parseWebRPT(response,task){
+  if(!response.body?.getReader)return parseRPT(await response.text());
+  const reader=response.body.getReader(),decoder=new TextDecoder(),parser=createRptParser();
+  let pending="",batch=0,skipLong=false;
+  try{
+    while(true){
+      if(task!==openTask){await reader.cancel();throw Error("ODIN selection changed");}
+      const {value,done}=await reader.read();
+      if(done)break;
+      pending+=decoder.decode(value,{stream:true});batch+=value.byteLength;
+      let begin=0,end;
+      while((end=pending.indexOf("\n",begin))!==-1){
+        if(!skipLong)parser.consume(pending.slice(begin,end).replace(/\r$/,""));
+        skipLong=false;begin=end+1;
+      }
+      pending=pending.slice(begin);
+      if(pending.length>1024*1024+2){pending="";skipLong=true;}
+      if(batch>=2*1024*1024){batch=0;await new Promise(resolve=>setTimeout(resolve,0));}
+    }
+    pending+=decoder.decode();
+    if(pending&&!skipLong)parser.consume(pending.replace(/\r$/,""));
+    if(task!==openTask)throw Error("ODIN selection changed");
+    return parser.finish();
+  }finally{reader.releaseLock();}
 }
 
 function buildMarkerTracks(rows){
@@ -2696,7 +2736,7 @@ async function webResponse(url,options={}){
   if(!target)throw Error("URL de ODIN inválida");
   const response=await fetch(target,{
     ...options,credentials:"same-origin",redirect:"error",cache:"no-store",
-    signal:AbortSignal.timeout(20000)
+    signal:AbortSignal.timeout(options.timeoutMs??20000)
   });
   if(!response.ok){
     const error=new Error("Error HTTP de ODIN");
@@ -2772,8 +2812,8 @@ async function openPublicPage(){
   try{
     const url=new URL(location.href);
     url.pathname=url.pathname.replace(/\/$/,"");
-    const content=await webResponse(url.pathname+"/contenido",{headers:{Accept:"text/plain"}});
-    const {usable}=parseRPT(await content.text());
+    const content=await webResponse(url.pathname+"/contenido",{headers:{Accept:"text/plain"},timeoutMs:300000});
+    const {usable}=await parseWebRPT(content,task);
     if(task!==openTask)return;
     if(usable.length!==1)throw Error("Grabación inválida");
     const [recording]=usable;
@@ -2802,10 +2842,22 @@ async function openEntry(index,stamp=null){
   $("status").textContent="Leyendo grabaci\u00f3n\u2026";
   try{
     if(entry.publicUrl){await openPublicPage();return;}
-    const response=entry.file?null:await webResponse(entry.contentUrl,{headers:{Accept:"text/plain"}});
+    let response=null;
+    if(!entry.file){
+      const deadline=Date.now()+10*60*1000;
+      do{
+        response=await webResponse(entry.contentUrl,{headers:{Accept:"text/plain"},timeoutMs:300000});
+        if(task!==openTask){await response.body?.cancel();return;}
+        if(response.status!==202)break;
+        await response.body?.cancel();
+        $("status").textContent="Cargando archivo… Recuperando del servidor dedicado.";
+        if(Date.now()>=deadline)throw Error("ODIN archive timeout");
+        await new Promise(resolve=>setTimeout(resolve,5000));
+        if(task!==openTask)return;
+      }while(true);
+    }
     const file=entry.file??(entry.archiveId?await response.blob():null);
-    const source=file?await readRPT(file):await response.text();
-    const {usable,skipped}=parseRPT(source);
+    const {usable,skipped}=file?parseRPT(await readRPT(file)):await parseWebRPT(response,task);
     if(task!==openTask)return;
     const recording=usable.find(item=>item.id===entry.id);
     if(!recording)throw Error("Missing session");
@@ -2822,7 +2874,7 @@ async function openEntry(index,stamp=null){
     if(Number.isFinite(stamp)){time=Math.max(0,Math.min(recording.duration,stamp));draw();}
     $("status").textContent=skipped?skipped+" l\u00edneas omitidas":"";
   }catch{
-    if(task===openTask)$("status").textContent="No se pudo abrir esta sesi\u00f3n ODIN.";
+    if(task===openTask)$("status").textContent="No se pudo abrir esta sesión ODIN. Si es histórica, comprueba el dedicado e inténtalo de nuevo.";
   }
 }
 

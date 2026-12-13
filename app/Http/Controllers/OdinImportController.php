@@ -106,6 +106,17 @@ final class OdinImportController extends Controller
         } catch (\DomainException $error) {
             throw ValidationException::withMessages(['rpt' => $error->getMessage()]);
         }
+        if ($serverImport && \App\Services\Odin\OdinLaunchPolicy::strict()) {
+            try {
+                $session = OdinRptFile::sessionStart($file->getRealPath(), $metadata['expected_session_id']);
+                app(\App\Services\Odin\OdinLaunchPolicy::class)->importLaunch((object) ['server_id'=>$server, 'source_profile'=>$metadata['source_profile']], $session);
+            } catch (\DomainException|\InvalidArgumentException $error) {
+                throw ValidationException::withMessages(['rpt' => $error->getMessage()]);
+            }
+        }
+        if (\App\Services\Odin\OdinArchive::enabled()) {
+            abort_unless(\App\Services\Odin\OdinArchive::room((int)$file->getSize()),507,'Espacio insuficiente para recibir ODIN.');
+        }
         $id = (string) Str::uuid();
         $disk = Storage::disk('odin');
         $path = 'imports/'.$id.'.rpt'; // Original bytes, possibly gzip; never public.

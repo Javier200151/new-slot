@@ -41,7 +41,7 @@ final class OdinCatalog
         abort_unless(self::canView($user), 404);
         $platforms = Platform::query()->get(['id', 'name'])->filter(fn (Platform $platform) => $platform->isArma3())->pluck('id')->all();
 
-        return DB::table('odin_recordings as r')
+        $query = DB::table('odin_recordings as r')
             ->join('odin_revisions as v', function ($join): void {
                 $join->on('v.id', '=', 'r.current_revision_id')->on('v.recording_id', '=', 'r.id');
             })
@@ -50,6 +50,8 @@ final class OdinCatalog
                 $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($platforms));
             })
             ->select(['r.id', 'r.operation_id', 'r.odin_session_id', 'r.is_hidden', 'v.id as revision_id', 'v.title', 'v.world_id', 'v.world_size_m', 'v.started_at', 'v.duration_seconds', 'v.closed']);
+        if (OdinLaunchPolicy::strict()) { $query->where('r.policy_blocked', false); }
+        return $query;
     }
 
     private function eventScope(array $platforms): Builder

@@ -78,7 +78,7 @@ if ($Verificar -or $FijarInicioImportacion) {
     }
     $settingsOk = $launchEnv['ODIN_LAUNCH_URL'] -ceq 'https://www.squadalpha.es/odin/api/v1/lanzamientos/resolver' -and
         $launchEnv['ODIN_LAUNCH_TOKEN'] -cmatch '^[0-9a-fA-F]{64}$' -and
-        $launchEnv['ODIN_LAUNCH_SERVER_ID'] -ceq 'operativos' -and $launchEnv['ODIN_LAUNCH_ON_ERROR'] -ceq 'record'
+        $launchEnv['ODIN_LAUNCH_SERVER_ID'] -ceq 'operativos' -and $launchEnv['ODIN_LAUNCH_ON_ERROR'] -cin @('record','skip')
     $privateFiles = @($runnerPath, $privateCollector, $configPath, $tokenPath)
     if ($cutoff) { $privateFiles += $cutoffPath }
     $privateOk = Test-Path -LiteralPath $storePath -PathType Container
@@ -122,6 +122,7 @@ if ($Verificar -or $FijarInicioImportacion) {
             DllActual = $dllOk
             DllSHA256 = $dllHash
             ConfiguracionDeLanzamientoPresente = $settingsOk
+            PoliticaEnError = $launchEnv['ODIN_LAUNCH_ON_ERROR']
             ServicioRecargadoTrasConfigurar = $serviceReloaded
             RecolectorActual = $collectorOk
             RutaRPTCorrecta = $sourceOk
@@ -231,7 +232,7 @@ $newEnvironment += @(
     'ODIN_LAUNCH_URL=https://www.squadalpha.es/odin/api/v1/lanzamientos/resolver'
     "ODIN_LAUNCH_TOKEN=$launchToken"
     'ODIN_LAUNCH_SERVER_ID=operativos'
-    'ODIN_LAUNCH_ON_ERROR=record'
+    'ODIN_LAUNCH_ON_ERROR=skip'
 )
 try {
     [void](New-ItemProperty -LiteralPath $registryPath -Name Environment -PropertyType MultiString -Value ([string[]]$newEnvironment) -Force)

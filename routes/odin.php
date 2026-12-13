@@ -46,3 +46,18 @@ Route::prefix('odin/mapa')->name('odin.maps.')->middleware('throttle:120,1,odin-
 Route::post('odin/api/v1/lanzamientos/resolver', [\App\Http\Controllers\OdinLaunchController::class, 'resolve'])
     ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
     ->middleware('throttle:120,1,odin-launch:')->name('odin.launches.resolve');
+
+// Windows initiates all transfers; never expose a Windows path or token to the browser.
+Route::prefix('odin/api/v1/archivo')->middleware('throttle:120,1,odin-archive:')
+    ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->group(function (): void {
+    Route::get('/trabajos',[\App\Http\Controllers\OdinArchiveController::class,'jobs']);
+    Route::get('/objetos/{id}',[\App\Http\Controllers\OdinArchiveController::class,'download'])->whereUuid('id');
+    Route::post('/objetos/{id}/confirmar',[\App\Http\Controllers\OdinArchiveController::class,'ack'])->whereUuid('id');
+    Route::post('/objetos/{id}/ausente',[\App\Http\Controllers\OdinArchiveController::class,'missing'])->whereUuid('id');
+    Route::post('/objetos/{id}/error',[\App\Http\Controllers\OdinArchiveController::class,'error'])->whereUuid('id');
+    Route::post('/objetos/{id}/recuperar',[\App\Http\Controllers\OdinArchiveController::class,'restore'])->whereUuid('id');
+    Route::post('/inventario',[\App\Http\Controllers\OdinArchiveController::class,'inventory']);
+    Route::post('/inventario/lote',[\App\Http\Controllers\OdinArchiveController::class,'batch']);
+    Route::post('/inventario/{session}/recibo',[\App\Http\Controllers\OdinArchiveController::class,'receipt'])->where('session','[0-9-]{1,96}');
+    Route::post('/sincronizado',[\App\Http\Controllers\OdinArchiveController::class,'synced']);
+});

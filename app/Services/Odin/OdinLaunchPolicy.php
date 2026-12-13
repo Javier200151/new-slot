@@ -14,6 +14,11 @@ use InvalidArgumentException;
 /** Laravel owns the launch ledger. The existing Mission Control payload is never modified. */
 final class OdinLaunchPolicy
 {
+    public static function strict(): bool
+    {
+        return (bool) config('odin.launch_enabled') && (bool) config('odin.require_web_policy');
+    }
+
     public static function profiles(): array
     {
         $profiles = config('odin.launch_profiles', []);
@@ -68,6 +73,15 @@ final class OdinLaunchPolicy
         catch (\Throwable) { throw new InvalidArgumentException('observed_at inválido.'); }
         if (! $time || $time->format('Y-m-d\TH:i:s') !== $m[1]) { throw new InvalidArgumentException('observed_at inválido.'); }
         return $time;
+    }
+
+    public static function sessionTime(string $id): ?CarbonImmutable
+    {
+        $start = OdinRptParser::startedAt($id);
+        if (!$start) { return null; }
+        $parts = explode('-', $id);
+        $ms = isset($parts[6]) && preg_match('/\A\d{1,3}\z/D', $parts[6]) ? (int) $parts[6] : 0;
+        return CarbonImmutable::parse($start, 'UTC')->addMilliseconds($ms);
     }
 
     /** Called only after final confirmation and successful preflight, immediately before dispatch. */
@@ -144,6 +158,19 @@ final class OdinLaunchPolicy
         }, 3);
     }
 
+    /** A confirmed stop ends the active web launch, but preserves its historical import authorization. */
+    public function stop(): void
+    {
+        if (! self::strict() || ($profile = self::missionControlProfile()) === null) { return; }
+        $server = (string) config('odin.server');
+        DB::transaction(function () use ($profile, $server): void {
+            self::lockScope($server);
+            $scope = DB::table('odin_launches')->where('server_id', $server)->where('profile', $profile);
+            (clone $scope)->where('state', 'pending')->update(['state' => 'cancelled']);
+            (clone $scope)->where('state', 'claimed')->whereNull('ended_at')->update(['ended_at' => CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u')]);
+        }, 3);
+    }
+
     /** Persist 200, 204 and 409 decisions per instance. Concurrent claims serialize per server. */
     public function resolve(array $input): array
     {
@@ -152,13 +179,16 @@ final class OdinLaunchPolicy
         $mission = self::mission($input['mission_name'], $world);
         $observed = self::time($input['observed_at'])->format('Y-m-d H:i:s.u');
         $newDecision = false;
-        $result = DB::transaction(function () use ($input, $id, $world, $mission, $observed, &$newDecision): array {
+        $blocked = false;
+        $result = DB::transaction(function () use ($input, $id, $world, $mission, $observed, &$newDecision, &$blocked): array {
             $newDecision = false;
+            $blocked = false;
             self::lockScope($input['server_id']);
             $existing = DB::table('odin_launch_instances')->where('id', $id)->first();
             if ($existing) {
                 if ($existing->server_id !== $input['server_id'] || $existing->profile !== $input['profile']
                     || $existing->mission !== $mission || $existing->world !== $world) { return [409, null]; }
+                if (self::strict() && (int) $existing->http_status === 204) { return [409, null]; }
                 return [(int) $existing->http_status, $existing->launch_id === null ? null : [
                     'instance_id' => $input['instance_id'], 'launch_id' => $existing->launch_id, 'enabled' => (bool) $existing->enabled,
                 ]];
@@ -173,7 +203,28 @@ final class OdinLaunchPolicy
                     && $row->mission === $mission && $row->world === $world)->values();
             $status = $candidates->count() > 1 ? 409 : ($candidates->count() === 1 ? 200 : 204);
             $launch = $status === 200 ? $candidates->first() : null;
-            if ($launch) {
+            if (self::strict()) {
+                // No autonomous recording on the managed server. Reuse a claimed launch
+                // only when it is still the newest non-cancelled request for the scope.
+                $scope = DB::table('odin_launches')->where('server_id', $input['server_id'])->where('profile', $input['profile']);
+                $latest = (clone $scope)->whereIn('state', ['pending', 'claimed'])
+                    ->orderByDesc('requested_at')->orderByDesc('id')->lockForUpdate()->first();
+                if ($status === 204 && $latest && $latest->state === 'claimed' && $latest->ended_at === null
+                    && $latest->mission === $mission && $latest->world === $world
+                    && $latest->requested_at <= $observed && $observed <= $now
+                    && CarbonImmutable::parse($latest->requested_at,'UTC')->addHours(24)->greaterThanOrEqualTo(CarbonImmutable::parse($now,'UTC'))) {
+                    $status = 200;
+                    $launch = $latest;
+                } elseif ($status === 204) {
+                    // The original DLL uses ODIN_LAUNCH_ON_ERROR for HTTP 409.
+                    $status = 409;
+                    $blocked = true;
+                }
+                if ($launch && $launch->state === 'pending') {
+                    (clone $scope)->where('state', 'claimed')->whereNull('ended_at')->update(['ended_at' => $now]);
+                }
+            }
+            if ($launch && $launch->state === 'pending') {
                 DB::table('odin_launches')->where('id', $launch->id)->update([
                     'state' => 'claimed', 'instance_id' => $id, 'claimed_at' => $now,
                 ]);
@@ -192,7 +243,7 @@ final class OdinLaunchPolicy
                 'instance_id' => $id, 'server_id' => $input['server_id'], 'profile' => $input['profile'],
                 'mission' => $mission, 'world' => $world, 'launch_id' => $body['launch_id'] ?? null,
                 'odin_enabled' => $body['enabled'] ?? null, 'http_status' => $status,
-                'result' => $status === 200 ? ($body['enabled'] ? 'record' : 'skip') : ($status === 204 ? 'autonomo' : 'ambiguo'),
+                'result' => $status === 200 ? ($body['enabled'] ? 'record' : 'skip') : ($status === 204 ? 'autonomo' : ($blocked ? 'bloqueado_sin_politica' : 'ambiguo')),
             ], 'odin-resolver');
         }
         return $result;
@@ -201,14 +252,29 @@ final class OdinLaunchPolicy
     /** Only an authenticated collector receipt with matching scope can use a launch UUID. */
     public function importLaunch(object $import, array $session): ?object
     {
-        if (($import->source_profile ?? null) === null) { return null; }
+        if (($import->source_profile ?? null) === null) {
+            if (self::strict() && ! empty($session['launch_id']) && DB::table('odin_launches')->where('id', $session['launch_id'])->where('enabled', false)->exists()) {
+                throw new InvalidArgumentException('La grabación está expresamente desautorizada por la política ODIN.');
+            }
+            return null;
+        }
         if ($session['launch_invalid'] ?? false) { throw new InvalidArgumentException('ODIN START contiene identificadores de lanzamiento incompatibles.'); }
         $id = $session['launch_id'] ?? null;
-        if ($id === null) { return null; }
+        if ($id === null) {
+            if (self::strict()) { throw new InvalidArgumentException('Grabación automática sin autorización de lanzamiento ODIN.'); }
+            return null;
+        }
         $launch = DB::table('odin_launches')->where('id', $id)->where('state', 'claimed')->where('enabled', true)->first();
         if (! $launch || $launch->server_id !== $import->server_id || $launch->collector_profile !== $import->source_profile
             || $launch->world !== strtolower((string) $session['world_id'])) {
             throw new InvalidArgumentException('El launch_id no corresponde a una grabación autorizada de este servidor, perfil y terreno.');
+        }
+        if (self::strict()) {
+            $start = self::sessionTime((string) ($session['id'] ?? ''));
+            if (!$start || $start->lessThan(CarbonImmutable::parse($launch->requested_at,'UTC')->subSeconds(2))
+                || ($launch->ended_at !== null && $start->greaterThan(CarbonImmutable::parse($launch->ended_at,'UTC')->addSeconds(2)))) {
+                throw new InvalidArgumentException('La sesión no pertenece al intervalo autorizado de lanzamiento.');
+            }
         }
         if ($launch->operation_id !== null && ! DB::table('events')->where('id', $launch->operation_id)
             ->where('activity_id', $launch->activity_id)->whereNull('deleted_at')->exists()) {

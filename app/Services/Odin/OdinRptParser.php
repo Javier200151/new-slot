@@ -9,11 +9,12 @@ use InvalidArgumentException;
 /** Extract only ODIN records, preserving diag_log quoting and order. */
 final class OdinRptParser
 {
-    public const MAX_BYTES = 128 * 1024 * 1024;
+    public const MAX_BYTES = 1024 * 1024 * 1024;
+    public const INLINE_MAX_BYTES = 128 * 1024 * 1024;
 
     public function parse(string $source, string $fallback = 'Evento ODIN'): array
     {
-        if (strlen($source) > self::MAX_BYTES) {
+        if (strlen($source) > self::INLINE_MAX_BYTES) {
             throw new InvalidArgumentException('El RPT supera el límite.');
         }
         $stream = fopen('php://temp', 'w+b');
@@ -25,7 +26,7 @@ final class OdinRptParser
     }
 
     /** Read incrementally; preserve the canonical record format of existing revisions. */
-    public function parseStream($stream, string $fallback = 'Evento ODIN', ?string $expectedId = null, int $maxBytes = self::MAX_BYTES): array
+    public function parseStream($stream, string $fallback = 'Evento ODIN', ?string $expectedId = null, int $maxBytes = self::INLINE_MAX_BYTES, ?string $spoolDirectory = null): array
     {
         $sessions = [];
         $missionName = null;
@@ -77,6 +78,7 @@ final class OdinRptParser
                     'world_id' => null, 'world_size_m' => null, 'started_at' => self::startedAt($id),
                     'duration_seconds' => 0.0, 'closed' => false, 'player_samples' => 0, 'content' => '',
                     'launch_id' => null, 'launch_invalid' => false, 'start_seen' => false,
+                    'buffer' => $spoolDirectory === null ? null : new OdinSessionBuffer($spoolDirectory),
                 ];
             }
             $s = &$sessions[$id];
@@ -131,13 +133,21 @@ final class OdinRptParser
                 }
             }
             // Canonical wrapper strips all unrelated RPT material (including paths/IPs).
-            $s['content'] .= '"ODIN '.$kind.' '.$id.' '.str_replace('"', '""', $payload)."\"\n";
+            $canonical = '"ODIN '.$kind.' '.$id.' '.str_replace('"', '""', $payload)."\"\n";
+            if ($s['buffer'] !== null) { $s['buffer']->append($canonical); }
+            else { $s['content'] .= $canonical; }
             unset($s);
         }
-        return ['sessions' => array_values(array_filter($sessions, fn ($s) => $s['player_samples'] > 0)), 'skipped' => $skipped];
+        $valid = array_values(array_filter($sessions, fn ($s) => $s['player_samples'] > 0));
+        foreach ($valid as &$session) {
+            if ($spoolDirectory === null) { unset($session['buffer']); }
+            else { $session['buffer']->finish(); unset($session['content']); }
+        }
+        unset($session);
+        return ['sessions' => $valid, 'skipped' => $skipped];
     }
 
-    private static function startedAt(string $id): ?string
+    public static function startedAt(string $id): ?string
     {
         $parts = explode('-', $id);
         if (count($parts) < 6) { return null; }

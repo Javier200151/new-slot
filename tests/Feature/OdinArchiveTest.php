@@ -1,0 +1,95 @@
+<?php
+namespace Tests\Feature;
+
+use App\Services\Odin\OdinArchive;
+use App\Services\Odin\OdinLaunchPolicy;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\Support\OdinPageFixture;
+use Tests\TestCase;
+
+final class OdinArchiveTest extends TestCase
+{
+    use OdinPageFixture;
+    private const API='/odin/api/v1/archivo';
+    private const TOKEN='archive-collector-test-token';
+    private function install(): void
+    {
+        $this->installOdinPage();
+        DB::statement('CREATE TABLE platforms (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE activities (id INTEGER PRIMARY KEY, platform_id INTEGER, deleted_at TEXT)');
+        DB::statement('CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, deleted_at TEXT)');
+        DB::statement("INSERT INTO platforms VALUES (1,'Arma 3')");
+        DB::statement('INSERT INTO activities VALUES (1,1,NULL)');
+        foreach(['2026_12_05_220000_create_odin_foundation','2026_12_07_160000_extend_odin_server_imports','2026_12_07_180000_add_odin_launch_policies','2026_12_08_190000_add_odin_recording_visibility','2026_12_13_120000_extend_odin_policy_lifecycle','2026_12_13_120100_create_odin_archive'] as $name){(require database_path('migrations/'.$name.'.php'))->up();}
+        config(['odin.archive_enabled'=>true,'odin.archive_prune_enabled'=>false,'odin.archive_min_free_mib'=>256,'odin.archive_cutoff_utc'=>'2026-12-08T14:35:44.0388115Z','odin.launch_enabled'=>true,'odin.require_web_policy'=>true,'odin.server'=>'operativos','odin.import_token_hash'=>hash('sha256',self::TOKEN),'odin.queue_connection'=>'sync','odin.max_expanded_rpt_kib'=>1048576]);
+        Storage::fake('odin');
+    }
+    private function headers(): array {return ['Accept'=>'application/json','Authorization'=>'Bearer '.self::TOKEN];}
+    private function launch(bool $enabled=true): string
+    {
+        $id=(string)Str::uuid();DB::table('odin_launches')->insert(['id'=>$id,'server_id'=>'operativos','profile'=>'operativos','collector_profile'=>'operativos','mission'=>'test','world'=>'altis','activity_id'=>1,'actor_id'=>1,'enabled'=>$enabled,'activity_default'=>$enabled,'state'=>'claimed','requested_at'=>'2026-12-11 20:00:00','expires_at'=>'2026-12-11 21:00:00','claimed_at'=>'2026-12-11 20:05:00','ended_at'=>'2026-12-12 03:00:00']);return $id;
+    }
+    private function upload(string $launch,int $minute=0): array
+    {
+        $id='2026-12-11-21-'.$minute.'-0-500-1234-1';
+        $plain="Mission name: Watchtower\nODIN START $id Altis 850 size=30720 launch_id=$launch\nODIN PLAYER $id [1,2,\"P\",\"G\",[1,2,3],[0,1,0],[]]\nODIN END $id 10 finished\n";
+        $receipt=$this->post('/odin/api/v1/importaciones/servidor',['rpt'=>UploadedFile::fake()->createWithContent('watchtower.rpt.gz',gzencode($plain)),'odin_session_id'=>$id,'profile'=>'operativos','mission_name'=>'Watchtower'],$this->headers())->assertAccepted()->assertJsonPath('estado','lista')->json();
+        return [$id,$receipt['id'],DB::table('odin_recordings')->where('odin_session_id',$id)->first()];
+    }
+    public function test_authenticated_inventory_recovers_missing_authorized_session_and_blocks_disabled_one(): void
+    {
+        $this->install();$launch=$this->launch();$scan=(string)Str::uuid();
+        $data=['session_id'=>'2026-12-11-21-0-0-500-1234-1','launch_id'=>$launch,'title'=>'Watchtower','sha256'=>str_repeat('a',64),'bytes'=>20,'world'=>'altis','scan_id'=>$scan];
+        $this->postJson(self::API.'/inventario',$data)->assertUnauthorized();
+        $this->postJson(self::API.'/inventario',$data,$this->headers())->assertOk()->assertJsonPath('upload',true);
+        $this->postJson(self::API.'/inventario',array_replace($data,['launch_id'=>$this->launch(false)]),$this->headers())->assertOk()->assertJsonPath('status','blocked')->assertJsonPath('upload',false);
+        $this->postJson(self::API.'/inventario',$data,$this->headers())->assertOk()->assertJsonPath('upload',true);
+        [$session,$import,$record]=$this->upload($launch);
+        $this->postJson(self::API.'/inventario/'.$session.'/recibo',['sha256'=>$data['sha256'],'import_id'=>$import],$this->headers())->assertNoContent();
+        $this->postJson(self::API.'/inventario',$data,$this->headers())->assertOk()->assertJsonPath('status','imported')->assertJsonPath('upload',false);
+        self::assertSame(1,DB::table('odin_recordings')->count());
+        $this->postJson(self::API.'/inventario',array_replace($data,['session_id'=>'2026-12-5-12-0-0-0-1-1']),$this->headers())->assertUnprocessable();
+    }
+    public function test_cache_retains_recent_and_unverified_then_restores_exact_older_revision_with_same_uuid(): void
+    {
+        $this->install();$launch=$this->launch();[,,$old]=$this->upload($launch,0);[,,$recent]=$this->upload($launch,1);
+        $archive=app(OdinArchive::class);self::assertSame(4,$archive->discover());
+        OdinArchive::settings();DB::table('odin_archive_settings')->update(['keep_recent'=>1]);
+        $oldObject=DB::table('odin_archive_objects')->where('kind','revision')->where('source_id',$old->current_revision_id)->first();
+        $recentObject=DB::table('odin_archive_objects')->where('kind','revision')->where('source_id',$recent->current_revision_id)->first();
+        $path=OdinArchive::relative($oldObject);$stored=Storage::disk('odin')->get($path);
+        $this->get(self::API.'/objetos/'.$oldObject->id)->assertUnauthorized();
+        $this->postJson(self::API.'/objetos/'.$oldObject->id.'/confirmar',['sha256'=>str_repeat('0',64),'bytes'=>$oldObject->bytes],$this->headers())->assertUnprocessable();
+        $this->postJson(self::API.'/objetos/'.$oldObject->id.'/confirmar',['sha256'=>$oldObject->sha256,'bytes'=>$oldObject->bytes],$this->headers())->assertNoContent();
+        $this->postJson(self::API.'/objetos/'.$recentObject->id.'/confirmar',['sha256'=>$recentObject->sha256,'bytes'=>$recentObject->bytes],$this->headers())->assertNoContent();
+        DB::table('odin_archive_objects')->update(['created_at'=>now()->subDays(2)]);
+        self::assertCount(1,$archive->prune(true));Storage::disk('odin')->assertExists($path); // feature switch is off
+        config(['odin.archive_prune_enabled'=>true]);self::assertCount(1,$archive->prune(true));Storage::disk('odin')->assertMissing($path);
+        Storage::disk('odin')->assertExists(OdinArchive::relative($recentObject));
+        $url='/odin/api/v1/partidas/'.$old->id.'/contenido';
+        $this->getJson('/odin/api/v1/partidas')->assertOk()->assertJsonCount(2,'data');
+        $this->getJson($url)->assertAccepted();$this->getJson($url)->assertAccepted();
+        self::assertSame(1,DB::table('odin_archive_objects')->whereNotNull('requested_at')->count());
+        $restore=self::API.'/objetos/'.$oldObject->id.'/recuperar';
+        $this->post($restore,['file'=>UploadedFile::fake()->createWithContent('bad.bin','bad')],$this->headers())->assertUnprocessable();
+        Storage::disk('odin')->assertMissing($path);
+        $this->post($restore,['file'=>UploadedFile::fake()->createWithContent('copy.bin',$stored)],$this->headers())->assertNoContent();
+        $response=$this->get($url)->assertOk();self::assertStringContainsString('ODIN PLAYER',$response->streamedContent());
+        self::assertSame($old->current_revision_id,DB::table('odin_recordings')->where('id',$old->id)->value('current_revision_id'));
+        self::assertCount(0,$archive->prune(true));
+        DB::table('odin_recordings')->where('id',$old->id)->update(['policy_blocked'=>true]);$this->get($url)->assertNotFound();
+    }
+    public function test_strict_upload_refuses_untagged_or_explicitly_disabled_before_persisting(): void
+    {
+        $this->install();$id='2026-12-11-21-0-0-500-1234-1';
+        foreach(['',' launch_id='.$this->launch(false)] as $tag){
+            $plain="ODIN START $id Altis 850$tag\nODIN PLAYER $id [1,2,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n";
+            $this->post('/odin/api/v1/importaciones/servidor',['rpt'=>UploadedFile::fake()->createWithContent('test.rpt.gz',gzencode($plain)),'odin_session_id'=>$id,'profile'=>'operativos'],$this->headers())->assertUnprocessable();
+        }
+        self::assertSame(0,DB::table('odin_imports')->count());self::assertSame([],Storage::disk('odin')->allFiles('imports'));
+    }
+}

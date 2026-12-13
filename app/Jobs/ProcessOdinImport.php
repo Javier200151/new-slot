@@ -18,6 +18,12 @@ final class ProcessOdinImport implements ShouldQueue
 
     public function __construct(public readonly string $importId)
     {
+        $this->timeout = max(90,min(600,(int)config('odin.job_timeout',90)));
+        $connection = config('odin.queue_connection') ?: config('queue.default');
+        if ($this->timeout > 90 && config('queue.connections.'.$connection.'.driver') === 'database'
+            && (int)config('queue.connections.'.$connection.'.retry_after') <= $this->timeout) {
+            throw new \RuntimeException('DB_QUEUE_RETRY_AFTER debe superar el timeout ODIN.');
+        }
         $this->onQueue(config('odin.queue', 'odin'));
         if (config('odin.queue_connection')) { $this->onConnection(config('odin.queue_connection')); }
     }

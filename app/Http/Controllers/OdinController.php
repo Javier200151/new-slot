@@ -52,12 +52,10 @@ final class OdinController extends Controller
     public function content(Request $request, OdinCatalog $catalog, string $uuid)
     {
         $row = $this->find($request, $catalog, $uuid);
-        $path = OdinCatalog::revisionPath($row->revision_id);
-        $disk = Storage::disk('odin');
-        abort_unless($disk->exists($path), 404);
-        return response()->stream(function () use ($disk, $path): void {
-            $stream = $disk->readStream($path);
-            if (! is_resource($stream)) { return; }
+        [$stream, $pending] = app(\App\Services\Odin\OdinArchive::class)->openRevision($row->revision_id);
+        if ($pending) { return response()->json(['estado'=>'cargando','mensaje'=>'Cargando archivo desde el dedicado…'],202)->header('Cache-Control','no-store')->header('Retry-After','5'); }
+        abort_unless(is_resource($stream),404);
+        return response()->stream(function () use ($stream): void {
             try { fpassthru($stream); } finally { fclose($stream); }
         }, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
