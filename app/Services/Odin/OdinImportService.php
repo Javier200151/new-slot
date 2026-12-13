@@ -16,6 +16,7 @@ final class OdinImportService
         if (! $changed) { return; }
         $disk = Storage::disk('odin');
         try {
+            if (OdinArchive::enabled() && !OdinArchive::room(min(OdinRptParser::MAX_BYTES,(int)config('odin.max_expanded_rpt_kib',131072)*1024))) { throw new RuntimeException('Espacio insuficiente para procesar ODIN.'); }
             $import = DB::table('odin_imports')->where('id', $id)->first();
             $path = 'imports/'.$id.'.rpt';
             $stream = OdinRptFile::open($disk->path($path));
@@ -23,7 +24,7 @@ final class OdinImportService
             try {
                 $result = $parser->parseStream($stream, $import->mission_name ?? 'Evento ODIN',
                     $import->expected_session_id ?? null,
-                    min(OdinRptParser::MAX_BYTES, (int) config('odin.max_expanded_rpt_kib', 131072) * 1024));
+                    min(OdinRptParser::MAX_BYTES, (int) config('odin.max_expanded_rpt_kib', 131072) * 1024), $disk->path('work'));
             } finally { fclose($stream); }
             if (! $result['sessions']) { throw new \InvalidArgumentException('El RPT no contiene muestras PLAYER válidas.'); }
             $messages = ['recordings' => [], 'warnings' => []];
@@ -57,7 +58,7 @@ final class OdinImportService
                         return;
                     }
                     $messages['recordings'][] = $r->id;
-                    $hash = hash('sha256', $s['content']);
+                    $hash = $s['buffer']->finish();
                     $same = DB::table('odin_revisions')->where('recording_id', $r->id)->where('sha256', $hash)->first();
                     if ($same) {
                         // Manual upload followed by an authenticated identical collector receipt.
@@ -71,9 +72,10 @@ final class OdinImportService
                     $current = $r->current_revision_id ? DB::table('odin_revisions')->where('id', $r->current_revision_id)->first() : null;
                     $status = 'ready';
                     if ($current) {
-                        $old = $disk->get(OdinCatalog::revisionPath($current->id));
-                        if (is_string($old) && str_starts_with($old, $s['content'])) { return; }
-                        if (! is_string($old) || ! OdinRptParser::extends($old, $s['content'])
+                        $old = $disk->path(OdinCatalog::revisionPath($current->id));
+                        $relation = $s['buffer']->compare($old);
+                        if ($relation === -1 || $relation === 0) { return; }
+                        if ($relation !== 1
                             || $s['player_samples'] < $current->player_samples
                             || $s['duration_seconds'] < (float) $current->duration_seconds
                             || ($current->closed && ! $s['closed'])) {
@@ -82,9 +84,10 @@ final class OdinImportService
                         }
                     }
                     $revision = (string) Str::uuid();
-                    if (! $disk->put(OdinCatalog::revisionPath($revision), $s['content'])) {
-                        throw new RuntimeException('No se pudo guardar la revisión');
-                    }
+                    $data = fopen($s['buffer']->path(), 'rb');
+                    try {
+                        if (! $disk->put(OdinCatalog::revisionPath($revision), $data)) { throw new RuntimeException('No se pudo guardar la revisión'); }
+                    } finally { fclose($data); }
                     DB::table('odin_revisions')->insert([
                         'id' => $revision, 'recording_id' => $r->id, 'import_id' => $import->id, 'sha256' => $hash,
                         'title' => $s['title'], 'world_id' => $s['world_id'], 'world_size_m' => $s['world_size_m'],

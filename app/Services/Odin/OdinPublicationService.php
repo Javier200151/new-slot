@@ -18,7 +18,7 @@ final class OdinPublicationService
         OdinRptFile::uploadHash($file, $max);
         $stream = OdinRptFile::open($file);
         if (! is_resource($stream)) { throw new InvalidArgumentException('No se pudo abrir la copia revisada.'); }
-        try { $result = (new OdinRptParser)->parseStream($stream, $title, $row->odin_session_id, $max); }
+        try { $result = (new OdinRptParser)->parseStream($stream, $title, $row->odin_session_id, $max, Storage::disk('odin')->path('work')); }
         finally { fclose($stream); }
         if (count($result['sessions']) !== 1 || $result['skipped'] !== 0 || $result['sessions'][0]['id'] !== $row->odin_session_id) {
             throw new InvalidArgumentException('La copia debe contener una única sesión revisada y válida.');
@@ -27,12 +27,13 @@ final class OdinPublicationService
         $id = (string) Str::uuid();
         $disk = Storage::disk('odin');
         $path = 'publications/'.$id.'.rpt';
-        if (! $disk->put($path, $session['content'])) { throw new \RuntimeException('No se pudo guardar la publicación.'); }
+        $data = fopen($session['buffer']->path(), 'rb');
+        try { if (! $disk->put($path, $data)) { throw new \RuntimeException('No se pudo guardar la publicación.'); } } finally { fclose($data); }
         try {
             DB::table('odin_publications')->insert([
                 'id' => $id, 'recording_id' => $row->id, 'revision_id' => $row->revision_id,
                 'approved_by' => $userId, 'title' => $title,
-                'sha256' => hash('sha256', $session['content']), 'created_at' => now(), 'updated_at' => now(),
+                'sha256' => $session['buffer']->finish(), 'created_at' => now(), 'updated_at' => now(),
             ]);
         } catch (\Throwable $error) { $disk->delete($path); throw $error; }
         return $id;

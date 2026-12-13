@@ -58,3 +58,5 @@ Schedule::command('changelog:notify-publications')->everyMinute()->withoutOverla
 // Complete/expire roulette rooms independently of event spectators and Reverb clients.
 Schedule::call(fn () => app(\App\Services\CommunityRouletteService::class)->refreshDueRooms())
     ->everyTenSeconds()->name('community-roulette-lifecycle')->withoutOverlapping();
+
+Schedule::command('odin:archivo --aplicar')->everyFiveMinutes()->withoutOverlapping();

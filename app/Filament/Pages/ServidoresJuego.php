@@ -496,6 +496,7 @@ class ServidoresJuego extends Page
                 // Do not decide from the number of players seen in a previous poll.
                 // The agent returns 409 hay_jugadores if confirmation is needed.
                 $client->command($server, $action, ['actor' => $actor, 'forzar' => $force]);
+                if ($server === 'operativos' && $action === 'parar') { app(\App\Services\Odin\OdinLaunchPolicy::class)->stop(); }
             }
 
             Cache::put($recentKey, true, now()->addSeconds(6));
@@ -508,7 +509,7 @@ class ServidoresJuego extends Page
                 ] + $auditContext);
             }
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. '.($odinLaunchId ? 'Política ODIN solicitada, pendiente de resolución del dedicado. ' : 'ODIN autónomo (política web no habilitada). ').'Consulta el estado del servidor.',
+                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. '.($odinLaunchId ? 'ODIN solicitado: '.($auditContext['odin_requested'] ? 'activado' : 'desactivado').'. Pendiente de confirmación del dedicado. ' : 'ODIN autónomo (política web no habilitada). ').'Consulta el estado del servidor.',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',

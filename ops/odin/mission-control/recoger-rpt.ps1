@@ -308,7 +308,12 @@ function Send-OdinSession($Client, [uri]$Endpoint, [string]$Profile, $Session) {
         $form.Add([Net.Http.StringContent]::new($Session.Id), 'odin_session_id')
         $form.Add([Net.Http.StringContent]::new($Profile, $odinUtf8), 'profile')
         $form.Add([Net.Http.StringContent]::new($Session.Mission, $odinUtf8), 'mission_name')
-        $payload = [Net.Http.ByteArrayContent]::new((Compress-OdinRpt ($Session.Records.ToString())))
+        $packed = if ($ArchivarEn) { (Get-OdinArchivePath $Session $ArchivarEn) + '.gz' } else { '' }
+        if ($packed -and [IO.File]::Exists($packed)) {
+            $payload = [Net.Http.StreamContent]::new([IO.File]::Open($packed, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read))
+        } else {
+            $payload = [Net.Http.ByteArrayContent]::new((Compress-OdinRpt ($Session.Records.ToString())))
+        }
         $payload.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new('application/gzip')
         $form.Add($payload, 'rpt', (Get-OdinReportStem $Session) + '.rpt.gz')
         $response = $Client.PostAsync($Endpoint, $form).GetAwaiter().GetResult()
@@ -340,6 +345,8 @@ if (-not $RutasLocales -and -not (Test-Path -LiteralPath $root -PathType Contain
 }
 $archive = $ArchivarEn -and -not $Listar
 $upload = -not $Listar -and (-not $ArchivarEn -or $SincronizarWeb)
+# The independent archive bridge owns uploads only after an administrator explicitly enables the marker.
+if ($archive -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'archivo-bridge-activo') -PathType Leaf)) { $upload = $false }
 $since = [datetime]::MinValue
 if ($upload -and !$InicioImportacionUtc) {
     throw 'La importacion web requiere fijar primero el inicio oficial en UTC.'
@@ -385,7 +392,7 @@ if ($upload) {
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
-    $client.Timeout = [TimeSpan]::FromSeconds(60)
+    $client.Timeout = [TimeSpan]::FromSeconds(300)
     $client.DefaultRequestHeaders.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $env:ODIN_IMPORT_TOKEN)
     $client.DefaultRequestHeaders.Accept.ParseAdd('application/json')
 }
