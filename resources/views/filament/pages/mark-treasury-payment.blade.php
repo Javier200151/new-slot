@@ -6,6 +6,7 @@
                 <div>
                     <h2>Registrar cuotas en Movimientos</h2>
                     <p>Selecciona los jugadores que han pagado. Se escribirá una fila por jugador en el Excel de Tesorería.</p>
+                    <p>Los pagos anteriores se insertan por fecha, sin cambiar su importe ni el concepto de los movimientos existentes. No edites Movimientos desde Google Sheets mientras registras un lote.</p>
                     @if(count($this->players))<small>Cuotas de referencia: {{ array_values($this->players)[0]['quarter'] }}</small>@endif
                 </div>
                 <button type="button" class="sqa-payment-secondary" wire:click="loadPlayers" wire:loading.attr="disabled">{{ $this->needsReview ? 'He revisado Movimientos · Recargar' : 'Actualizar jugadores' }}</button>

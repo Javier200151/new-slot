@@ -1,0 +1,7 @@
+[b]Tesorería · Corrección de fechas y registro cronológico de cuotas[/b]
+[list]
+[*]Lectura de fechas de Movimientos como números de serie y compatibilidad con fechas textuales españolas e ISO, sin confundir filas vacías con movimientos reales.
+[*]Los pagos anteriores al último movimiento se insertan en orden cronológico conservando los valores históricos, las fórmulas automáticas D/I y las validaciones de las filas preparadas.
+[*]Los errores de fecha indican la fila, la columna y el valor problemático. Si el historial no está ordenado o la estructura no permite una inserción segura, se evita la escritura.
+[*]Verificación de movimientos desplazados y de fórmulas tras cada lote, manteniendo las protecciones contra duplicados y los permisos existentes.
+[/list]

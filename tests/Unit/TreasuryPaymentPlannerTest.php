@@ -47,11 +47,92 @@ class TreasuryPaymentPlannerTest extends TestCase
         $this->plan([F::payment(29, ['confirm' => true, 'account' => 'PayPal'])]);
     }
 
-    public function test_historical_dates_do_not_overwrite_or_reorder_the_ledger(): void
+    public function test_historical_dates_insert_before_later_movements_without_overwriting_them(): void
     {
+        $plan = $this->plan([F::payment(4, ['date' => '2026-12-09']), F::payment(59)]);
+        self::assertSame(6, $plan['first']);
+        self::assertSame(8, $plan['last']);
+        self::assertSame([6, 8], array_column($plan['payments'], 'row'));
+        self::assertSame(F::movements()[5], $plan['history'][7]);
+        self::assertSame(['13/12/2026', 'Pago jugador', '029 | Mauro365'], $plan['data'][3]['values'][0]);
+        self::assertSame([['Pago cuota Mauro365']], $plan['data'][5]['values']);
+        self::assertSame("'Movimientos'!A6:C6", $plan['data'][0]['range']);
+        self::assertSame("'Movimientos'!J8:J8", $plan['data'][8]['range']);
+        $rows = [
+            [(new TreasuryPaymentPlanner)->dateSerial('2026-12-09'), 'Pago jugador', '004 | Aquiles87', 4, 'Cuota', '', 'Banco', 9, 9, 'Pago cuota de Aquiles87'],
+            F::movements()[5],
+            [(new TreasuryPaymentPlanner)->dateSerial('2026-12-13'), 'Pago jugador', '059 | Speirs', 59, 'Cuota', '', 'Banco', 9, 9, 'Pago cuota de Speirs'],
+        ];
+        self::assertTrue((new TreasuryPaymentPlanner)->verifiedPlan($rows, $plan));
+        $rows[1][9] = 'Concepto histórico alterado';
+        self::assertFalse((new TreasuryPaymentPlanner)->verifiedPlan($rows, $plan));
+    }
+
+    public function test_historical_insertion_preserves_expenses_empty_gaps_and_same_day_order(): void
+    {
+        $movements = F::movements();
+        $movements[6] = ['', '', '', '', '', '', '', '', 0, ''];
+        $movements[7] = ['14/12/2026', 'Gasto', '', '', 'Servidor', 'Banco', '', 179.90, 0, 'Servidor'];
+        $formulas = F::formulas();
+        foreach ([6, 7] as $i) {
+            foreach ([0, 1, 2, 4, 5, 6, 7, 9] as $col) {
+                $formulas[$i][$col] = $movements[$i][$col];
+            }
+        }
+        $plan = $this->plan([F::payment(4, ['date' => '2026-12-09']), F::payment(59, ['date' => '2026-12-13'])], $formulas, movements: $movements);
+        self::assertSame([6, 9], array_column($plan['payments'], 'row'));
+        self::assertSame($movements[5], $plan['history'][7]);
+        self::assertSame($movements[6], $plan['history'][8]);
+        self::assertSame($movements[7], $plan['history'][10]);
+        self::assertSame(10, $plan['last']);
+    }
+
+    public function test_existing_dates_accept_serial_short_year_spanish_and_iso_dates(): void
+    {
+        $planner = new TreasuryPaymentPlanner;
+        foreach ([$planner->dateSerial('2026-12-13'), '13/12/26', '13/12/2026', '13-12-26', '13.12.2026', '2026-12-13', '13/12/2026 10:00:00', '2026-12-13T10:00:00', "\u{00a0}13/12/26\u{00a0}"] as $date) {
+            $movements = F::movements();
+            $formulas = F::formulas();
+            $movements[5][0] = $formulas[5][0] = $date;
+            $plan = $this->plan([F::payment(4, ['date' => '2026-12-09'])], $formulas, movements: $movements);
+            self::assertSame(6, $plan['payments'][0]['row']);
+            self::assertSame($date, $plan['history'][7][0]);
+        }
+    }
+
+    public function test_empty_formula_rows_are_ignored_and_invalid_occupied_dates_name_the_row(): void
+    {
+        $movements = F::movements();
+        $movements[6] = [' ', '', '', '', '', '', '', '', 0, ''];
+        $plan = $this->plan([F::payment()], movements: $movements);
+        self::assertSame(7, $plan['first']);
+        $movements[5][0] = '31/02/2026';
         $this->expectException(TreasuryPaymentException::class);
-        $this->expectExceptionMessage('anterior al último movimiento');
-        $this->plan([F::payment(4, ['date' => '2026-12-12'])]);
+        $this->expectExceptionMessage('fila 6, columna A');
+        $this->plan([F::payment()], movements: $movements);
+    }
+
+    public function test_backdated_insertion_blocks_if_historical_input_is_formula_or_has_changed(): void
+    {
+        foreach (['=TODAY()', '14/12/2026'] as $value) {
+            $formulas = F::formulas();
+            $formulas[5][0] = $value;
+            try {
+                $this->plan([F::payment(4, ['date' => '2026-12-09'])], $formulas);
+                self::fail('Expected source check.');
+            } catch (TreasuryPaymentException $exception) {
+                self::assertStringContainsString('desplazar la fila 6', $exception->getMessage());
+            }
+        }
+    }
+
+    public function test_existing_disorder_is_not_silently_sorted(): void
+    {
+        $movements = F::movements();
+        $movements[5][0] = '01/12/2026';
+        $this->expectException(TreasuryPaymentException::class);
+        $this->expectExceptionMessage('desordenado cronológicamente (fila 6)');
+        $this->plan([F::payment(4, ['date' => '2026-12-01'])], movements: $movements);
     }
 
     public function test_stale_selector_and_repeated_player_are_rejected(): void
