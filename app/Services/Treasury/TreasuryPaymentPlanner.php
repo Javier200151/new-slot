@@ -19,24 +19,48 @@ class TreasuryPaymentPlanner
         return (int) (new DateTimeImmutable('1899-12-30'))->diff($parsed)->format('%a');
     }
 
-    private function existingDate(mixed $value): int
+    private function existingDate(mixed $value, ?int $row = null): int
     {
-        if (is_numeric($value) && (float) $value >= 36526 && (float) $value <= $this->dateSerial('2099-12-31')) {
-            return (int) floor((float) $value);
+        $text = is_scalar($value) ? trim((string) preg_replace('/[\s\x{00a0}\x{202f}]+/u', ' ', (string) $value)) : '';
+        if (is_numeric($text) && (float) $text >= $this->dateSerial('2000-01-01') && (float) $text < $this->dateSerial('2099-12-31') + 1) {
+            return (int) floor((float) $text);
         }
-        foreach (['!d/m/Y', '!j/n/Y', '!Y-m-d', '!d-m-Y'] as $format) {
-            $date = DateTimeImmutable::createFromFormat($format, trim((string) $value));
-            $errors = DateTimeImmutable::getLastErrors();
-            if ($date && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {
-                return $this->dateSerial($date->format('Y-m-d'));
+        // Text dates in the Spanish spreadsheet are day/month/year; never guess US order.
+        if (preg_match('/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4}|\d{2})(?: (?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/D', $text, $m)) {
+            $year = (int) $m[3];
+            if (strlen($m[3]) === 2) {
+                $year += 2000;
             }
+            $day = (int) $m[1];
+            $month = (int) $m[2];
+        } elseif (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/D', $text, $m)) {
+            [$year, $month, $day] = [(int) $m[1], (int) $m[2], (int) $m[3]];
         }
-        throw new TreasuryPaymentException('Hay un movimiento con fecha no válida. Revisa Movimientos antes de registrar pagos.');
+        if (isset($year) && $year >= 2000 && $year <= 2099 && checkdate($month, $day, $year)) {
+            $parsed = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $year, $month, $day));
+            return (int) (new DateTimeImmutable('1899-12-30'))->diff($parsed)->format('%a');
+        }
+        $label = $row === null ? '' : ' (Movimientos, fila '.$row.', columna A)';
+        $shown = $text === '' ? 'vacía' : '«'.substr($text, 0, 100).'»';
+        throw new TreasuryPaymentException('Fecha no válida'.$label.': '.$shown.'. Revisa esa celda antes de registrar pagos.');
     }
 
     private function blank(mixed $value): bool
     {
-        return $value === null || $value === '';
+        return $value === null || (is_string($value) && preg_match('/^\s*$/uD', $value) === 1);
+    }
+
+    private function emptyInputs(array $row): bool
+    {
+        return !array_filter(self::INPUTS, fn ($col) => !$this->blank($row[$col] ?? null));
+    }
+
+    private function sameCell(mixed $a, mixed $b): bool
+    {
+        if ($this->blank($a) && $this->blank($b)) {
+            return true;
+        }
+        return $a === $b || ((is_int($a) || is_float($a)) && (is_int($b) || is_float($b)) && (float) $a === (float) $b);
     }
 
     private function header(array $rows): int
@@ -63,12 +87,20 @@ class TreasuryPaymentPlanner
         $lastRow = $header + 1;
         $lastDate = 0;
         $existing = [];
+        $datedRows = [];
+        $previousDate = 0;
+        $outOfOrder = null;
         foreach (array_slice($movements, $header + 1, null, true) as $index => $row) {
-            if (!array_filter(self::INPUTS, fn ($col) => !$this->blank($row[$col] ?? null))) {
+            if ($this->emptyInputs($row)) {
                 continue;
             }
             $lastRow = $index + 1;
-            $date = $this->existingDate($row[0] ?? null);
+            $date = $this->existingDate($row[0] ?? null, $lastRow);
+            $datedRows[$lastRow] = $date;
+            if ($date < $previousDate && $outOfOrder === null) {
+                $outOfOrder = $lastRow;
+            }
+            $previousDate = $date;
             $lastDate = max($lastDate, $date);
             if (strcasecmp(trim((string) ($row[1] ?? '')), 'Pago jugador') === 0 && strcasecmp(trim((string) ($row[4] ?? '')), 'Cuota') === 0) {
                 $id = (int) ($row[3] ?? 0);
@@ -84,7 +116,7 @@ class TreasuryPaymentPlanner
                     }
                 }
                 if ($id <= 0 || $amount === null) {
-                    throw new TreasuryPaymentException('Hay un pago de cuota histórico sin ID o importe válido. Revisa Movimientos.');
+                    throw new TreasuryPaymentException('Hay un pago de cuota histórico sin ID o importe válido en Movimientos, fila '.$lastRow.'. Revisa esa fila.');
                 }
                 $existing[] = [$id, $date, trim((string) ($row[6] ?? '')), (int) round($amount * 100)];
             }
@@ -102,9 +134,6 @@ class TreasuryPaymentPlanner
                 throw new TreasuryPaymentException('Confirma expresamente el pago adicional o el estado no verificado de '.$player['nick'].'. Si no aparece la casilla, actualiza jugadores.');
             }
             $date = $this->dateSerial((string) ($payment['date'] ?? ''));
-            if ($date < $lastDate) {
-                throw new TreasuryPaymentException('La fecha de '.$player['nick'].' es anterior al último movimiento. Registra el pago histórico manualmente para conservar el orden.');
-            }
             $account = $payment['account'] ?? '';
             if (!in_array($account, ['Banco', 'PayPal'], true)) {
                 throw new TreasuryPaymentException('Selecciona Banco o PayPal para cada pago.');
@@ -123,11 +152,53 @@ class TreasuryPaymentPlanner
             $normalized[] = ['id' => $id, 'nick' => $player['nick'], 'selector' => $player['selector'], 'date' => $date, 'account' => $account, 'cents' => $cents];
         }
         usort($normalized, fn ($a, $b) => [$a['date'], $a['id']] <=> [$b['date'], $b['id']]);
+        // Preserve the relative order of historical rows (including empty gaps).
+        // Backdated payments go after all existing movements on the same date.
+        $insertions = [];
+        foreach ($normalized as $index => $payment) {
+            if ($payment['date'] < $lastDate && $outOfOrder !== null) {
+                throw new TreasuryPaymentException('Movimientos ya está desordenado cronológicamente (fila '.$outOfOrder.'). Revisa el orden antes de insertar un pago anterior.');
+            }
+            $before = $lastRow + 1;
+            foreach ($datedRows as $row => $date) {
+                if ($date > $payment['date']) {
+                    $before = $row;
+                    break;
+                }
+            }
+            $insertions[$before][] = $index;
+        }
+        $first = min(array_keys($insertions));
+        $last = $lastRow + count($normalized);
         $data = [];
-        foreach ($normalized as $index => &$payment) {
-            $row = $lastRow + 1 + $index;
+        $expected = [];
+        $history = [];
+        $destination = $first;
+        for ($source = $first; $source <= $lastRow + 1; $source++) {
+            foreach ($insertions[$source] ?? [] as $index) {
+                $payment = &$normalized[$index];
+                $payment['row'] = $destination;
+                $expected[$destination] = [$payment['date'], 'Pago jugador', $payment['selector'], $payment['id'], 'Cuota', '', $payment['account'], $payment['cents'] / 100, $payment['cents'] / 100, 'Pago cuota de '.$payment['nick']];
+                $destination++;
+                unset($payment);
+            }
+            if ($source <= $lastRow) {
+                $old = array_pad($movements[$source - 1] ?? [], 10, '');
+                $raw = $formulas[$source - 1] ?? [];
+                foreach (self::INPUTS as $col) {
+                    // Never replace an input formula or a changed source value with a literal.
+                    if (str_starts_with((string) ($raw[$col] ?? ''), '=') || !$this->sameCell($old[$col], $raw[$col] ?? null)) {
+                        throw new TreasuryPaymentException('No se puede desplazar la fila '.$source.': contiene una fórmula de entrada o ha cambiado. No se ha escrito nada.');
+                    }
+                }
+                $expected[$destination] = $old;
+                $history[$destination] = $old;
+                $destination++;
+            }
+        }
+        for ($row = $first; $row <= $last; $row++) {
             $prepared = $formulas[$row - 1] ?? [];
-            if (array_filter(self::INPUTS, fn ($col) => !$this->blank($prepared[$col] ?? null))) {
+            if ($row > $lastRow && (!$this->emptyInputs($prepared) || !$this->emptyInputs($movements[$row - 1] ?? []))) {
                 throw new TreasuryPaymentException('La fila '.$row.' no está vacía. No se ha escrito nada.');
             }
             foreach ([3, 8] as $col) {
@@ -135,13 +206,30 @@ class TreasuryPaymentPlanner
                     throw new TreasuryPaymentException('La fila '.$row.' no tiene las fórmulas D/I preparadas. Amplía la tabla de Movimientos antes de continuar.');
                 }
             }
-            $payment['row'] = $row;
-            $data[] = ['range' => "'Movimientos'!A{$row}:C{$row}", 'values' => [[$payment['date'], 'Pago jugador', $payment['selector']]]];
-            $data[] = ['range' => "'Movimientos'!E{$row}:H{$row}", 'values' => [['Cuota', '', $payment['account'], $payment['cents'] / 100]]];
-            $data[] = ['range' => "'Movimientos'!J{$row}:J{$row}", 'values' => [['Pago cuota de '.$payment['nick']]]];
+            $values = array_map(fn ($value) => $value ?? '', $expected[$row]); // RAW null would skip the cell instead of clearing it.
+            $data[] = ['range' => "'Movimientos'!A{$row}:C{$row}", 'values' => [array_slice($values, 0, 3)]];
+            $data[] = ['range' => "'Movimientos'!E{$row}:H{$row}", 'values' => [array_slice($values, 4, 4)]];
+            $data[] = ['range' => "'Movimientos'!J{$row}:J{$row}", 'values' => [[$values[9]]]];
         }
-        unset($payment);
-        return ['payments' => $normalized, 'data' => $data, 'first' => $lastRow + 1, 'last' => $lastRow + count($normalized)];
+        return ['payments' => $normalized, 'data' => $data, 'first' => $first, 'last' => $last, 'history' => $history];
+    }
+
+    /** Verify all affected rows, not just the newly registered payments. */
+    public function verifiedPlan(array $rows, array $plan): bool
+    {
+        foreach ($plan['history'] as $row => $expected) {
+            $actual = $rows[$row - $plan['first']] ?? [];
+            foreach (range(0, 9) as $col) {
+                if (!$this->sameCell($expected[$col] ?? null, $actual[$col] ?? null)) {
+                    return false;
+                }
+            }
+        }
+        $newRows = [];
+        foreach ($plan['payments'] as $payment) {
+            $newRows[] = $rows[$payment['row'] - $plan['first']] ?? [];
+        }
+        return $this->verified($newRows, $plan['payments']);
     }
 
     public function verified(array $rows, array $payments): bool

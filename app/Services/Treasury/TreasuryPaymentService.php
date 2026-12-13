@@ -42,7 +42,7 @@ class TreasuryPaymentService
 
     private function read(string $id, string $sheet, string $range, string $mode = 'UNFORMATTED_VALUE'): array
     {
-        return $this->sheets->readSpreadsheetValues($id, "'{$sheet}'!{$range}", $mode);
+        return $this->sheets->readSpreadsheetValues($id, "'{$sheet}'!{$range}", $mode, $sheet === 'Movimientos' ? 'SERIAL_NUMBER' : 'FORMATTED_STRING');
     }
 
     private function nickKey(string $nick): string
@@ -139,8 +139,8 @@ class TreasuryPaymentService
         $range = 'A'.$plan['first'].':J'.$plan['last'];
         // Detect changes since planning. The Sheets API has no compare-and-swap
         // against concurrent edits from the Google Sheets interface.
-        $target = $this->read($id, 'Movimientos', $range, 'FORMULA');
-        if ($target !== array_slice($formulas, $plan['first'] - 1, count($plan['payments']))) {
+        $freshFormulas = $this->read($id, 'Movimientos', 'A1:J', 'FORMULA');
+        if ($freshFormulas !== $formulas || $this->read($id, 'Movimientos', 'A1:J') !== $snapshot['movements']) {
             throw new TreasuryPaymentException('Las filas previstas han cambiado. Recarga antes de registrar.');
         }
         // Keep a short-lived receipt per payment before sending. If the HTTP
@@ -159,7 +159,16 @@ class TreasuryPaymentService
         try {
             $this->sheets->batchWriteSpreadsheetValues($id, $plan['data']);
             $rows = $this->read($id, 'Movimientos', $range);
-            if (!$this->planner->verified($rows, $plan['payments'])) {
+            $afterFormulas = $this->read($id, 'Movimientos', $range, 'FORMULA');
+            $beforeFormulas = array_slice($formulas, $plan['first'] - 1, $plan['last'] - $plan['first'] + 1);
+            foreach ($beforeFormulas as $index => $before) {
+                foreach ([3, 8] as $col) {
+                    if (($afterFormulas[$index][$col] ?? null) !== ($before[$col] ?? null)) {
+                        throw new TreasuryPaymentException('Una fórmula D/I ha cambiado tras la escritura.');
+                    }
+                }
+            }
+            if (!$this->planner->verifiedPlan($rows, $plan)) {
                 throw new TreasuryPaymentException('No coincide la verificación de los movimientos escritos.');
             }
         } catch (Throwable $exception) {

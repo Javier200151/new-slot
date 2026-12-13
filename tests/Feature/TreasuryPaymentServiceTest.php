@@ -130,6 +130,37 @@ class TreasuryPaymentServiceTest extends TestCase
         self::assertSame(1, $this->sheets->writes);
     }
 
+    public function test_backdated_payment_preserves_mauro_and_verifies_every_shifted_row(): void
+    {
+        $this->audit->shouldReceive('action')->once()->with('treasury.payments.registered', Mockery::type('array'));
+        $previous = $this->sheets->movements[5];
+        $formulas = $this->sheets->formulas;
+        $registered = $this->service->register([F::payment(4, ['date' => '2026-12-09'])]);
+        self::assertSame([6], array_column($registered, 'row'));
+        self::assertSame('004 | Aquiles87', $this->sheets->movements[5][2]);
+        self::assertSame($previous, $this->sheets->movements[6]);
+        foreach ([5, 6] as $i) {
+            self::assertSame($formulas[$i][3], $this->sheets->formulas[$i][3]);
+            self::assertSame($formulas[$i][8], $this->sheets->formulas[$i][8]);
+        }
+        self::assertSame(1, $this->sheets->writes);
+    }
+
+    public function test_invalid_historical_date_identifies_row_without_sending_any_write(): void
+    {
+        $this->sheets->movements[5][0] = '31/02/2026';
+        $this->sheets->formulas[5][0] = '31/02/2026';
+        try {
+            $this->service->register([F::payment()]);
+            self::fail('Expected invalid historical date.');
+        } catch (TreasuryPaymentException $exception) {
+            self::assertStringContainsString('fila 6, columna A', $exception->getMessage());
+            self::assertStringContainsString('31/02/2026', $exception->getMessage());
+            self::assertFalse($exception->uncertain);
+        }
+        self::assertSame(0, $this->sheets->writes);
+    }
+
     public function test_fresh_paid_state_is_rechecked_before_writing(): void
     {
         self::assertFalse($this->service->catalog()['players'][4]['paid']);
@@ -209,13 +240,16 @@ class FakeTreasuryPaymentSheets extends GoogleSheetsService
 
     public function hasCredentials(): bool { return true; }
 
-    public function readSpreadsheetValues(string $spreadsheetId, string $range, string $renderOption = 'UNFORMATTED_VALUE'): array
+    public function readSpreadsheetValues(string $spreadsheetId, string $range, string $renderOption = 'UNFORMATTED_VALUE', string $dateTimeRenderOption = 'FORMATTED_STRING'): array
     {
         $this->reads++;
         if ($spreadsheetId !== 'fixture-sheet') {
             throw new RuntimeException('Unexpected spreadsheet in isolated test.');
         }
         if (str_starts_with($range, "'Movimientos'!")) {
+            if ($dateTimeRenderOption !== 'SERIAL_NUMBER') {
+                throw new RuntimeException('Movimientos must request serial dates.');
+            }
             $rows = $renderOption === 'FORMULA' ? $this->formulas : $this->movements;
             if (preg_match('/!A(\d+):J(\d+)$/', $range, $matches)) {
                 return array_slice($rows, (int) $matches[1] - 1, (int) $matches[2] - (int) $matches[1] + 1);
@@ -254,8 +288,8 @@ class FakeTreasuryPaymentSheets extends GoogleSheetsService
             $changed[$index] = true;
         }
         foreach (array_keys($changed) as $index) {
-            $this->movements[$index][3] = (int) explode('|', $this->movements[$index][2])[0];
-            $this->movements[$index][8] = $this->movements[$index][7];
+            $this->movements[$index][3] = $this->movements[$index][2] === '' ? '' : (int) explode('|', $this->movements[$index][2])[0];
+            $this->movements[$index][8] = $this->movements[$index][1] === 'Pago jugador' ? $this->movements[$index][7] : 0;
         }
         ksort($this->movements);
     }

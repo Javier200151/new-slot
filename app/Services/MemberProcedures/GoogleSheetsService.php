@@ -70,6 +70,7 @@ class GoogleSheetsService
         string $spreadsheetId,
         string $range,
         string $renderOption = 'UNFORMATTED_VALUE',
+        string $dateTimeRenderOption = 'FORMATTED_STRING',
     ): array {
         $spreadsheetId = trim($spreadsheetId);
         if ($spreadsheetId === '') {
@@ -78,7 +79,7 @@ class GoogleSheetsService
 
         $this->assertCredentialsAvailable();
 
-        return $this->getValues($spreadsheetId, $range, $renderOption);
+        return $this->getValues($spreadsheetId, $range, $renderOption, $dateTimeRenderOption);
     }
 
     /**
@@ -727,13 +728,13 @@ class GoogleSheetsService
     }
 
     /** @return array<int, array<int, mixed>> */
-    private function getValues(string $spreadsheetId, string $range, string $renderOption): array
+    private function getValues(string $spreadsheetId, string $range, string $renderOption, string $dateTimeRenderOption = 'FORMATTED_STRING'): array
     {
         $path = '/spreadsheets/' . rawurlencode($spreadsheetId) . '/values/' . rawurlencode($this->a1Raw($range));
         $response = $this->client()->get($path, [
             'majorDimension' => 'ROWS',
             'valueRenderOption' => $renderOption,
-            'dateTimeRenderOption' => 'FORMATTED_STRING',
+            'dateTimeRenderOption' => $dateTimeRenderOption,
         ]);
 
         if (! $response->successful()) {
