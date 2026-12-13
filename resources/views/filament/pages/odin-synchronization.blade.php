@@ -16,7 +16,7 @@
                     <div><p class="text-sm text-gray-500">Recuperaciones pendientes</p><p class="text-xl font-semibold">{{ $state['requested'] }}</p></div>
                     <div><p class="text-sm text-gray-500">Copias por verificar</p><p class="text-xl font-semibold">{{ $state['waiting'] }}</p></div>
                 </div>
-                <div class="mt-4 flex flex-wrap gap-3"><x-filament::button wire:click="synchronize" wire:loading.attr="disabled">Comprobar grabaciones del dedicado</x-filament::button><p class="text-sm text-gray-500 self-center">{{ $state['local_mib'] }} MiB de objetos registrados en Linux. Nunca se borran originales de Windows.</p></div>
+                <div class="mt-4 flex flex-wrap gap-3"><x-filament::button wire:click="synchronize" wire:loading.attr="disabled">Comprobar grabaciones y cartografía del dedicado</x-filament::button><p class="text-sm text-gray-500 self-center">{{ $state['local_mib'] }} MiB de objetos registrados en Linux. Nunca se borran originales de Windows.</p></div>
             </x-filament::section>
             <x-filament::section>
                 <x-slot name="heading">Configuración de caché</x-slot>
@@ -30,6 +30,29 @@
                     <x-filament::button type="submit">Guardar configuración</x-filament::button>
                 </form>
             </x-filament::section>
+            @if($state['maps'])
+                <x-filament::section>
+                    <x-slot name="heading">Cartografía original en Windows</x-slot>
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                        @foreach(['terrains'=>'Terrenos','layers'=>'Texturas originales','cached'=>'Capas en caché Linux','cached_mib'=>'Caché cartográfica (MiB)','pending'=>'Descargas pendientes'] as $key=>$label)
+                            <div><p class="text-sm text-gray-500">{{ $label }}</p><p class="text-xl font-semibold">{{ $state['maps'][$key] }}</p></div>
+                        @endforeach
+                        <div><p class="text-sm text-gray-500">Limpieza de mapas</p><p>{{ $state['maps']['prune'] ? 'Activada' : 'Desactivada' }}</p></div>
+                    </div>
+                    <p class="mt-3 text-sm text-gray-500">Terrenos protegidos por las últimas grabaciones: {{ implode(', ', $state['maps']['recent_worlds']) ?: 'Ninguno' }}. Las texturas se comparten por identificador de terreno. Las copias anteriores y la cartografía personalizada están protegidas.</p>
+                    <div class="mt-3 max-h-96 overflow-auto space-y-3">
+                        @forelse($state['maps']['inventory'] as $terrain)
+                            <div wire:key="terrain-{{ $terrain->world }}" class="border-b border-gray-200 pb-2 dark:border-gray-700">
+                                <p class="font-medium">{{ $terrain->world }} · {{ $terrain->available ? 'Inventariado' : 'No localizado' }}</p>
+                                <p class="text-xs text-gray-500">{{ json_decode($terrain->definition,true)['credit'] ?? '' }} · {{ $terrain->seen_at }}</p>
+                                @foreach($state['maps']['assets']->get($terrain->world,[]) as $layer)
+                                    <p class="text-sm break-words">{{ \App\Services\Odin\OdinMapAssets::LAYERS[$layer->type]['label'] ?? $layer->type }} · {{ round($layer->bytes/1048576,2) }} MiB · {{ $layer->cached_at ? 'Caché Linux' : ($layer->requested_at ? 'Pendiente' : 'Original Windows / posible copia local') }} @if($layer->error)<span class="text-danger-500">{{ $layer->error }}</span>@endif</p>
+                                @endforeach
+                            </div>
+                        @empty<p>Todavía no se ha recibido un inventario de mapas.</p>@endforelse
+                    </div>
+                </x-filament::section>
+            @endif
             <x-filament::section>
                 <x-slot name="heading">Inventario de sesiones en Windows</x-slot>
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

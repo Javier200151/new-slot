@@ -39,10 +39,9 @@ final class OdinMapImport
     public function available(): array
     {
         $root = realpath($this->stagingRoot());
-        if (! $root || ! is_dir($root) || ! is_readable($root)) { return []; }
         $used = array_fill_keys(GameMap::query()->whereNotNull('odin_world_id')->pluck('odin_world_id')->all(), true);
         $options = [];
-        foreach (new \FilesystemIterator($root, \FilesystemIterator::SKIP_DOTS) as $entry) {
+        if ($root && is_dir($root) && is_readable($root)) foreach (new \FilesystemIterator($root, \FilesystemIterator::SKIP_DOTS) as $entry) {
             $world = $entry->getFilename();
             if (! $entry->isDir() || $entry->isLink() || ! OdinMapAssets::validWorld($world) || isset($used[$world])) { continue; }
             try {
@@ -52,6 +51,13 @@ final class OdinMapImport
                 $options[$world] = $name !== '' ? $world.' — '.$name : $world;
             } catch (InvalidArgumentException) {
                 // Invalid or incomplete original layers are not offered for selection.
+            }
+        }
+        if (OdinRemoteMaps::enabled()) {
+            foreach (OdinRemoteMaps::terrains()->where('available',true)->get() as $terrain) {
+                if(isset($used[$terrain->world])) continue;
+                $name=trim(explode('·',json_decode($terrain->definition,true)['credit']??'',2)[0]);
+                $options[$terrain->world]=$terrain->world.($name!==''?' — '.$name:'').' (Windows)';
             }
         }
         ksort($options, SORT_NATURAL | SORT_FLAG_CASE);
@@ -65,6 +71,10 @@ final class OdinMapImport
         }
         if (! array_key_exists($world, $this->available())) {
             throw new InvalidArgumentException('El terreno ya no está disponible. Actualiza la lista.');
+        }
+        if(OdinRemoteMaps::enabled() && OdinRemoteMaps::terrains()->where('world',$world)->where('available',true)->exists()){
+            $this->store($world,(int)$map->id,[],true);
+            return;
         }
         [$files] = $this->source($this->stagingRoot(), $world);
         $this->store($world, (int) $map->id, $files, true);

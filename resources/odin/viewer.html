@@ -1430,36 +1430,64 @@ function layersFor(key){
   });
 }
 async function readLocalMapLayers(key){
-  // Laravel serves the original mapa.json bounds and WebP layers from the existing Map object.
-  const response=await fetch("/odin/mapa/"+encodeURIComponent(key)+"/manifest.json",{headers:{Accept:"application/json"}});
+  // Read only the manifest; WebP files are requested when the selected layer is needed.
+  const response=await fetch("/odin/mapa/"+encodeURIComponent(key)+"/manifest.json",{headers:{Accept:"application/json"},credentials:"same-origin"});
   if(!response.ok)throw Error("No hay cartografía configurada para este terreno");
   const manifest=await response.json();
   if(!manifest.bounds||!Array.isArray(manifest.layers))throw Error("Capas locales no válidas");
-  bundledMapData[key]={bounds:manifest.bounds,credit:manifest.credit};
+  const {x,y,width,height}=manifest.bounds;
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0)throw Error("Límites cartográficos no válidos");
+  bundledMapData[key]={bounds:manifest.bounds,credit:manifest.credit,remote:true};
   return manifest.layers;
+}
+function textureWait(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(Error("Descarga cancelada"));return;}
+    const cancel=()=>{clearTimeout(timer);reject(Error("Descarga cancelada"));};
+    const timer=setTimeout(()=>{signal?.removeEventListener("abort",cancel);resolve();},ms);
+    signal?.addEventListener("abort",cancel,{once:true});
+  });
+}
+async function readBundledLayerFile(layer,signal){
+  const {bytes,url,world,type}=layer.asset;
+  let data;
+  if(bytes)data=base64ToBytes(bytes);
+  else{
+    const address=new URL(url,location.origin);
+    if(address.origin!==location.origin||address.pathname!=="/odin/mapa/"+encodeURIComponent(world)+"/capas/"+type)throw Error("Ruta de textura no válida");
+    const deadline=Date.now()+300000;
+    for(;;){
+      if(signal?.aborted)throw Error("Descarga cancelada");
+      const response=await fetch(address,{credentials:"same-origin",signal,headers:{Accept:"image/webp, application/json"}});
+      if(response.status===202){
+        if(Date.now()>=deadline)throw Error("El dedicado todavía no ha enviado la textura. Vuelve a consultar.");
+        await textureWait(5000,signal);continue;
+      }
+      if(!response.ok){
+        if(response.status===507)throw Error("No hay espacio suficiente en la caché del mapa.");
+        if(response.status===503)throw Error("La textura no está disponible en el dedicado en este momento.");
+        if(response.status===409)throw Error("La textura ha cambiado. Vuelve a consultar el mapa.");
+        throw Error("No se pudo cargar la textura.");
+      }
+      data=await response.blob();break;
+    }
+  }
+  return new File([data],world+"-"+type+".webp",{type:"image/webp"});
 }
 async function loadBundledMap(key){
   let definition=bundledMapData[key];
-  const assets=definition?.layers||(catalogPage||publicReplayPage?await readLocalMapLayers(key):[]);
+  const assets=definition&&!definition.remote&&definition.layers?definition.layers:(catalogPage||publicReplayPage?await readLocalMapLayers(key):[]);
   definition=bundledMapData[key];
-  const layers=await Promise.all(assets.map(async ({type,bytes,label,url})=>{
-    try{
-      let data;
-      if(bytes)data=base64ToBytes(bytes);
-      else{
-        const address=new URL(url,location.origin);
-        if(address.origin!==location.origin||!address.pathname.startsWith("/odin/mapa/"))return null;
-        const response=await fetch(address,{credentials:"same-origin"});
-        if(!response.ok)return null;
-        data=await response.blob();
-      }
-      const file=new File([data],key+"-"+type+".webp",{type:"image/webp"});
-      const image=await decodeMapImage(file);
-      return {key:"bundled-"+type,name:label||customLayerTypes[type],bundled:true,credit:definition.credit,
-        local:{file,image,bounds:definition.bounds,type}};
-    }catch{return null;}
-  }));
-  return layers.filter(Boolean);
+  return assets.flatMap(({type,bytes,label,url})=>{
+    if(!["orografia","satellite","relieve"].includes(type))return [];
+    if(!bytes){
+      try{const address=new URL(url,location.origin);
+        if(address.origin!==location.origin||address.pathname!=="/odin/mapa/"+encodeURIComponent(key)+"/capas/"+type)return [];
+      }catch{return [];}
+    }
+    return [{key:"bundled-"+type,name:label||customLayerTypes[type],bundled:true,credit:definition.credit,
+      asset:{type,bytes,url,world:key},local:{file:null,image:null,bounds:definition.bounds,type},loading:false,error:null}];
+  });
 }
 async function getBundledLayers(key){
   if(!Object.hasOwn(bundledMapData,key)&&!catalogPage&&!publicReplayPage)return [];
@@ -1480,6 +1508,36 @@ const legacyTanoa = {
 const tanoa=new Image();
 let mapKey="", mapVersion=0, mapInfo=null, mapLayers=[], mapLayer=null, mapLoading=false, bundledLayers=[];
 let tileLoads=0, tileRedraw=0;
+let textureRequest=null;
+function cancelTextureRequest(){
+  if(!textureRequest)return;
+  const task=textureRequest;textureRequest=null;
+  task.controller.abort();task.layer.loading=false;
+}
+function ensureSelectedTexture(){
+  const layer=mapLayer?.bundled?mapLayer:null;
+  if(textureRequest&&textureRequest.layer!==layer)cancelTextureRequest();
+  // Release previous large decoded WebP layers; retain only the selected texture in memory.
+  for(const other of bundledLayers){
+    if(other!==layer){other.local.file=null;other.local.image=null;}
+  }
+  if(!layer||layer.local.image||layer.loading||layer.error)return;
+  const task={layer,controller:new AbortController()};
+  textureRequest=task;layer.loading=true;
+  (async()=>{
+    try{
+      const file=await readBundledLayerFile(layer,task.controller.signal);
+      if(textureRequest!==task)return;
+      const image=await decodeMapImage(file);
+      if(textureRequest!==task)return;
+      layer.local.file=file;layer.local.image=image;
+    }catch(error){
+      if(textureRequest===task&&!task.controller.signal.aborted)layer.error=error.message||"No se pudo cargar la textura.";
+    }finally{
+      if(textureRequest===task){textureRequest=null;layer.loading=false;refreshMapLayers();}
+    }
+  })();
+}
 
 async function atlasMap(key){
   for(const host of atlasHosts){
@@ -1528,7 +1586,9 @@ async function selectMap(recording,retry=false){
     refreshMapLayers();
     return;
   }
-  if(key!==mapKey)bundledMapLoads.clear();
+  cancelTextureRequest();
+  for(const layer of bundledLayers){layer.local.file=null;layer.local.image=null;}
+  if(key!==mapKey||retry)bundledMapLoads.clear();
   const version=++mapVersion;
   mapKey=key;
   mapInfo=atlasMaps.get(key)||null;
@@ -1597,11 +1657,14 @@ function refreshMapLayers(){
     label.append(radio,layer.name);
     return label;
   }));
-  $("layer-status").textContent=bundledLayers.length?""
+  ensureSelectedTexture();
+  $("layer-status").textContent=mapLayer?.bundled&&mapLayer.error?mapLayer.error
+    :mapLayer?.bundled&&mapLayer.loading?"Cargando textura…"
+    :bundledLayers.length?""
     :mapLoading?(Object.hasOwn(bundledMapData,mapKey)?"Cargando texturas incluidas…":"Consultando Atlas…")
     :!mapInfo?"Atlas no ha devuelto capas para este terreno."
     :mapLayers.length===1?"Una textura disponible para este terreno.":"";
-  $("retry-atlas").hidden=mapLoading||!!mapInfo||bundledLayers.length>0;
+  $("retry-atlas").hidden=mapLayer?.bundled&&mapLayer.error?false:mapLoading||!!mapInfo||bundledLayers.length>0;
   const attribution=mapInfo?.attribution.replace(/<[^>]*>/g,"");
   $("map-credit").textContent=mapLayer?.bundled?mapLayer.credit
     :mapLayer?.local?"Imagen personalizada · "+mapLayer.local.file.name
@@ -1707,8 +1770,8 @@ function drawMap(project,origin,scale,w,h,dpr){
   ctx.rect(x,y,width,height);
   ctx.clip();
   if(mapLayer.local){
-    ctx.drawImage(mapLayer.local.image,x,y,width,height);
-    quality.textContent="";
+    if(mapLayer.local.image){ctx.drawImage(mapLayer.local.image,x,y,width,height);quality.textContent="";}
+    else quality.textContent=mapLayer.error||"Cargando textura…";
   }else{
     if(mapLayer.key===legacyTanoa.key&&tanoa.naturalWidth)ctx.drawImage(tanoa,x,y,width,height);
     const legacyQuality=drawTiles(mapLayer,bounds,project,origin,scale,w,h,dpr);
@@ -3107,8 +3170,8 @@ function mapScale(){
 }
 function mapResolution(layer){
   const detail=layer?.supplement||layer;
-  if(detail?.local)return Math.min(detail.local.image.naturalWidth/detail.local.bounds.width,
-    detail.local.image.naturalHeight/detail.local.bounds.height);
+  if(detail?.local)return detail.local.image?Math.min(detail.local.image.naturalWidth/detail.local.bounds.width,
+    detail.local.image.naturalHeight/detail.local.bounds.height):NaN;
   return detail?.pixels*2**detail?.max/Math.max(detail?.spanX,detail?.spanY);
 }
 function maximumZoom(){
@@ -3371,9 +3434,13 @@ async function makeReplayFile(encoded,id,key){
   const maps={};
   if(layers.length){
     const {bounds,credit}=bundledMapData[key];
-    maps[key]={bounds,credit,layers:await Promise.all(layers.map(async layer=>({
-      type:layer.local.type,label:layer.name,bytes:bytesToBase64(new Uint8Array(await layer.local.file.arrayBuffer()))
-    })))};
+    // Export portable replays with their original layers, without decoding every WebP into RAM.
+    const portableLayers=[];
+    for(const layer of layers){
+      const file=layer.local.file||await readBundledLayerFile(layer);
+      portableLayers.push({type:layer.local.type,label:layer.name,bytes:bytesToBase64(new Uint8Array(await file.arrayBuffer()))});
+    }
+    maps[key]={bounds,credit,layers:portableLayers};
   }
   const mapJson=JSON.stringify(maps).replaceAll("<","\\u003c");
   const html=viewerTemplate.replace(portableMarker,()=>portableMarker.replace("></",">"+encoded+"</"))

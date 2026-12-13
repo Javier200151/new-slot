@@ -79,6 +79,7 @@ class OdinSynchronization extends Page
             'waiting'=>(clone $objects)->whereNull('verified_at')->count(),
             'sessions'=>DB::table('odin_archive_inventory')->orderByDesc('seen_at')->orderByDesc('session_id')->limit(50)->get(),
             'errors'=>(clone $objects)->whereNotNull('error')->orderByDesc('updated_at')->limit(20)->get(),
-            'prune'=>(bool)config('odin.archive_prune_enabled')];
+            'prune'=>(bool)config('odin.archive_prune_enabled'),
+            'maps'=>\App\Services\Odin\OdinRemoteMaps::enabled()?app(\App\Services\Odin\OdinRemoteMaps::class)->status():null];
     }
 }

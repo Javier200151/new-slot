@@ -50,6 +50,9 @@ Route::post('odin/api/v1/lanzamientos/resolver', [\App\Http\Controllers\OdinLaun
 // Windows initiates all transfers; never expose a Windows path or token to the browser.
 Route::prefix('odin/api/v1/archivo')->middleware('throttle:120,1,odin-archive:')
     ->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)->group(function (): void {
+    Route::post('/mapas/inventario',[\App\Http\Controllers\OdinMapArchiveController::class,'inventory']);
+    Route::post('/mapas/{id}/recuperar',[\App\Http\Controllers\OdinMapArchiveController::class,'restore'])->whereUuid('id');
+    Route::post('/mapas/{id}/error',[\App\Http\Controllers\OdinMapArchiveController::class,'error'])->whereUuid('id');
     Route::get('/trabajos',[\App\Http\Controllers\OdinArchiveController::class,'jobs']);
     Route::get('/objetos/{id}',[\App\Http\Controllers\OdinArchiveController::class,'download'])->whereUuid('id');
     Route::post('/objetos/{id}/confirmar',[\App\Http\Controllers\OdinArchiveController::class,'ack'])->whereUuid('id');

@@ -62,10 +62,17 @@ final class OdinArchive
         if (Cache::add('odin:archive:discover',true,60)) { $this->discover(); $this->warmRecent(); }
         $objects=DB::table('odin_archive_objects')->where(fn($q)=>$q->whereNull('retry_at')->orWhere('retry_at','<=',now()));
         $columns=['id','kind','sha256','bytes'];
+        $mapJobs=[];
+        if (OdinRemoteMaps::enabled()) {
+            try { $mapJobs=app(OdinRemoteMaps::class)->jobs(); }
+            catch (\Throwable $e) { report($e); }
+        }
         return [
             'restore'=>(clone $objects)->whereNotNull('requested_at')->orderBy('requested_at')->limit(1)->get($columns),
             'backup'=>(clone $objects)->whereNull('verified_at')->whereNull('evicted_at')->orderBy('created_at')->limit(1)->get($columns),
             'verify'=>(clone $objects)->where(fn($q)=>$q->where('verified_at','<',now()->subHours(6))->orWhere(fn($x)=>$x->whereNull('verified_at')->whereNotNull('evicted_at')))->orderBy('verified_at')->limit(3)->get($columns),
+            'map_enabled'=>OdinRemoteMaps::enabled(),
+            'maps'=>$mapJobs,
             'sync_minutes'=>(int)$settings->sync_minutes,
             'sync_now'=>$settings->sync_requested_at!==null && ($settings->last_sync_at===null || $settings->sync_requested_at>$settings->last_sync_at),
         ];
@@ -133,7 +140,7 @@ final class OdinArchive
     }
     public function cacheBytes(): int
     {
-        return (int)DB::table('odin_archive_objects')->whereNull('evicted_at')->whereNotIn('recording_id',$this->recent())->sum('bytes');
+        return (int)DB::table('odin_archive_objects')->whereNull('evicted_at')->whereNotIn('recording_id',$this->recent())->sum('bytes') + app(OdinRemoteMaps::class)->historicalBytes();
     }
     public function canRestore(object $row): bool
     {
