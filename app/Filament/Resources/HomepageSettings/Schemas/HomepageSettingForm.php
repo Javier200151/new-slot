@@ -4,6 +4,9 @@ namespace App\Filament\Resources\HomepageSettings\Schemas;
 
 use App\Filament\Forms\BbcodeTextarea;
 use App\Models\Status;
+use App\Support\HomepageSectionOrder;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -17,6 +20,21 @@ class HomepageSettingForm
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
+            Section::make('Orden de las secciones de portada')
+                ->description('Arrastra las secciones o utiliza las flechas. La cabecera permanece arriba y el formulario de contacto y alistamiento siempre al final.')
+                ->schema([
+                    Repeater::make('section_order')
+                        ->label('Secciones')
+                        ->schema([Hidden::make('section')->required()])
+                        ->default(HomepageSectionOrder::normalize(null))
+                        ->itemLabel(fn (array $state): string => is_string($state['section'] ?? null) ? (HomepageSectionOrder::LABELS[$state['section']] ?? 'Sección') : 'Sección')
+                        ->addable(false)
+                        ->deletable(false)
+                        ->reorderable()
+                        ->reorderableWithButtons()
+                        ->columnSpanFull(),
+                ])
+                ->columnSpanFull(),
             Grid::make([
                 'default' => 1,
                 'lg' => 2,
