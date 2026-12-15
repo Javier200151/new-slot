@@ -107,6 +107,13 @@ class EditHomepageSetting extends EditRecord
         ];
     }
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data['section_order'] = \App\Support\HomepageSectionOrder::normalize($data['section_order'] ?? null);
+
+        return $data;
+    }
+
     /** Si se escribe otro enlace, respetarlo sin reemplazarlo al día siguiente. */
     protected function mutateFormDataBeforeSave(array $data): array
     {

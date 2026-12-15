@@ -1,7 +1,7 @@
 <section id="clip-awards-results" class="home-vods-section home-awards" aria-labelledby="home-awards-title">
     <div class="container">
         <header class="home-section-heading home-section-heading--compact">
-            <div><span class="section-label">Comunidad · Premios</span></div>
+            <div><span class="section-index">{{ $sectionNumber }}</span><span class="section-label">Comunidad · Premios</span></div>
             <div class="home-section-heading__copy">
                 <h2 id="home-awards-title">Clip del año {{ $clipYearContest->year }}</h2>
                 <p>Los cinco clips mejor valorados por la comunidad.</p>

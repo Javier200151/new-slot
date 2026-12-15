@@ -3483,3 +3483,9 @@ input:focus-visible {
 .home-awards__card .home-awards__score{color:var(--award-color);font-weight:700}
 @media(max-width:900px){.home-awards__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.home-awards__card{grid-column:auto}.home-awards__card--1{grid-column:1/-1}}
 @media(max-width:560px){.home-awards__grid{grid-template-columns:1fr}.home-awards__card{grid-column:auto}}
+
+/* Independent social blocks in the configurable homepage. */
+.home-social-section { padding-top: 64px; padding-bottom: 64px; }
+.home-social-section .instagram-feed,
+.home-social-section .google-photos-feed { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 680px) { .home-social-section { padding-top: 42px; padding-bottom: 42px; } }

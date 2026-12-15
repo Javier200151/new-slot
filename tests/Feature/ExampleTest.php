@@ -20,6 +20,7 @@ class ExampleTest extends TestCase
         Schema::create('homepage_settings', function (Blueprint $table): void {
             $table->id();
             $table->boolean('recruitment_open')->default(false);
+            $table->json('section_order')->nullable();
             $table->string('contact_email')->nullable();
             $table->string('instagram_url')->nullable();
             $table->string('x_url')->nullable();
@@ -146,7 +147,8 @@ class ExampleTest extends TestCase
             ->assertSee('Squad ALPHA en YouTube')
             ->assertSee('Servidor de Discord de Squad ALPHA')
             ->assertSee('Volver arriba ↑')
-            ->assertDontSee('id="clip-awards-results"', false);
+            ->assertDontSee('id="clip-awards-results"', false)
+            ->assertSeeInOrder(['id="inicio"', 'id="actualidad"', 'id="home-instagram"', 'id="home-photos"', 'id="vods"', 'id="alistamiento"'], false);
     }
     public function test_homepage_displays_five_ranked_visible_clips_from_last_completed_edition(): void
     {
@@ -184,7 +186,20 @@ class ExampleTest extends TestCase
         }
         $this->get('/')->assertOk()
             ->assertSee('Clip del año 2025')
+            ->assertSeeInOrder(['id="actualidad"', 'id="clip-awards-results"', 'id="home-instagram"', 'id="home-photos"', 'id="vods"', 'id="alistamiento"'], false)
             ->assertSeeInOrder(['1.º puesto', 'Finalista clip 1', '2.º puesto', 'Finalista clip 2', '3.º puesto', 'Finalista clip 3', '4.º puesto', 'Finalista clip 4', '5.º puesto', 'Finalista clip 5'])
             ->assertDontSee('Finalista clip 6')->assertDontSee('Finalista clip 7')->assertDontSee('Finalista clip 8');
+    }
+    public function test_homepage_respects_saved_order_and_keeps_contact_last(): void
+    {
+        DB::table('homepage_settings')->update(['section_order' => json_encode([
+            ['section' => 'vods'], ['section' => 'photos'], ['section' => 'news'],
+            ['section' => 'instagram'], ['section' => 'awards'], ['section' => 'contact'], ['section' => 'vods'],
+        ])]);
+        $this->get('/')->assertOk()
+            ->assertSee('href="#alistamiento"', false)
+            ->assertSee('href="#vods" class="scroll-indicator"', false)
+            ->assertSeeInOrder(['id="inicio"', 'id="vods"', 'id="home-photos"', 'id="actualidad"', 'id="home-instagram"', 'id="alistamiento"'], false)
+            ->assertDontSee('id="clip-awards-results"', false);
     }
 }

@@ -1,4 +1,6 @@
 @php
+    $homeSections = array_values(array_filter($settings->orderedSections(), fn ($section) => $section !== 'awards' || ($clipYearContest && $clipYearWinners->isNotEmpty())));
+    $sectionAnchors = ['news' => 'actualidad', 'awards' => 'clip-awards-results', 'instagram' => 'home-instagram', 'photos' => 'home-photos', 'vods' => 'vods'];
     $authModal = request()->query('modal') ?? old('auth_form');
 @endphp
 
@@ -113,7 +115,7 @@
                     @endguest
                 </div>
 
-                <a href="#actualidad" class="scroll-indicator">
+                <a href="#{{ $sectionAnchors[$homeSections[0]] }}" class="scroll-indicator">
                     <span>Conoce Squad ALPHA</span>
                     <span class="scroll-indicator__line"></span>
                 </a>
@@ -121,276 +123,33 @@
             </div>
         </section>
 
-        {{-- ACTUALIDAD / NEWSLETTER --}}
-        <section id="actualidad" class="home-news-section">
-            <div class="container">
-                <header class="home-section-heading">
-                    <div>
-                        <span class="section-index">01</span>
-                        <span class="section-label">Actualidad</span>
-                    </div>
-
-                    <div class="home-section-heading__copy">
-                        <h2>{{ $settings->news_title }}</h2>
-                        @if($settings->news_intro)
-                            <div class="bbcode-rich forum-rich">{!! \App\Support\BbcodeMarkup::render($settings->news_intro) !!}</div>
-                        @endif
-                    </div>
-
-                </header>
-
-                @if($news->isNotEmpty())
-                    <div class="home-news-grid">
-                        @foreach($news as $item)
-                            <article class="home-news-card {{ $loop->first ? 'home-news-card--featured' : '' }}">
-                                @if($item->image)
-                                    <div class="home-news-card__media">
-                                        <img src="{{ asset('storage/' . $item->image) }}" alt="{{ $item->title }}">
-                                    </div>
-                                @endif
-
-                                <div class="home-news-card__body">
-                                    <div class="home-news-card__meta">
-                                        <span>{{ str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT) }}</span>
-                                        @if($item->published_at)
-                                            <time datetime="{{ $item->published_at->toDateString() }}">
-                                                {{ $item->published_at->format('d · m · Y') }}
-                                            </time>
-                                        @endif
-                                    </div>
-
-                                    <h3>{{ $item->title }}</h3>
-
-                                    @if($item->excerpt)
-                                        <div class="bbcode-rich forum-rich">{!! \App\Support\BbcodeMarkup::render($item->excerpt) !!}</div>
-                                    @endif
-
-                                    @if($item->body)
-                                        <div class="home-news-card__content">
-                                            {!! \App\Support\BbcodeMarkup::render($item->body) !!}
-                                        </div>
-                                    @endif
-
-                                    @if($item->external_url)
-                                        <a href="{{ $item->external_url }}" target="_blank" rel="noopener noreferrer" class="home-text-link">
-                                            Ver publicación <span aria-hidden="true">↗</span>
-                                        </a>
-                                    @endif
-                                </div>
-                            </article>
-                        @endforeach
-                    </div>
-                @else
-                    <div class="home-empty-state">
-                        <span>ALPHA / NEWS</span>
-                        <p>La próxima novedad de la comunidad aparecerá aquí.</p>
-                    </div>
-                @endif
-
-                <div class="instagram-feed">
-                    <div class="instagram-feed__heading">
-                        <div>
-                            <span class="section-label">Instagram</span>
-                            <h3>Último en @squadalpha_es</h3>
-                        </div>
-
-                        <a
-                            class="social-link social-link--instagram instagram-feed__profile-link"
-                            href="{{ $settings->instagram_url ?: 'https://www.instagram.com/squadalpha_es/' }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            <span class="social-link__icon" aria-hidden="true">◎</span>
-                            Instagram
-                            <span aria-hidden="true">↗</span>
-                        </a>
-                    </div>
-
-                    @if($instagramPosts->isNotEmpty())
-                        <div class="instagram-grid">
-                            @foreach($instagramPosts as $post)
-                                <a
-                                    class="instagram-card"
-                                    href="{{ $post['permalink'] }}"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label="Abrir publicación de Instagram de Squad ALPHA"
-                                >
-                                    <div class="instagram-card__media">
-                                        @if($post['image'])
-                                            <img
-                                                src="{{ $post['image'] }}"
-                                                alt="{{ $post['caption'] ? \Illuminate\Support\Str::limit($post['caption'], 90) : 'Publicación de @squadalpha_es' }}"
-                                                loading="lazy"
-                                            >
-                                        @else
-                                            <div class="instagram-card__placeholder">@squadalpha_es</div>
-                                        @endif
-
-                                        <div class="instagram-card__overlay">
-                                            <span>◎</span>
-                                            <strong>{{ $post['media_type'] === 'VIDEO' ? 'REEL / VÍDEO' : ($post['media_type'] === 'CAROUSEL_ALBUM' ? 'CARRUSEL' : 'PUBLICACIÓN') }}</strong>
-                                        </div>
-                                    </div>
-
-                                    <div class="instagram-card__body">
-                                        @if($post['timestamp'])
-                                            <time datetime="{{ $post['timestamp']->toIso8601String() }}">
-                                                {{ $post['timestamp']->format('d/m/Y') }}
-                                            </time>
-                                        @endif
-
-                                        <p>
-                                            {{ $post['caption']
-                                                ? \Illuminate\Support\Str::limit($post['caption'], 135)
-                                                : 'Ver publicación de Squad ALPHA en Instagram.' }}
-                                        </p>
-                                    </div>
-                                </a>
-                            @endforeach
-                        </div>
-                    @else
-                        <div class="instagram-feed__fallback">
-                            <span>◎</span>
-                            <p>Sigue <strong>@squadalpha_es</strong> para ver las últimas publicaciones de la comunidad.</p>
-                            <a
-                                class="home-text-link"
-                                href="{{ $settings->instagram_url ?: 'https://www.instagram.com/squadalpha_es/' }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Abrir Instagram ↗
-                            </a>
-                        </div>
-                    @endif
-                </div>
-
-                <div class="google-photos-feed">
-                    <div class="google-photos-feed__heading">
-                        <div>
-                            <span class="section-label">Google Fotos</span>
-                            <h3>Últimas fotos de Squad ALPHA</h3>
-                        </div>
-
-                        <a
-                            class="home-text-link"
-                            href="{{ $googlePhotosAlbumUrl }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Ver álbum completo <span aria-hidden="true">↗</span>
-                        </a>
-                    </div>
-
-                    @if($googlePhotos->isNotEmpty())
-                        <div class="google-photos-grid">
-                            @foreach($googlePhotos as $photo)
-                                <a
-                                    class="google-photo-card"
-                                    href="{{ $googlePhotosAlbumUrl }}"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    aria-label="Abrir álbum FOTOS SQUAD ALPHA RRSS en Google Fotos"
-                                >
-                                    <img
-                                        src="{{ $photo['image'] }}"
-                                        alt="Foto reciente de Squad ALPHA"
-                                        loading="lazy"
-                                    >
-                                    <span class="google-photo-card__overlay">
-                                        <span aria-hidden="true">▣</span>
-                                        <strong>VER EN GOOGLE FOTOS ↗</strong>
-                                    </span>
-                                </a>
-                            @endforeach
-                        </div>
-                    @else
-                        <div class="google-photos-feed__fallback">
-                            <span aria-hidden="true">▣</span>
-                            <p>Las últimas fotos de Squad ALPHA están disponibles en nuestro álbum público.</p>
-                            <a
-                                class="home-text-link"
-                                href="{{ $googlePhotosAlbumUrl }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                            >
-                                Abrir Google Fotos ↗
-                            </a>
-                        </div>
-                    @endif
-                </div>
-            </div>
-        </section>
-
-        {{-- VODS DE STREAMERS --}}
-        <section id="vods" class="home-vods-section">
-            <div class="container">
-                <header class="home-section-heading home-section-heading--compact">
-                    <div>
-                        <span class="section-index">02</span>
-                        <span class="section-label">Comunidad en directo</span>
-                    </div>
-
-                    <div class="home-section-heading__copy">
-                        <h2>{{ $settings->streams_title }}</h2>
-                        @if($settings->streams_intro)
-                            <div class="bbcode-rich forum-rich">{!! \App\Support\BbcodeMarkup::render($settings->streams_intro) !!}</div>
-                        @endif
-                    </div>
-
-                    <a class="home-text-link" href="{{ route('streams.index') }}">
-                        Ver directos <span aria-hidden="true">→</span>
-                    </a>
-                </header>
-
-                @if($vods->isNotEmpty())
-                    <div class="vod-grid">
-                        @foreach($vods as $vod)
-                            <article class="vod-card">
-                                <a href="{{ $vod['url'] }}" target="_blank" rel="noopener noreferrer" class="vod-card__media">
-                                    @if($vod['thumbnail'])
-                                        <img src="{{ $vod['thumbnail'] }}" alt="{{ $vod['title'] }}" loading="lazy">
-                                    @else
-                                        <div class="vod-card__placeholder">
-                                            <span>{{ strtoupper($vod['platform'] ?: 'VOD') }}</span>
-                                            <strong>PLAY</strong>
-                                        </div>
-                                    @endif
-                                    <span class="vod-card__play" aria-hidden="true">▶</span>
-                                </a>
-
-                                <div class="vod-card__body">
-                                    <div class="vod-card__meta">
-                                        <span>{{ strtoupper($vod['platform'] ?: 'STREAM') }}</span>
-                                        @if($vod['published_at'])
-                                            <time>{{ $vod['published_at']->format('d/m/Y') }}</time>
-                                        @endif
-                                    </div>
-                                    <h3>{{ $vod['title'] }}</h3>
-                                    <p>{{ $vod['streamer'] }}</p>
-                                </div>
-                            </article>
-                        @endforeach
-                    </div>
-                @else
-                    <div class="home-empty-state home-empty-state--vods">
-                        <span>STREAM / ARCHIVE</span>
-                        <p>Cuando nuestros streamers guarden una retransmisión, sus últimos VODs aparecerán aquí.</p>
-                        <a class="home-text-link" href="{{ route('streams.index') }}">Ir a Directos →</a>
-                    </div>
-                @endif
-            </div>
-        </section>
-
-        @if($clipYearContest && $clipYearWinners->isNotEmpty())
-            @include('clips.partials.home-awards')
-        @endif
+        {{-- Secciones ordenables; la portada y el contacto permanecen fijos. --}}
+        @foreach($homeSections as $section)
+            @php($sectionNumber = str_pad((string) $loop->iteration, 2, '0', STR_PAD_LEFT))
+            @switch($section)
+                @case('news')
+                    @include('home.sections.news')
+                    @break
+                @case('awards')
+                    @include('clips.partials.home-awards')
+                    @break
+                @case('instagram')
+                    @include('home.sections.instagram')
+                    @break
+                @case('photos')
+                    @include('home.sections.photos')
+                    @break
+                @case('vods')
+                    @include('home.sections.vods')
+                    @break
+            @endswitch
+        @endforeach
 
         {{-- CONTACTO / ALISTAMIENTO --}}
         <section id="alistamiento" class="home-contact-section">
             <div class="container home-contact-layout">
                 <div class="home-contact-intro">
-                    <span class="section-index">03</span>
+                    <span class="section-index">{{ str_pad((string) (count($homeSections) + 1), 2, '0', STR_PAD_LEFT) }}</span>
                     <span class="section-label">Contacto</span>
 
                     <h2>

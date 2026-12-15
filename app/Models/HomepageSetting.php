@@ -31,6 +31,7 @@ class HomepageSetting extends Model
         'news_visible_status_ids',
         'streams_title',
         'streams_intro',
+        'section_order',
     ];
 
     protected function casts(): array
@@ -42,6 +43,7 @@ class HomepageSetting extends Model
             'discord_invite_expires_at' => 'datetime',
             'news_home_limit' => 'integer',
             'news_visible_status_ids' => 'array',
+            'section_order' => 'array',
         ];
     }
 
@@ -64,6 +66,16 @@ class HomepageSetting extends Model
     public function newsHomeLimit(): int
     {
         return max(1, min(6, (int) ($this->news_home_limit ?? 6)));
+    }
+
+    public function orderedSections(): array
+    {
+        return array_column(\App\Support\HomepageSectionOrder::normalize($this->section_order), 'section');
+    }
+
+    public function setSectionOrderAttribute(mixed $value): void
+    {
+        $this->attributes['section_order'] = json_encode(\App\Support\HomepageSectionOrder::normalize($value), JSON_THROW_ON_ERROR);
     }
 
     public static function current(): self
