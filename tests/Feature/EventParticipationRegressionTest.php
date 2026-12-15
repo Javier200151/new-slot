@@ -201,6 +201,38 @@ class EventParticipationRegressionTest extends TestCase
         $this->assertDatabaseCount('event_slots', 0);
     }
 
+    public function test_manager_can_add_unassigned_member_to_reserve_once(): void
+    {
+        $this->insertVerifiedUser(12, 'Manager');
+        $manager = User::findOrFail(12);
+        $manager->setRelation('roles', collect([(new \App\Models\Role())->forceFill(['name' => 'admin', 'guard_name' => 'web'])]));
+        \Illuminate\Support\Facades\Notification::fake();
+        $url = route('events.slots.manage', [1, '__reservation__']);
+        $payload = ['action' => 'assign', 'assignee_type' => 'user', 'assignee_id' => 10];
+        $this->actingAs($manager)->patchJson($url, $payload)->assertOk();
+        $this->patchJson($url, $payload)->assertOk();
+        $this->assertDatabaseCount('event_reservations', 1);
+        $this->assertDatabaseCount('event_slots', 0);
+        $this->assertDatabaseCount('event_slot_history', 1);
+        $this->assertDatabaseHas('event_slot_history', ['user_id' => 10, 'action' => 'reserved', 'to_slot_key' => '__reservation__', 'changed_by_user_id' => 12]);
+    }
+
+    public function test_manager_reserve_assignment_rejects_disabled_type_and_occupied_member(): void
+    {
+        $this->insertVerifiedUser(12, 'Manager');
+        $manager = User::findOrFail(12);
+        $manager->setRelation('roles', collect([(new \App\Models\Role())->forceFill(['name' => 'admin', 'guard_name' => 'web'])]));
+        $url = route('events.slots.manage', [1, '__reservation__']);
+        $payload = ['action' => 'assign', 'assignee_type' => 'user', 'assignee_id' => 10];
+        DB::table('activity_types')->where('id', 1)->update(['uses_reservations' => false]);
+        $this->actingAs($manager)->patchJson($url, $payload)->assertUnprocessable();
+        DB::table('activity_types')->where('id', 1)->update(['uses_reservations' => true]);
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))->assertOk();
+        $this->actingAs($manager)->patchJson($url, $payload)->assertUnprocessable();
+        $this->assertDatabaseCount('event_reservations', 0);
+        $this->assertDatabaseHas('event_slots', ['user_id' => 10, 'slot_key' => 'slot-alpha-1']);
+    }
+
     public function test_existing_occupant_can_change_slot_without_override(): void
     {
         $this->insertVerifiedUser(11, 'Reserved User');

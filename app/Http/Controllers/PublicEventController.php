@@ -1599,6 +1599,27 @@ class PublicEventController extends Controller
         */
 
         if ($slotKey === self::RESERVATION_SLOT) {
+            if ($validated['action'] === 'assign') {
+                $candidate = User::query()->with('status')->find($validated['assignee_id']);
+                $type = $lockedEvent->activity?->activityType;
+                if ($validated['assignee_type'] !== 'user' || ! $candidate || ! $type?->usesReservations()
+                    || ! OrbatAssignmentAccess::canAssignUser($manager, $lockedEvent, $candidate)
+                    || ! $type->allowsReservationStatus($candidate->status_id, $candidate->status?->name)
+                    || ! $type->allowsParticipationStatus($candidate->status_id)
+                    || app(RecruitmentOfficialEventEligibilityService::class)->hasPendingReserveRetutoring($candidate)
+                    || EventSlot::query()->where('event_id', $lockedEvent->id)->where('user_id', $candidate->id)->exists()) {
+                    throw ValidationException::withMessages(['slot' => 'No puedes añadir este usuario a reserva.']);
+                }
+                $reservation = EventReservation::query()->firstOrCreate(
+                    ['event_id' => $lockedEvent->id, 'user_id' => $candidate->id], ['created_by' => $manager->id]);
+                if ($reservation->wasRecentlyCreated) {
+                    $this->recordReservationMovement($lockedEvent, $candidate->id, $manager->id, false, true);
+                    if ($candidate->id !== $manager->id) {
+                        $candidate->notify(new EventSlotChangedNotification(event: $lockedEvent, action: 'assigned', changedBy: $manager, toSlotName: 'Reserva'));
+                    }
+                }
+                return ['action' => 'assign', 'slot_key' => self::RESERVATION_SLOT, 'message' => "{$candidate->nick} está en reserva."];
+            }
             return $this->moveSlotToReservation($lockedEvent, $manager, $validated);
         }
 

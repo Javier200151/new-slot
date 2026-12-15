@@ -6463,3 +6463,21 @@ a.event-comment__author:hover {
 .event-reservation-warning__names { max-height: 12rem; overflow: auto; padding-left: 1.5rem; }
 
 [data-reservation-warning-dialog] footer { flex-wrap: wrap; }
+
+/* ORBAT contextual manager actions */
+.event-orbat-context-trigger { display:none; background:transparent; color:inherit; border:0; cursor:pointer; padding:2px 6px; font-size:1.15rem; }
+.event-orbat-context-menu, .event-orbat-context-picker { background:#0a0f16; color:var(--text,#eee); border:1px solid #49515d; border-radius:8px; padding:6px; box-shadow:0 12px 36px #000b; }
+.event-orbat-context-menu { position:fixed; z-index:10000; min-width:190px; max-width:calc(100vw - 8px); }
+.event-orbat-context-menu strong { display:block; padding:7px 10px; color:var(--primary,#f59e0b); overflow-wrap:anywhere; }
+.event-orbat-context-menu button, .event-orbat-context-picker button { display:block; width:100%; text-align:left; color:inherit; background:transparent; border:0; border-radius:4px; padding:9px 12px; cursor:pointer; font:inherit; }
+.event-orbat-context-menu button:hover, .event-orbat-context-menu button:focus-visible, .event-orbat-context-picker button:hover { background:#273140; color:#f59e0b; }
+.event-orbat-context-picker { width:min(480px,calc(100vw - 24px)); padding:16px; }
+.event-orbat-context-picker::backdrop { background:#000b; }
+.event-orbat-context-picker input { width:100%; box-sizing:border-box; background:#151b25; color:inherit; border:1px solid #49515d; padding:9px; margin:8px 0; }
+.event-orbat-context-list { max-height:50vh; overflow:auto; }
+
+/* Touch-first devices get the explicit context button; desktop uses right click. */
+@media (hover: none) and (pointer: coarse) {
+    .event-orbat-context-trigger { display:inline-flex; align-items:center; justify-content:center; min-width:32px; min-height:32px; }
+    .event-reservations__manager-note { display:flex; align-items:center; gap:4px; }
+}
