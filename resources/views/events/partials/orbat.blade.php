@@ -257,6 +257,7 @@
                                                     data-occupant-user-id="{{ $assignment?->user_id }}"
                                                     data-occupant-ally-id="{{ $assignment?->ally_id }}"
                                                     data-occupant-name="{{ $occupantName }}"
+                                                    data-context-slot-name="{{ $group['name'] ?? 'Grupo' }} · {{ $slot['name'] ?? 'Slot' }}"
                                                 @endif
                                             >
                                                 <div class="event-orbat__slot-info">
@@ -295,6 +296,8 @@
                                                                 data-user-id="{{ $assignment->user->id }}"
                                                                 data-user-name="{{ $assignment->user->nick }}"
                                                                 data-source-slot-key="{{ $slotKey }}"
+                                                                data-orbat-context-player
+                                                                @if(($event->activity?->activityType?->usesReservations() ?? false) && ($event->activity?->activityType?->allowsReservationStatus($assignment->user->status_id, $assignment->user->status?->name) ?? false)) data-context-can-reserve @endif
                                                             >
                                                                 <span
                                                                     class="event-orbat__drag-handle"
@@ -310,6 +313,7 @@
                                                                     style="--member-group-color: {{ $assignment->occupantStatusColor() }};"
                                                                 />
 
+                                                                <button type="button" class="event-orbat-context-trigger" data-orbat-context-open draggable="false" aria-label="Opciones de {{ $assignment->user->nick }}" title="Opciones del jugador">⋯</button>
                                                                 @if($slot['is_owned_by_user'])
                                                                     <form
                                                                         method="POST"

@@ -989,6 +989,112 @@ document.addEventListener('DOMContentLoaded', () => {
     |--------------------------------------------------------------------------
     */
 
+    // Context actions use the same permission-aware fragments and PATCH endpoint as drag/drop.
+    const contextFreeSlots = () => [...document.querySelectorAll('.event-orbat__slot[data-orbat-slot]')]
+        .filter(slot => !slot.classList.contains('is-occupied') && !slot.dataset.occupantUserId && !slot.dataset.occupantAllyId);
+    let contextMenu = null;
+    const closeContextMenu = () => { contextMenu?.remove(); contextMenu = null; };
+    const contextButton = (label, callback) => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = label;
+        button.addEventListener('click', callback);
+        return button;
+    };
+    const contextPicker = (title, items, onChoose) => {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'event-orbat-context-picker';
+        const heading = document.createElement('h3'); heading.textContent = title;
+        const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Buscar…'; search.setAttribute('aria-label', 'Buscar');
+        const list = document.createElement('div'); list.className = 'event-orbat-context-list';
+        const render = () => {
+            const filtered = items.filter(item => normalizeAssigneeSearch(item.label).includes(normalizeAssigneeSearch(search.value)));
+            list.replaceChildren(...filtered.map(item => contextButton(item.label, async () => {
+                dialog.close(); await onChoose(item);
+            })));
+            if (!filtered.length) list.textContent = 'No hay opciones disponibles.';
+        };
+        search.addEventListener('input', render);
+        dialog.append(heading, search, list, contextButton('Cancelar', () => dialog.close()));
+        dialog.addEventListener('close', () => dialog.remove(), {once: true});
+        document.body.append(dialog); render(); dialog.showModal(); search.focus();
+    };
+    const openContextMenu = (player, x, y) => {
+        closeContextMenu();
+        if (busy || !player) return;
+        const source = player.closest('[data-orbat-slot]');
+        if (!source || !player.dataset.userId) return;
+        const userId = player.dataset.userId, sourceKey = source.dataset.slotKey;
+        const name = player.dataset.userName;
+        const fromReserve = sourceKey === '__reservation__';
+        const currentSource = () => {
+            const slot = findOrbatSlot(sourceKey);
+            const stillReserved = fromReserve && slot && [...slot.querySelectorAll('[data-orbat-context-player]')]
+                .some(member => member.dataset.userId === userId && member.dataset.sourceSlotKey === '__reservation__');
+            if (!slot || (fromReserve ? !stillReserved : slot.dataset.occupantUserId !== userId)) {
+                showOrbatToast('El jugador ha cambiado de slot. Comprueba el ORBAT.', true); return null;
+            }
+            return slot;
+        };
+        const move = async targetKey => {
+            if (!currentSource()) return;
+            const target = findOrbatSlot(targetKey);
+            if (!target || (targetKey !== '__reservation__' && !contextFreeSlots().includes(target))) {
+                showOrbatToast('El destino ya no está disponible.', true); return;
+            }
+            if (fromReserve) {
+                if (targetKey === '__reservation__') return;
+                await sendOrbatAction(target, {action:'assign', assignee_type:'user', assignee_id:userId,
+                    expected_source_slot:'__reservation__', expected_target_user_id:null, expected_target_ally_id:null}, targetKey);
+                return;
+            }
+            await sendOrbatAction(target, {action:'move', user_id:userId, expected_source_slot:sourceKey,
+                expected_target_user_id:null, expected_target_ally_id:null}, targetKey);
+        };
+        const menu = document.createElement('div'); menu.className = 'event-orbat-context-menu';
+        const heading = document.createElement('strong'); heading.textContent = name; menu.append(heading);
+        const add = (label, action) => menu.append(contextButton(label, () => { closeContextMenu(); action(); }));
+        const pickFreeSlot = () => contextPicker(`Mover a ${name}`, contextFreeSlots().map(slot => ({key:slot.dataset.slotKey, label:slot.dataset.contextSlotName || slot.dataset.slotKey})), item => move(item.key));
+        if (fromReserve) {
+            add('Asignar desde reserva', pickFreeSlot);
+        } else {
+            if (player.hasAttribute('data-context-can-reserve') && findOrbatSlot('__reservation__')) add('Mover a la reserva', () => move('__reservation__'));
+            add('Desapuntar del slot', async () => {
+                if (!currentSource()) return;
+                const confirmed = await (window.SqaDialog?.confirm ? window.SqaDialog.confirm(`¿Desapuntar a ${name}?`) : window.confirm(`¿Desapuntar a ${name}?`));
+                const slot = confirmed && currentSource();
+                if (slot) await sendOrbatAction(slot, {action:'clear', expected_target_user_id:userId, expected_target_ally_id:null}, sourceKey);
+            });
+            add('Mover de slot', pickFreeSlot);
+        }
+        add('Cancelar', () => {});
+        document.body.append(menu); contextMenu = menu;
+        menu.style.left = `${Math.max(4, Math.min(x, innerWidth-menu.offsetWidth-4))}px`;
+        menu.style.top = `${Math.max(4, Math.min(y, innerHeight-menu.offsetHeight-4))}px`;
+        menu.querySelector('button')?.focus();
+    };
+    document.addEventListener('contextmenu', event => {
+        const player = event.target.closest('[data-orbat-context-player]');
+        if (!player) return;
+        event.preventDefault(); openContextMenu(player,event.clientX,event.clientY);
+    });
+    document.addEventListener('click', event => {
+        const trigger = event.target.closest('[data-orbat-context-open]');
+        if (trigger) {
+            if (!window.matchMedia('(hover: none) and (pointer: coarse)').matches) return;
+            const rect = trigger.getBoundingClientRect(); openContextMenu(trigger.closest('[data-orbat-context-player]'),rect.left,rect.bottom); return;
+        }
+        if (contextMenu && !contextMenu.contains(event.target)) closeContextMenu();
+        if (!event.target.closest('[data-reservation-admin-add]') || busy) return;
+        const items = [...document.querySelectorAll('[data-reservation-candidates] [data-candidate-id]')].map(node => ({id:node.dataset.candidateId,label:`${node.dataset.candidateName} · ${node.dataset.candidateStatus}`}));
+        contextPicker('Añadir persona a reserva', items, async item => {
+            const target = findOrbatSlot('__reservation__');
+            if (!target) { showOrbatToast('La reserva ya no está disponible.',true); return; }
+            await sendOrbatAction(target,{action:'assign',assignee_type:'user',assignee_id:item.id},'__reservation__');
+        });
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') closeContextMenu(); });
+    window.addEventListener('resize', closeContextMenu);
+
     document.addEventListener('dragstart', (event) => {
         const player = event.target.closest(
             '[data-orbat-player]'

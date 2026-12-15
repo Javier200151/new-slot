@@ -64,6 +64,14 @@
                         </div>
 
                         @if($canManageReservations)
+                            <button type="button" class="event-reservations__button" data-reservation-admin-add>Añadir persona a reserva</button>
+                            <div hidden data-reservation-candidates>
+                                @foreach($orbatAssignableUsers as $candidate)
+                                    @if(! $candidate->getAttribute('is_event_reservation') && $event->activity?->activityType?->allowsReservationStatus($candidate->status_id, $candidate->status?->name) && $event->activity?->activityType?->allowsParticipationStatus($candidate->status_id))
+                                        <span data-candidate-id="{{ $candidate->id }}" data-candidate-name="{{ $candidate->nick }}" data-candidate-status="{{ $candidate->status?->name }}"></span>
+                                    @endif
+                                @endforeach
+                            </div>
                             <div class="event-reservations__dropzone" data-orbat-slot data-slot-key="__reservation__"
                                  data-manage-url="{{ route('events.slots.manage', [$event, '__reservation__']) }}">
                                 Arrastra aquí un jugador del ORBAT para moverlo a Reserva.
@@ -85,6 +93,7 @@
                                             <li @if($canDragReservation)
                                                     draggable="true" data-orbat-player data-user-id="{{ $reservation->user_id }}"
                                                     data-user-name="{{ $reservation->user->nick }}" data-source-slot-key="__reservation__"
+                                                    data-orbat-context-player
                                                 @endif>
                                                 <span class="event-reservations__position">{{ $loop->iteration }}</span>
                                                 <div class="event-reservations__member">
@@ -98,7 +107,10 @@
                                                     <small>En reserva desde {{ $reservation->created_at?->format('d/m H:i') }}</small>
                                                 </div>
                                                 @if($canDragReservation)
-                                                    <span class="event-reservations__manager-note" title="Arrastrar a un slot libre"><span aria-hidden="true">⠿</span> Arrastrar a slot libre</span>
+                                                    <div class="event-reservations__manager-note">
+                                                        <span title="Arrastrar a un slot libre"><span aria-hidden="true">⠿</span> Arrastrar a slot libre</span>
+                                                        <button type="button" class="event-orbat-context-trigger" data-orbat-context-open draggable="false" aria-label="Opciones de {{ $reservation->user->nick }}" title="Opciones del jugador">⋯</button>
+                                                    </div>
                                                 @endif
                                             </li>
                                         @endforeach
