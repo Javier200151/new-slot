@@ -990,6 +990,7 @@ class PublicEventsPageTest extends TestCase
             ->assertSee('Los comentarios están desactivados mientras el evento permanezca en borrador.')
             ->assertDontSee('Publicar comentario')
             ->assertDontSee('Apuntarme')
+            ->assertDontSee('data-reservation-warning-dialog', escape: false)
             ->assertDontSee('Modo edición')
             ->assertDontSee('data-event-live', escape: false);
 
@@ -1289,6 +1290,31 @@ class PublicEventsPageTest extends TestCase
         $guest = $this->getJson(route('events.orbat.fragment', 1))->assertOk()->json('fragments.orbat');
         $this->assertStringNotContainsString('data-event-unregister-form', $guest);
         $this->assertStringNotContainsString('data-orbat-assign-modal', $guest);
+    }
+
+    public function test_reservation_warning_is_rendered_for_new_entrants_but_not_reserves_or_guests(): void
+    {
+        $this->seedSlotRegistrationConfiguration();
+        DB::table('users')->insert([
+            ['id' => 11, 'nick' => 'Nuevo Miembro', 'status_id' => 1],
+            ['id' => 12, 'nick' => 'Miembro en Reserva', 'status_id' => 1],
+        ]);
+        DB::table('event_reservations')->insert(['event_id' => 1, 'user_id' => 12,
+            'created_by' => 12, 'created_at' => now(), 'updated_at' => now()]);
+        $url = route('events.orbat.fragment', 1);
+        $this->actingAs(User::findOrFail(11));
+        $this->get('/eventos/1')->assertOk()->assertSee('data-reservation-warning-dialog', escape: false);
+        $html = $this->getJson($url)->assertOk()->json('fragments.orbat');
+        $this->assertStringContainsString('data-reservation-warning', $html);
+        $this->assertStringContainsString('Miembro en Reserva', $html);
+        $this->actingAs(User::findOrFail(12));
+        $html = $this->getJson($url)->assertOk()->json('fragments.orbat');
+        $this->assertStringNotContainsString('data-reservation-warning', $html);
+        auth()->logout();
+        $this->get('/eventos/1')->assertOk()->assertDontSee('data-reservation-warning-dialog', escape: false);
+        $fragments = $this->getJson($url)->assertOk()->json('fragments');
+        $this->assertStringNotContainsString('data-reservation-warning', $fragments['orbat']);
+        $this->assertStringNotContainsString('data-orbat-player', $fragments['reservations']);
     }
 
     public function test_eligible_user_can_register_and_move_between_visible_slots(): void

@@ -1,8 +1,17 @@
-            @if($canAcceptReservations || $eventReservations->isNotEmpty())
+            @php
+                $canManageReservations = $canManageOrbat && ! $isReadOnly && ! $rouletteLockRoom
+                    && $event->eventStatus?->name === 'ACTIVO'
+                    && ($event->activity?->activityType?->usesReservations() ?? false);
+            @endphp
+            @if($canAcceptReservations || $eventReservations->isNotEmpty() || $canManageReservations)
                 <section
                     id="reservas"
                     class="event-detail__section event-detail__reservations"
                     aria-labelledby="event-reservations-title"
+                    @if($canManageReservations)
+                        data-orbat-slot data-slot-key="__reservation__"
+                        data-manage-url="{{ route('events.slots.manage', [$event, '__reservation__']) }}"
+                    @endif
                 >
                     <header>
                         <span id="event-reservations-title">RESERVAS</span>
@@ -15,7 +24,7 @@
                                 <h3>Cola de reservas</h3>
                                 <p>
                                     Los miembros de esta cola no ocupan un slot del ORBAT. Cuando aparezca un hueco libre,
-                                    un gestor puede asignarlos manualmente desde el botón <b>Asignar</b> del slot.
+                                    un gestor puede asignarlos desde el botón <b>Asignar</b> o arrastrarlos a un slot libre.
                                 </p>
                             </div>
 
@@ -54,6 +63,12 @@
                             @endif
                         </div>
 
+                        @if($canManageReservations)
+                            <div class="event-reservations__dropzone" data-orbat-slot data-slot-key="__reservation__"
+                                 data-manage-url="{{ route('events.slots.manage', [$event, '__reservation__']) }}">
+                                Arrastra aquí un jugador del ORBAT para moverlo a Reserva.
+                            </div>
+                        @endif
                         <details class="event-reservations__dropdown" @if($eventReservations->isNotEmpty()) open @endif>
                             <summary>
                                 <span>Ver cola de reservas</span>
@@ -66,7 +81,11 @@
                                 @else
                                     <ol class="event-reservations__queue">
                                         @foreach($eventReservations as $reservation)
-                                            <li>
+                                            @php($canDragReservation = $canManageReservations && \App\Support\OrbatAssignmentAccess::canAssignUser(auth()->user(), $event, $reservation->user))
+                                            <li @if($canDragReservation)
+                                                    draggable="true" data-orbat-player data-user-id="{{ $reservation->user_id }}"
+                                                    data-user-name="{{ $reservation->user->nick }}" data-source-slot-key="__reservation__"
+                                                @endif>
                                                 <span class="event-reservations__position">{{ $loop->iteration }}</span>
                                                 <div class="event-reservations__member">
                                                     <x-user-link
@@ -78,8 +97,8 @@
                                                     />
                                                     <small>En reserva desde {{ $reservation->created_at?->format('d/m H:i') }}</small>
                                                 </div>
-                                                @if($canManageOrbat && $event->eventStatus?->name === 'ACTIVO')
-                                                    <span class="event-reservations__manager-note">Disponible para asignar</span>
+                                                @if($canDragReservation)
+                                                    <span class="event-reservations__manager-note" title="Arrastrar a un slot libre"><span aria-hidden="true">⠿</span> Arrastrar a slot libre</span>
                                                 @endif
                                             </li>
                                         @endforeach

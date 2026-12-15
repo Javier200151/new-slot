@@ -6442,3 +6442,24 @@ a.event-comment__author:hover {
     color: #86efac;
     background: rgba(34,197,94,.08);
 }
+
+/* Reserve queue is an explicit drop destination, not an occupied ORBAT slot. */
+.event-reservations__dropzone {
+    padding: .8rem 1rem;
+    margin: .75rem 0;
+    border: 1px dashed currentColor;
+    border-radius: .4rem;
+    text-align: center;
+    opacity: .8;
+}
+.event-reservations__dropzone.is-drop-target,
+.event-detail__reservations.is-drop-target {
+    outline: 2px solid #e6a23c;
+    opacity: 1;
+    background: rgba(230, 162, 60, .12);
+}
+.event-reservations__queue li[draggable="true"] { cursor: grab; }
+.event-reservations__queue li.is-dragging { opacity: .45; }
+.event-reservation-warning__names { max-height: 12rem; overflow: auto; padding-left: 1.5rem; }
+
+[data-reservation-warning-dialog] footer { flex-wrap: wrap; }

@@ -540,6 +540,45 @@ document.addEventListener('DOMContentLoaded', () => {
     |--------------------------------------------------------------------------
     */
 
+    const confirmReservationOverride = (form) => {
+        const dialog = document.querySelector('[data-reservation-warning-dialog]');
+        if (!dialog || typeof dialog.showModal !== 'function') {
+            showOrbatToast('No se pudo abrir la confirmación. Recarga la página.', true);
+            return Promise.resolve(null);
+        }
+        const names = dialog.querySelector('[data-reservation-warning-names]');
+        names.replaceChildren(...JSON.parse(form.dataset.reservationNames).filter(Boolean).map(name => {
+            const item = document.createElement('li');
+            item.textContent = name;
+            return item;
+        }));
+        dialog.querySelector('[data-reservation-warning-slot]').textContent = form.dataset.reservationSlotName;
+        const reason = dialog.querySelector('textarea');
+        reason.value = '';
+        reason.setCustomValidity('');
+        dialog.returnValue = 'cancel';
+        const dialogForm = dialog.querySelector('form');
+        return new Promise(resolve => {
+            const validate = event => {
+                if (event.submitter?.value !== 'confirm') return;
+                if (!reason.value.trim()) {
+                    event.preventDefault();
+                    reason.setCustomValidity('Indica un motivo para apuntarte.');
+                    reason.reportValidity();
+                }
+            };
+            const clearValidity = () => reason.setCustomValidity('');
+            dialogForm.addEventListener('submit', validate);
+            reason.addEventListener('input', clearValidity);
+            dialog.addEventListener('close', () => {
+                dialogForm.removeEventListener('submit', validate);
+                reason.removeEventListener('input', clearValidity);
+                resolve(dialog.returnValue === 'confirm' ? reason.value.trim() : null);
+            }, {once: true});
+            dialog.showModal();
+        });
+    };
+
     document.addEventListener('submit', async event => {
         const form = event.target;
         if (!(form instanceof HTMLFormElement) || !form.matches('[data-orbat-mutation]')) return;
@@ -549,6 +588,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         busy = true;
+        let reservationReason = null;
+        if (form.hasAttribute('data-reservation-warning')) {
+            try {
+                reservationReason = await confirmReservationOverride(form);
+            } catch (_) {
+                showOrbatToast('No se pudo abrir la confirmación.', true);
+            }
+            if (!reservationReason) {
+                busy = false;
+                return;
+            }
+        }
+        const payload = new FormData(form);
+        if (reservationReason) {
+            payload.set('reservation_override', '1');
+            payload.set('reservation_reason', reservationReason);
+        }
         const buttons = [...form.querySelectorAll('button')];
         const states = buttons.map(button => ({button, disabled: button.disabled, text: button.textContent}));
         const registration = form.querySelector('.event-orbat__register-button');
@@ -560,7 +616,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const response = await fetch(form.action, {
                 method: 'POST', credentials: 'same-origin',
                 headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-SQA-Orbat-Fragment': '1', 'X-Socket-ID': window.SqaOrbatRealtime?.socketId || ''},
-                body: new FormData(form),
+                body: payload,
             });
             if (!response.ok) throw new Error(await getResponseError(response));
             const data = await response.json();
@@ -1016,7 +1072,8 @@ document.addEventListener('DOMContentLoaded', () => {
         /*
          * Estamos fuera del ORBAT.
          */
-        if (!slot) {
+        if (!slot || !slot.dataset.manageUrl ||
+            (dragState.sourceSlotKey === '__reservation__' && slot.classList.contains('is-occupied'))) {
             currentDropTarget?.classList.remove(
                 'is-drop-target'
             );
@@ -1074,7 +1131,7 @@ document.addEventListener('DOMContentLoaded', () => {
             '[data-orbat-slot]'
         );
 
-        if (!targetSlot) {
+        if (!targetSlot || !targetSlot.dataset.manageUrl) {
             clearDragState();
 
             return;
@@ -1114,6 +1171,21 @@ document.addEventListener('DOMContentLoaded', () => {
             targetSlot.classList.contains(
                 'is-occupied'
             );
+
+        // Reserve entries can only be promoted into an empty slot. The queue
+        // itself is an unoccupied destination and never swaps participants.
+        if (sourceSlotKey === '__reservation__') {
+            clearDragState();
+            if (targetIsOccupied || targetUserId || targetSlot.dataset.occupantAllyId) {
+                showOrbatToast('Solo puedes mover una persona de reserva a un slot libre.', true);
+                return;
+            }
+            await sendOrbatAction(targetSlot, {
+                action: 'assign', assignee_type: 'user', assignee_id: draggedUserId,
+                expected_source_slot: '__reservation__',
+            }, targetSlotKey);
+            return;
+        }
 
         /*
          * Slot ocupado por aliado externo.

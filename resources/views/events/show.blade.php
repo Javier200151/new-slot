@@ -1366,6 +1366,26 @@
                 </form>
             </dialog>
 
+            @if(auth()->check() && ! $isReadOnly && $event->eventStatus?->name === 'ACTIVO')
+                <dialog class="event-unregister-dialog" data-reservation-warning-dialog>
+                    <form method="dialog" class="event-unregister-dialog__panel">
+                        <header>
+                            <div><span>Hay personas en reserva</span><small data-reservation-warning-slot></small></div>
+                            <button type="submit" formnovalidate value="cancel" class="event-unregister-dialog__close" aria-label="Cerrar">×</button>
+                        </header>
+                        <p>Este listado de personas está en reserva, ¿seguro que quieres apuntarte?</p>
+                        <ul class="event-reservation-warning__names" data-reservation-warning-names></ul>
+                        <label for="reservation-override-reason">Motivo</label>
+                        <textarea id="reservation-override-reason" rows="4" maxlength="1000" required placeholder="Indica por qué te apuntas pese a haber personas en reserva."></textarea>
+                        <p>El motivo es obligatorio y se publicará en los comentarios del evento.</p>
+                        <footer>
+                            <button type="submit" formnovalidate value="cancel" class="btn btn-outline">Cancelar</button>
+                            <button type="submit" value="confirm" class="btn">Apuntarme de todas formas</button>
+                        </footer>
+                    </form>
+                </dialog>
+            @endif
+
             @include('events.partials.orbat-comments')
         </div>
     </article>

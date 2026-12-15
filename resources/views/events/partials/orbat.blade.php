@@ -497,6 +497,11 @@
                                                                     ]
                                                                 ) }}"
                                                                 data-orbat-mutation
+                                                                @if(! $currentUserSlot && ! $currentUserReservation && $eventReservations->isNotEmpty())
+                                                                    data-reservation-warning
+                                                                    data-reservation-names="{{ $eventReservations->map(fn ($reservation) => $reservation->user->nick)->values()->toJson() }}"
+                                                                    data-reservation-slot-name="{{ $slot['name'] ?? 'Slot sin nombre' }}"
+                                                                @endif
                                                             >
                                                                 @csrf
 
