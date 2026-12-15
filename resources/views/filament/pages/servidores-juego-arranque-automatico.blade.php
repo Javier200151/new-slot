@@ -29,7 +29,7 @@
             <p class="sqa-server-panel__settings-help">Mission Control solo arranca eventos ACTIVO de tipo OPERACIÓN, no sustituye los arranques manuales y respeta los servidores que ya están en uso.</p>
 
             @if (config('odin.launch_enabled'))
-                <p class="sqa-server-panel__settings-help">ODIN: la política web se aplica a los lanzamientos manuales desde esta página. El arranque automático de Windows sigue siendo independiente; ODIN graba en modo autónomo si no hay una solicitud web reconocida.</p>
+                <p class="sqa-server-panel__settings-help">ODIN: {{ config('odin.automatic_policy_enabled') && config('odin.require_web_policy') ? 'los arranques manuales mantienen su política y los automáticos requieren un evento y PBO verificados. El bot de servidores supervisa las muestras reales desde los diez minutos de arranque.' : (config('odin.require_web_policy') ? 'se requiere autorización web; los arranques automáticos sin política reconocida quedan bloqueados.' : 'los lanzamientos sin política reconocida pueden grabar de forma autónoma.') }}</p>
             @endif
 
             <div class="sqa-server-panel__settings-events">

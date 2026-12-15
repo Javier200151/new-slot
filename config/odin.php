@@ -16,6 +16,8 @@ return [
     'job_timeout' => (int) env('ODIN_JOB_TIMEOUT',90),
     'queue' => env('ODIN_QUEUE', 'odin'),
     'queue_connection' => env('ODIN_QUEUE_CONNECTION'),
+    'monitor_log_source' => env('ODIN_MONITOR_LOG_SOURCE', 'server'),
+    'automatic_policy_enabled' => (bool) env('ODIN_AUTOMATIC_POLICY_ENABLED', false),
     'require_web_policy' => (bool) env('ODIN_REQUIRE_WEB_POLICY', false),
     'launch_enabled' => (bool) env('ODIN_LAUNCH_ENABLED', false),
     'launch_token_hash' => env('ODIN_LAUNCH_TOKEN_SHA256', ''),
