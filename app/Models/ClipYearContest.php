@@ -88,7 +88,7 @@ class ClipYearContest extends Model
             ->whereHas('nominations', fn ($query) => $query
                 ->where('is_approved', true)
                 ->whereHas('votes')
-                ->whereHas('clip'))
+                ->whereHas('clip', fn ($clip) => $clip->visible()))
             ->orderByDesc('voting_ends_at')
             ->orderByDesc('id')
             ->first();
