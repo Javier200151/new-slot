@@ -56,8 +56,8 @@ class HomeController extends Controller
         $clips = CommunityClip::visible()->with(['user','event','protagonist','protagonists'])->withCount(['likes','comments'])->orderByDesc('clip_created_at')->orderByDesc('id')->limit(3)->get();
         $clipYearContest = ClipYearContest::latestWithResults();
         $clipYearWinners = $clipYearContest
-            ? $clipYearContest->nominations()->where('is_approved',true)->with('clip')
-                ->whereHas('votes')->withCount('votes')->withAvg('votes','skulls')->orderByDesc('votes_avg_skulls')->orderByDesc('votes_count')->limit(3)->get()
+            ? $clipYearContest->nominations()->where('is_approved',true)->whereHas('clip', fn ($query) => $query->visible())->with(['clip', 'user'])
+                ->whereHas('votes')->withCount('votes')->withAvg('votes','skulls')->orderByDesc('votes_avg_skulls')->orderByDesc('votes_count')->orderBy('id')->limit(5)->get()
             : collect();
         $instagramPosts = $instagramService->latest(3);
         $googlePhotosAlbumUrl = trim((string) ($settings->google_photos_url ?: config('services.google_photos.album_url')));

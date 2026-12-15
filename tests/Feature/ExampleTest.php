@@ -145,6 +145,46 @@ class ExampleTest extends TestCase
             ->assertSee('Squad ALPHA en Instagram')
             ->assertSee('Squad ALPHA en YouTube')
             ->assertSee('Servidor de Discord de Squad ALPHA')
-            ->assertSee('Volver arriba ↑');
+            ->assertSee('Volver arriba ↑')
+            ->assertDontSee('id="clip-awards-results"', false);
+    }
+    public function test_homepage_displays_five_ranked_visible_clips_from_last_completed_edition(): void
+    {
+        Schema::create('users', function (Blueprint $table): void {
+            $table->id();
+            $table->string('nick');
+            $table->softDeletes();
+        });
+        Schema::create('community_clip_protagonists', function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('community_clip_id');
+            $table->foreignId('user_id');
+        });
+        DB::table('users')->insert(['id' => 1, 'nick' => 'Finalista']);
+        foreach ([2025, 2026] as $year) {
+            DB::table('clip_year_contests')->insert([
+                'id' => $year, 'year' => $year, 'enabled' => $year === 2026,
+                'nomination_starts_at' => now()->subDays(30), 'nomination_ends_at' => now()->subDays(20),
+                'voting_starts_at' => now()->subDays(19),
+                'voting_ends_at' => $year === 2025 ? now()->subDay() : now()->addDay(),
+            ]);
+        }
+        foreach (range(1, 8) as $id) {
+            DB::table('community_clips')->insert([
+                'id' => $id, 'title' => 'Finalista clip '.$id, 'platform' => 'youtube',
+                'is_visible' => $id !== 7, 'clip_created_at' => now(),
+            ]);
+            DB::table('clip_year_nominations')->insert([
+                'id' => $id, 'contest_id' => 2025, 'community_clip_id' => $id,
+                'user_id' => 1, 'is_approved' => $id !== 8,
+            ]);
+            DB::table('clip_year_votes')->insert([
+                'nomination_id' => $id, 'user_id' => 2, 'skulls' => $id >= 7 ? 5 : max(1, 6 - $id),
+            ]);
+        }
+        $this->get('/')->assertOk()
+            ->assertSee('Clip del año 2025')
+            ->assertSeeInOrder(['1.º puesto', 'Finalista clip 1', '2.º puesto', 'Finalista clip 2', '3.º puesto', 'Finalista clip 3', '4.º puesto', 'Finalista clip 4', '5.º puesto', 'Finalista clip 5'])
+            ->assertDontSee('Finalista clip 6')->assertDontSee('Finalista clip 7')->assertDontSee('Finalista clip 8');
     }
 }

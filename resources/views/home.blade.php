@@ -382,6 +382,10 @@
             </div>
         </section>
 
+        @if($clipYearContest && $clipYearWinners->isNotEmpty())
+            @include('clips.partials.home-awards')
+        @endif
+
         {{-- CONTACTO / ALISTAMIENTO --}}
         <section id="alistamiento" class="home-contact-section">
             <div class="container home-contact-layout">

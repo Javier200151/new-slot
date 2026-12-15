@@ -3469,3 +3469,17 @@ input:focus-visible {
 }
 @media(prefers-reduced-motion:reduce){.sqa-year-shortcut--nominations{animation:none}}
 
+
+/* Clip del año: podio permanente y dos finalistas. */
+.home-awards__grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px;list-style:none;padding:0;margin:0}
+.home-awards__card{grid-column:span 2;min-width:0;overflow:hidden;--award-color:var(--text-soft)}
+.home-awards__card--1{--award-color:#f5c451;border-color:#b99035;box-shadow:0 0 24px rgba(245,196,81,.13)}
+.home-awards__card--2{--award-color:#d0d8e2;border-color:#8693a3}
+.home-awards__card--3{--award-color:#d9a174;border-color:#986644}
+.home-awards__card--4{grid-column:2/span 2}
+.home-awards__card--5{grid-column:4/span 2}
+.home-awards__place{padding:12px 16px;font-weight:800;color:var(--award-color);border-bottom:1px solid currentColor;text-transform:uppercase;letter-spacing:.06em;font-size:.85rem}
+.home-awards__card h3{overflow-wrap:anywhere}
+.home-awards__card .home-awards__score{color:var(--award-color);font-weight:700}
+@media(max-width:900px){.home-awards__grid{grid-template-columns:repeat(2,minmax(0,1fr))}.home-awards__card{grid-column:auto}.home-awards__card--1{grid-column:1/-1}}
+@media(max-width:560px){.home-awards__grid{grid-template-columns:1fr}.home-awards__card{grid-column:auto}}
