@@ -65,9 +65,10 @@ class EventOrbatMarkingService
      * Called under the event's enrollment transaction just before deleting a
      * user's slot. Clearing is opt-in and restricted to groups they last edited.
      */
-    public function leaving(Event $event, EventSlot $leaving, User $user, bool $resetGroups): void
+    public function leaving(Event $event, EventSlot $leaving, User $user, bool $resetGroups, ?User $actor = null): void
     {
         if (! Schema::hasTable('event_orbat_markings')) return;
+        $actorId = ($actor ?? $user)->id;
 
         $groupNames = $resetGroups
             ? collect($this->departureResetChoices($event, $user))->pluck('group')->all()
@@ -91,7 +92,7 @@ class EventOrbatMarkingService
             foreach ($markings as $marking) {
                 DB::table('event_orbat_marking_history')->insert([
                     'event_id' => $event->id,
-                    'actor_id' => $user->id,
+                    'actor_id' => $actorId,
                     'group_name' => $group,
                     'participant_key' => $marking->participant_key,
                     'slot_key' => $marking->slot_key,
@@ -121,7 +122,7 @@ class EventOrbatMarkingService
                     'new_color_order' => json_encode(self::DEFAULT_COLOR_ORDER),
                     'previous_second_key' => $oldSettings->second_in_command_key,
                     'new_second_key' => null,
-                    'actor_id' => $user->id,
+                    'actor_id' => $actorId,
                     'created_at' => now(),
                 ]);
                 DB::table('event_orbat_group_settings')->where('id', $oldSettings->id)->delete();
@@ -133,7 +134,7 @@ class EventOrbatMarkingService
                     'event_id' => $event->id,
                     'change_type' => 'cleared',
                     'user_id' => $recipient,
-                    'actor_id' => $user->id,
+                    'actor_id' => $actorId,
                     'group_name' => $group,
                     'created_at' => now(),
                 ]);
@@ -148,7 +149,7 @@ class EventOrbatMarkingService
         if ($marking) {
             DB::table('event_orbat_marking_history')->insert([
                 'event_id' => $event->id,
-                'actor_id' => $user->id,
+                'actor_id' => $actorId,
                 'group_name' => $leaving->slot_group,
                 'participant_key' => $participantKey,
                 'slot_key' => $leaving->slot_key,
@@ -163,7 +164,7 @@ class EventOrbatMarkingService
             DB::table('event_orbat_markings')->where('id', $marking->id)->update([
                 'participant_key' => 'vacant:' . $leaving->slot_key,
                 'color' => 'white',
-                'updated_by' => $user->id,
+                'updated_by' => $actorId,
                 'updated_at' => now(),
             ]);
         }
@@ -185,7 +186,7 @@ class EventOrbatMarkingService
                 'new_color_order' => $settings->color_order,
                 'previous_second_key' => $participantKey,
                 'new_second_key' => null,
-                'actor_id' => $user->id,
+                'actor_id' => $actorId,
                 'created_at' => now(),
             ]);
             DB::table('event_orbat_group_settings')->where('id', $settings->id)

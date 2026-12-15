@@ -42,6 +42,8 @@ use App\Support\EventUnreadActivity;
 
 class PublicEventController extends Controller
 {
+    private const RESERVATION_SLOT = EventSlotHistory::RESERVATION_SLOT_KEY;
+
     public function index(Request $request): View
     {
         $filters = $request->validate([
@@ -594,7 +596,7 @@ class PublicEventController extends Controller
         $canAcceptReservations = $event->acceptsReservations();
 
         $eventReservations = $event->reservations
-            ->filter(fn (EventReservation $reservation): bool => $reservation->user !== null)
+            ->filter(fn (EventReservation $reservation): bool => $reservation->user !== null && ! $reservation->user->trashed())
             ->values();
         $currentUserReservation = auth()->check()
             ? $eventReservations->firstWhere('user_id', auth()->id())
@@ -1076,7 +1078,7 @@ class PublicEventController extends Controller
                 ]);
             }
 
-            EventReservation::query()->firstOrCreate(
+            $reservation = EventReservation::query()->firstOrCreate(
                 [
                     'event_id' => $lockedEvent->id,
                     'user_id' => $user->id,
@@ -1085,6 +1087,9 @@ class PublicEventController extends Controller
                     'created_by' => $user->id,
                 ],
             );
+            if ($reservation->wasRecentlyCreated) {
+                $this->recordReservationMovement($lockedEvent, $user->id, $user->id, false, true);
+            }
         });
 
         app(\App\Services\OrbatRealtime::class)->changed($event->id);
@@ -1118,10 +1123,12 @@ class PublicEventController extends Controller
                 ]);
             }
 
-            EventReservation::query()
+            if (EventReservation::query()
                 ->where('event_id', $lockedEvent->id)
                 ->where('user_id', $user->id)
-                ->delete();
+                ->delete()) {
+                $this->recordReservationMovement($lockedEvent, $user->id, $user->id, true, false);
+            }
         });
 
         app(\App\Services\OrbatRealtime::class)->changed($event->id);
@@ -1143,7 +1150,13 @@ class PublicEventController extends Controller
         app(RecruitmentOfficialEventEligibilityService::class)
             ->assertCanSelfRegister($user, $event, 'slot');
 
-        DB::transaction(function () use ($event, $slotKey, $user): void {
+        $confirmation = request()->validate([
+            'reservation_override' => ['nullable', 'boolean'],
+            'reservation_reason' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $reason = trim((string) ($confirmation['reservation_reason'] ?? ''));
+
+        DB::transaction(function () use ($event, $slotKey, $user, $confirmation, $reason): void {
             $lockedEvent = Event::query()
                 ->whereKey($event->id)
                 ->lockForUpdate()
@@ -1219,6 +1232,17 @@ class PublicEventController extends Controller
                 ]);
             }
 
+            $reservationQuery = EventReservation::query()->where('event_id', $lockedEvent->id);
+            $wasReserved = (clone $reservationQuery)->where('user_id', $user->id)->exists();
+            // An existing occupant changing slots does not consume another vacancy.
+            $requiresOverride = ! $currentSlot && ! $wasReserved
+                && (clone $reservationQuery)->whereHas('user', fn ($query) => $query->whereNull('deleted_at'))->exists();
+            if ($requiresOverride && (! ($confirmation['reservation_override'] ?? false) || $reason === '')) {
+                throw ValidationException::withMessages([
+                    'reservation_reason' => 'Hay personas en reserva. Confirma la inscripción e indica un motivo para apuntarte.',
+                ]);
+            }
+
             $targetSnapshot = [
                 'slot_key' => $slotKey,
                 'name' => $orbatSlot['slot']['name'] ?? 'Slot sin nombre',
@@ -1234,7 +1258,7 @@ class PublicEventController extends Controller
                 'slot_type_id' => $currentSlot->slot_type_id,
                 'slot_group' => $currentSlot->slot_group,
                 'army_id' => $currentSlot->faction?->army_id,
-            ] : null;
+            ] : ($wasReserved ? $this->reservationSnapshot() : null);
 
             if ($targetSlot) {
                 if ($currentSlot) {
@@ -1273,7 +1297,7 @@ class PublicEventController extends Controller
                 'event_id' => $lockedEvent->id,
                 'user_id' => $user->id,
                 'ally_id' => null,
-                'action' => $fromSnapshot ? 'moved' : 'assigned',
+                'action' => $currentSlot ? 'moved' : 'assigned',
                 'from_slot_key' => $fromSnapshot['slot_key'] ?? null,
                 'from_slot_name' => $fromSnapshot['name'] ?? null,
                 'from_slot_type_id' => $fromSnapshot['slot_type_id'] ?? null,
@@ -1292,6 +1316,16 @@ class PublicEventController extends Controller
                 ->where('event_id', $lockedEvent->id)
                 ->where('user_id', $user->id)
                 ->delete();
+
+            if ($requiresOverride) {
+                EventComment::query()->create([
+                    'event_id' => $lockedEvent->id,
+                    'user_id' => $user->id,
+                    'parent_id' => null,
+                    'comment' => sprintf('Se apuntó a %s · %s pese a haber personas en reserva. Motivo: %s',
+                        $targetSnapshot['slot_group'], $targetSnapshot['name'], $reason),
+                ]);
+            }
         });
 
         app(\App\Services\OrbatRealtime::class)->changed($event->id);
@@ -1398,6 +1432,67 @@ class PublicEventController extends Controller
             ->with('status', 'Te has desapuntado correctamente.');
     }
 
+    private function reservationSnapshot(): array
+    {
+        return ['slot_key' => self::RESERVATION_SLOT, 'name' => 'Reserva',
+            'slot_type_id' => null, 'slot_group' => null, 'army_id' => null];
+    }
+
+    private function recordReservationMovement(Event $event, int $userId, int $actorId,
+        bool $fromReservation, bool $toReservation, ?EventSlot $source = null): void
+    {
+        EventSlotHistory::query()->create([
+            'event_id' => $event->id,
+            'event_slot_id' => $source?->id,
+            'user_id' => $userId,
+            'action' => $toReservation ? 'reserved' : 'unreserved',
+            'from_slot_key' => $fromReservation ? self::RESERVATION_SLOT : $source?->slot_key,
+            'from_slot_name' => $fromReservation ? 'Reserva' : $source?->name,
+            'from_slot_type_id' => $source?->slot_type_id,
+            'from_slot_group' => $source?->slot_group,
+            'from_army_id' => $source?->faction?->army_id,
+            'to_slot_key' => $toReservation ? self::RESERVATION_SLOT : null,
+            'to_slot_name' => $toReservation ? 'Reserva' : null,
+            'changed_by_user_id' => $actorId,
+            'created_at' => now(),
+        ]);
+    }
+
+    /** Called only inside the same locked event transaction as regular moves. */
+    private function moveSlotToReservation(Event $event, User $manager, array $validated): array
+    {
+        $type = $event->activity?->activityType;
+        if ($validated['action'] !== 'move' || ! $type?->usesReservations()) {
+            throw ValidationException::withMessages(['slot' => 'Este evento no admite ese movimiento a reserva.']);
+        }
+        $source = EventSlot::query()->where('event_id', $event->id)
+            ->where('user_id', $validated['user_id'])->with('user.status', 'faction')->lockForUpdate()->first();
+        if (! $source?->user || $source->user->trashed() || ! isset($validated['expected_source_slot']) ||
+            $source->slot_key !== $validated['expected_source_slot']) {
+            throw ValidationException::withMessages(['slot' => 'El slot de origen ha cambiado. Comprueba el ORBAT.']);
+        }
+        $user = $source->user;
+        if (! OrbatAssignmentAccess::canAssignUser($manager, $event, $user)
+            || ! $type->allowsReservationStatus($user->status_id, $user->status?->name)
+            || app(RecruitmentOfficialEventEligibilityService::class)->hasPendingReserveRetutoring($user)) {
+            throw ValidationException::withMessages(['slot' => 'No puedes mover a este usuario a la reserva.']);
+        }
+        if (EventReservation::query()->where('event_id', $event->id)->where('user_id', $user->id)->exists()) {
+            throw ValidationException::withMessages(['slot' => 'El usuario ya está en reserva. Actualiza el ORBAT.']);
+        }
+        EventReservation::query()->create(['event_id' => $event->id, 'user_id' => $user->id, 'created_by' => $manager->id]);
+        $this->recordReservationMovement($event, $user->id, $manager->id, false, true, $source);
+        app(\App\Services\EventOrbatMarkingService::class)->leaving($event, $source, $user, false, $manager);
+        $source->delete();
+        if ((int) $manager->id !== (int) $user->id) {
+            $user->notify(new EventSlotChangedNotification(event: $event, action: 'moved', changedBy: $manager,
+                fromSlotName: $source->name, fromSlotGroup: $source->slot_group, toSlotName: 'Reserva'));
+        }
+        return ['action' => 'move', 'source_slot_key' => $source->slot_key,
+            'target_slot_key' => self::RESERVATION_SLOT, 'swapped' => false,
+            'message' => "{$user->nick} ha sido movido a la reserva."];
+    }
+
     public function manageSlot(
     Event $event,
     string $slotKey,
@@ -1502,6 +1597,10 @@ class PublicEventController extends Controller
         | Comprobar slot destino
         |--------------------------------------------------------------------------
         */
+
+        if ($slotKey === self::RESERVATION_SLOT) {
+            return $this->moveSlotToReservation($lockedEvent, $manager, $validated);
+        }
 
         $orbatSlot = $this->findVisibleOrbatSlot(
             $lockedEvent,
@@ -1696,6 +1795,8 @@ class PublicEventController extends Controller
             $assignedUser = null;
 
             $assignedAlly = null;
+            $wasReserved = false;
+
 
 
             /*
@@ -1759,6 +1860,13 @@ class PublicEventController extends Controller
                             .'Puedes moverlo arrastrándolo a otro slot.',
                     ]);
                 }
+                $wasReserved = EventReservation::query()->where('event_id', $lockedEvent->id)
+                    ->where('user_id', $assignedUser->id)->exists();
+                if (isset($validated['expected_source_slot']) &&
+                    ($validated['expected_source_slot'] !== self::RESERVATION_SLOT || ! $wasReserved)) {
+                    throw ValidationException::withMessages(['slot' => 'La reserva ha cambiado. Comprueba el ORBAT antes de repetir la acción.']);
+                }
+
             }
 
 
@@ -1900,10 +2008,10 @@ class PublicEventController extends Controller
                     'assigned',
 
                 'from_slot_key' =>
-                    null,
+                    $wasReserved ? self::RESERVATION_SLOT : null,
 
                 'from_slot_name' =>
-                    null,
+                    $wasReserved ? 'Reserva' : null,
 
                 'from_slot_type_id' =>
                     null,

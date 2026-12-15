@@ -8,6 +8,8 @@ use App\Models\Concerns\Auditable;
 class EventSlotHistory extends Model
 {
     use Auditable;
+
+    public const RESERVATION_SLOT_KEY = '__reservation__';
     protected $table = 'event_slot_history';
 
     public $timestamps = false;

@@ -16,28 +16,30 @@
                                         $movement->user?->nick
                                         ?? $movement->ally?->name
                                         ?? 'Usuario eliminado';
+                                    $fromLabel = implode(' · ', array_filter([$movement->from_slot_group, $movement->from_slot_name]));
+                                    $toLabel = implode(' · ', array_filter([$movement->to_slot_group, $movement->to_slot_name]));
                                 @endphp
 
                                 <li>
                                     <div class="event-slot-history__movement">
                                         <strong>{{ $memberName }}</strong>
 
-                                        @if($movement->action === 'moved')
+                                        @if($movement->action === 'moved' || ($movement->from_slot_key && $movement->to_slot_key))
                                             <span>
                                                 se movió de
-                                                <b>{{ $movement->from_slot_group }} · {{ $movement->from_slot_name }}</b>
+                                                <b>{{ $fromLabel }}</b>
                                                 a
-                                                <b>{{ $movement->to_slot_group }} · {{ $movement->to_slot_name }}</b>
+                                                <b>{{ $toLabel }}</b>
                                             </span>
-                                        @elseif($movement->action === 'unassigned')
+                                        @elseif(in_array($movement->action, ['unassigned', 'unreserved'], true))
                                             <span>
                                                 se desapuntó de
-                                                <b>{{ $movement->from_slot_group }} · {{ $movement->from_slot_name }}</b>
+                                                <b>{{ $fromLabel }}</b>
                                             </span>
                                         @else
                                             <span>
                                                 se apuntó a
-                                                <b>{{ $movement->to_slot_group }} · {{ $movement->to_slot_name }}</b>
+                                                <b>{{ $toLabel }}</b>
                                             </span>
                                         @endif
                                     </div>

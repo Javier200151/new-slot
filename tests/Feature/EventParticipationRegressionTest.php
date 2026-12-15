@@ -93,8 +93,125 @@ class EventParticipationRegressionTest extends TestCase
             'event_id' => 1,
             'user_id' => 10,
             'action' => 'assigned',
+            'from_slot_key' => '__reservation__',
+            'from_slot_name' => 'Reserva',
             'to_slot_key' => 'slot-alpha-1',
         ]);
+    }
+
+    public function test_reservation_override_requires_confirmation_and_non_blank_reason_even_if_queue_is_closed(): void
+    {
+        $this->insertVerifiedUser(11, 'Reserved User');
+        $this->actingAs(User::findOrFail(11))->postJson(route('events.reservations.store', 1))->assertOk();
+        // A queue created while the ORBAT was full may remain after a vacancy opens.
+        DB::table('events')->where('id', 1)->update(['reservations_enabled' => false]);
+        $url = route('events.slots.register', [1, 'slot-alpha-1']);
+        $this->actingAs(User::findOrFail(10))->postJson($url)->assertUnprocessable()
+            ->assertJsonValidationErrors('reservation_reason');
+        $this->postJson($url, ['reservation_override' => true, 'reservation_reason' => '   '])
+            ->assertUnprocessable()->assertJsonValidationErrors('reservation_reason');
+        $this->postJson($url, ['reservation_reason' => 'Puedo cubrir el puesto.'])
+            ->assertUnprocessable()->assertJsonValidationErrors('reservation_reason');
+        $this->assertDatabaseCount('event_slots', 0);
+        $this->assertDatabaseCount('event_comments', 0);
+        $this->postJson($url, ['reservation_override' => true, 'reservation_reason' => 'Puedo cubrir el puesto.'])->assertOk();
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'user_id' => 10, 'slot_key' => 'slot-alpha-1']);
+        $this->assertDatabaseHas('event_reservations', ['event_id' => 1, 'user_id' => 11]);
+        $this->assertDatabaseHas('event_comments', ['event_id' => 1, 'user_id' => 10,
+            'comment' => 'Se apuntó a Alpha · Fusilero 1 pese a haber personas en reserva. Motivo: Puedo cubrir el puesto.']);
+        $this->postJson($url)->assertOk(); // retry cannot create a second comment
+        $this->assertDatabaseCount('event_comments', 1);
+    }
+
+    public function test_reservation_join_and_leave_history_is_idempotent_and_not_participation(): void
+    {
+        $this->actingAs(User::findOrFail(10));
+        $url = route('events.reservations.store', 1);
+        $this->postJson($url)->assertOk();
+        $this->postJson($url)->assertOk();
+        $this->assertDatabaseCount('event_slot_history', 1);
+        $this->assertDatabaseHas('event_slot_history', ['event_id' => 1, 'user_id' => 10,
+            'action' => 'reserved', 'to_slot_key' => '__reservation__', 'to_slot_name' => 'Reserva', 'event_slot_id' => null]);
+        DB::table('events')->where('id', 1)->update(['date' => now()->subDay()]);
+        $this->assertSame(0, app(\App\Services\RecruitmentParticipationService::class)
+            ->countPlayedEvents(10, now()->subWeek(), now()));
+        $this->deleteJson($url)->assertOk();
+        $this->deleteJson($url)->assertOk();
+        $this->assertDatabaseCount('event_slot_history', 2);
+        $this->assertDatabaseHas('event_slot_history', ['event_id' => 1, 'user_id' => 10,
+            'action' => 'unreserved', 'from_slot_key' => '__reservation__', 'from_slot_name' => 'Reserva']);
+        $this->assertDatabaseCount('event_reservations', 0);
+    }
+
+    public function test_orbat_manager_can_move_both_ways_and_stale_or_unauthorized_requests_do_not_mutate(): void
+    {
+        $this->insertVerifiedUser(12, 'Manager');
+        $user = User::findOrFail(10);
+        $this->actingAs($user)->postJson(route('events.slots.register', [1, 'slot-alpha-1']))->assertOk();
+        $reserveUrl = route('events.slots.manage', [1, '__reservation__']);
+        $payload = ['action' => 'move', 'user_id' => 10, 'expected_source_slot' => 'slot-alpha-1'];
+        // The minimal event fixture normally omits permission tables; exercise real permission denial.
+        (require database_path('migrations/2026_06_23_141038_create_permission_tables.php'))->up();
+        app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+        $this->patchJson($reserveUrl, $payload)->assertForbidden();
+        \Illuminate\Support\Facades\Notification::fake();
+        $manager = User::findOrFail(12);
+        $manager->setRelation('roles', collect([(new \App\Models\Role())->forceFill(['name' => 'admin', 'guard_name' => 'web'])]));
+        $this->actingAs($manager)->patchJson($reserveUrl, [...$payload, 'expected_source_slot' => 'stale'])
+            ->assertUnprocessable()->assertJsonValidationErrors('slot');
+        // A manager can explicitly move to reserve even with a free slot and automatic queue closure.
+        DB::table('events')->where('id', 1)->update(['reservations_enabled' => false]);
+        $this->patchJson($reserveUrl, $payload)->assertOk();
+        $this->assertDatabaseCount('event_slots', 0);
+        $this->assertDatabaseHas('event_reservations', ['event_id' => 1, 'user_id' => 10, 'created_by' => 12]);
+        $this->assertDatabaseHas('event_slot_history', ['event_id' => 1, 'user_id' => 10, 'action' => 'reserved',
+            'from_slot_key' => 'slot-alpha-1', 'to_slot_key' => '__reservation__', 'changed_by_user_id' => 12]);
+        DB::table('events')->where('id', 1)->update(['date' => now()->subDay()]);
+        $this->assertSame(0, app(\App\Services\RecruitmentParticipationService::class)
+            ->countPlayedEvents(10, now()->subWeek(), now()));
+        $url = route('events.slots.manage', [1, 'slot-alpha-1']);
+        $promote = ['action' => 'assign', 'assignee_type' => 'user', 'assignee_id' => 10,
+            'expected_source_slot' => '__reservation__', 'expected_target_user_id' => null, 'expected_target_ally_id' => null];
+        $this->patchJson($url, $promote)->assertOk();
+        $this->assertDatabaseCount('event_reservations', 0);
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'user_id' => 10, 'slot_key' => 'slot-alpha-1']);
+        $this->assertDatabaseHas('event_slot_history', ['event_id' => 1, 'user_id' => 10, 'action' => 'assigned',
+            'from_slot_key' => '__reservation__', 'from_slot_name' => 'Reserva', 'to_slot_key' => 'slot-alpha-1', 'changed_by_user_id' => 12]);
+        $this->patchJson($url, $promote)->assertUnprocessable();
+        $this->assertDatabaseCount('event_slot_history', 3);
+    }
+
+    public function test_drag_from_reserve_rejects_stale_membership_and_occupied_destination(): void
+    {
+        $this->insertVerifiedUser(11, 'Reserve Member');
+        $this->insertVerifiedUser(12, 'Manager');
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))->assertOk();
+        $this->actingAs(User::findOrFail(11))->postJson(route('events.reservations.store', 1))->assertOk();
+        $manager = User::findOrFail(12);
+        $manager->setRelation('roles', collect([(new \App\Models\Role())->forceFill(['name' => 'admin', 'guard_name' => 'web'])]));
+        $url = route('events.slots.manage', [1, 'slot-alpha-1']);
+        $payload = ['action' => 'assign', 'assignee_type' => 'user', 'assignee_id' => 11,
+            'expected_source_slot' => '__reservation__', 'expected_target_user_id' => 10];
+        $this->actingAs($manager)->patchJson($url, $payload)->assertUnprocessable();
+        $this->assertDatabaseHas('event_reservations', ['event_id' => 1, 'user_id' => 11]);
+        $this->actingAs(User::findOrFail(11))->deleteJson(route('events.reservations.destroy', 1))->assertOk();
+        $this->actingAs(User::findOrFail(10))->deleteJson(route('events.slots.unregister', [1, 'slot-alpha-1']), ['reason' => 'No puedo asistir'])->assertOk();
+        $this->actingAs($manager)->patchJson($url, [...$payload, 'expected_target_user_id' => null])
+            ->assertUnprocessable()->assertJsonValidationErrors('slot');
+        $this->assertDatabaseCount('event_slots', 0);
+    }
+
+    public function test_existing_occupant_can_change_slot_without_override(): void
+    {
+        $this->insertVerifiedUser(11, 'Reserved User');
+        $orbat = json_decode(DB::table('events')->where('id', 1)->value('orbat'), true);
+        $orbat['groups'][0]['slots'][] = ['slot_key' => 'slot-alpha-2', 'name' => 'Fusilero 2', 'slot_type_id' => 1, 'visible' => true];
+        DB::table('events')->where('id', 1)->update(['orbat' => json_encode($orbat)]);
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-1']))->assertOk();
+        $this->actingAs(User::findOrFail(11))->postJson(route('events.reservations.store', 1))->assertOk();
+        $this->actingAs(User::findOrFail(10))->postJson(route('events.slots.register', [1, 'slot-alpha-2']))->assertOk();
+        $this->assertDatabaseHas('event_slots', ['event_id' => 1, 'user_id' => 10, 'slot_key' => 'slot-alpha-2']);
+        $this->assertDatabaseCount('event_comments', 0);
     }
 
     public function test_twitch_activity_time_requires_streamer_to_be_assigned_to_active_event(): void
