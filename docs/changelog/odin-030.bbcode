@@ -1,0 +1,9 @@
+[color=#FFAA00][b]ODIN — Supervisión de grabaciones y arranque automático[/b][/color]
+[list]
+[*]Los arranques gestionados por Mission Control pueden obtener la política ODIN de su evento aunque se hayan iniciado automáticamente. Se verifica la identidad del proceso, el evento, el PBO y el terreno.
+[*]Las excepciones manuales mantienen su prioridad y las políticas de procesos anteriores no se heredan indebidamente.
+[*]El bot SERVER comprueba el RPT de Operativos desde los diez minutos de arranque y notifica el estado real de las muestras y sus cambios.
+[*]Se añade una opción para copiar el código de recuperación en caliente desde Servidores de juego, respetando la autorización de Laravel y evitando grabadores duplicados.
+[*]Se añade el diagnóstico de solo lectura odin:estado-directo.
+[*]No se altera OCAP, Launcher, recolector, cartografía ni archivos históricos. El reintento autónomo del addon queda pendiente de validación por su autor.
+[/list]

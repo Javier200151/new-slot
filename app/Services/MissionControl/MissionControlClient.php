@@ -50,6 +50,17 @@ final class MissionControlClient
         return $this->request('GET', '/servidores');
     }
 
+    /** The native ODIN extension has a five-second deadline; never use the normal eight-second timeout here. */
+    public function healthForOdin(): array
+    {
+        return $this->request('GET', '/salud', [], [], 1);
+    }
+
+    public function serversForOdin(): array
+    {
+        return $this->request('GET', '/servidores', [], [], 2);
+    }
+
     /** @return list<array<string,mixed>> */
     public function missions(): array
     {
@@ -285,7 +296,7 @@ final class MissionControlClient
     }
 
     /** @return array<string,mixed> */
-    private function request(string $method, string $endpoint, array $payload = [], array $query = []): array
+    private function request(string $method, string $endpoint, array $payload = [], array $query = [], ?int $readTimeout = null): array
     {
         if ($error = $this->configError()) {
             throw new MissionControlException($error, 'sin_configurar');
@@ -318,9 +329,9 @@ final class MissionControlClient
         }
         try {
             // Reads are short; an accepted server action can take longer. Never auto-retry a POST.
-            $timeout = $method === 'GET' ? max(8, (int) config('mission_control.timeout', 8)) : 60;
+            $timeout = $method === 'GET' ? ($readTimeout ?? max(8, (int) config('mission_control.timeout', 8))) : 60;
             $pending = Http::timeout($timeout)
-                ->connectTimeout(3)
+                ->connectTimeout(min(3, $timeout))
                 ->withOptions([
                     'verify' => (string) config('mission_control.ca_certificate'),
                     'allow_redirects' => false,

@@ -116,6 +116,15 @@
                         <div class="sqa-server-panel__logs-action" x-show="canViewLogs">
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs('operativos')">Logs</button>
                         </div>
+                        @if (config('odin.automatic_policy_enabled') && config('odin.require_web_policy') && (auth()->user()?->hasRole('admin') || auth()->user()?->can('game-servers.launch')))
+                            <details class="sqa-server-panel__hint-box" x-show="connected && canLaunch && operation.state === 'en_marcha'">
+                                <summary>Recuperar ODIN en caliente</summary>
+                                <p>Si ODIN no se inicializó, copia este código en la consola de depuración de Arma 3 y ejecútalo como administrador con <strong>SERVER EXEC</strong>. No uses LOCAL ni GLOBAL EXEC. No reinicia la misión ni inicia una segunda grabación. Respeta la autorización de Laravel.</p>
+                                <textarea x-ref="odinRecoveryCode" readonly rows="7" aria-label="Código de recuperación ODIN" style="width:100%;font-family:monospace;font-size:12px;resize:vertical;">{{ file_get_contents(base_path('ops/odin/mission-control/Recuperar-ODIN.sqf')) }}</textarea>
+                                <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="navigator.clipboard.writeText($refs.odinRecoveryCode.value).then(() => notice('Código copiado. Ejecuta SERVER EXEC en Arma 3.','ok')).catch(() => { $refs.odinRecoveryCode.select(); notice('Copia el código seleccionado manualmente.'); })">Copiar código de recuperación</button>
+                                <small>El resultado se escribe únicamente en el RPT del servidor. Si el addon no está cargado o el grabador ya se inicializó, no se puede recuperar por esta vía.</small>
+                            </details>
+                        @endif
                     </div>
 
                     <div class="sqa-server-panel__launch">

@@ -180,9 +180,33 @@ final class OdinLaunchPolicy
         $observed = self::time($input['observed_at'])->format('Y-m-d H:i:s.u');
         $newDecision = false;
         $blocked = false;
-        $result = DB::transaction(function () use ($input, $id, $world, $mission, $observed, &$newDecision, &$blocked): array {
+        $automatic = OdinManagedServer::enabled() && $input['server_id'] === config('odin.server')
+            && $input['profile'] === self::missionControlProfile();
+        $live = null;
+        // A normal manual pending request has priority and does not depend on Windows responding twice.
+        // Read the signed agent state BEFORE acquiring a database lock, and only for a new instance.
+        if ($automatic && !DB::table('odin_launch_instances')->where('id', $id)->exists()
+            && !DB::table('odin_launches')->where('server_id', $input['server_id'])->where('profile', $input['profile'])
+                ->where('mission', $mission)->where('world', $world)->where('state', 'pending')
+                ->where('requested_at', '<=', $observed)->where('expires_at', '>=', $observed)
+                ->where('expires_at', '>=', CarbonImmutable::now('UTC')->format('Y-m-d H:i:s.u'))->exists()) {
+            try {
+                $live = OdinManagedServer::current(app(MissionControlClient::class), true);
+                $clock = CarbonImmutable::now('UTC');
+                $when = self::time($input['observed_at']);
+                if ($live && ($live['mission'] !== $mission || $live['world'] !== $world
+                    || $when->lessThan($live['started']->subSeconds(5)) || $when->lessThan($clock->subSeconds(90))
+                    || $when->greaterThan($clock->addSeconds(5)))) { $live = null; }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('ODIN: no se pudo verificar el lanzamiento con Mission Control.', ['type' => $e::class]);
+                $live = null;
+            }
+        }
+        $createdAutomatic = false;
+        $result = DB::transaction(function () use ($input, $id, $world, $mission, $observed, $automatic, $live, &$newDecision, &$blocked, &$createdAutomatic): array {
             $newDecision = false;
             $blocked = false;
+            $createdAutomatic = false;
             self::lockScope($input['server_id']);
             $existing = DB::table('odin_launch_instances')->where('id', $id)->first();
             if ($existing) {
@@ -209,7 +233,42 @@ final class OdinLaunchPolicy
                 $scope = DB::table('odin_launches')->where('server_id', $input['server_id'])->where('profile', $input['profile']);
                 $latest = (clone $scope)->whereIn('state', ['pending', 'claimed'])
                     ->orderByDesc('requested_at')->orderByDesc('id')->lockForUpdate()->first();
-                if ($status === 204 && $latest && $latest->state === 'claimed' && $latest->ended_at === null
+                if ($status === 204 && $automatic) {
+                    // New managed process: require a fresh exact server identity. Never inherit a stale skip/record decision
+                    // from an earlier process running the same PBO, or override a different pending manual request.
+                    if ($live && $latest && OdinManagedServer::ownsClaim($latest, $live)) {
+                        $status = 200;
+                        $launch = $latest;
+                    } elseif ($live && !(clone $scope)->where('state', 'pending')->where('expires_at', '>=', $now)->exists()) {
+                        $previous = (clone $scope)->where('state', 'claimed')->orderByDesc('claimed_at')->lockForUpdate()->first();
+                        $sameOrStoppedProcess = $previous && (
+                            (!empty($previous->automatic_started_at) && $previous->automatic_started_at === $live['started_at'])
+                            || ($previous->claimed_at !== null && $previous->claimed_at >= $live['started']->subSeconds(2)->format('Y-m-d H:i:s.u'))
+                            || ($previous->ended_at !== null && $previous->ended_at >= $live['started_at'])
+                        );
+                        $event = $sameOrStoppedProcess ? null : OdinManagedServer::eligibleEvent($live);
+                        if ($event) {
+                            $automaticId = (string) Str::uuid();
+                            $default = (bool) $event->activity->odin_enabled;
+                            // No human actor: zero is the reserved system sentinel, not a user account.
+                            $fields = [
+                                'id' => $automaticId, 'server_id' => $input['server_id'], 'profile' => $input['profile'],
+                                'collector_profile' => self::profiles()[$input['profile']], 'mission' => $mission, 'world' => $world,
+                                'activity_id' => $event->activity_id, 'operation_id' => $event->id, 'actor_id' => 0,
+                                'enabled' => $default, 'activity_default' => $default, 'override' => null,
+                                'state' => 'claimed', 'requested_at' => min($observed, $now),
+                                'expires_at' => CarbonImmutable::parse($now,'UTC')->addHour()->format('Y-m-d H:i:s.u'),
+                                'claimed_at' => $now, 'instance_id' => $id, 'automatic_started_at' => $live['started_at'],
+                            ];
+                            (clone $scope)->where('state', 'claimed')->whereNull('ended_at')->update(['ended_at' => $live['started_at']]);
+                            DB::table('odin_launches')->insert($fields);
+                            $launch = (object) $fields;
+                            $status = 200;
+                            $createdAutomatic = true;
+                        }
+                    }
+                    if ($status === 204) { $status = 409; $blocked = true; }
+                } elseif ($status === 204 && $latest && $latest->state === 'claimed' && $latest->ended_at === null
                     && $latest->mission === $mission && $latest->world === $world
                     && $latest->requested_at <= $observed && $observed <= $now
                     && CarbonImmutable::parse($latest->requested_at,'UTC')->addHours(24)->greaterThanOrEqualTo(CarbonImmutable::parse($now,'UTC'))) {
@@ -243,6 +302,7 @@ final class OdinLaunchPolicy
                 'instance_id' => $id, 'server_id' => $input['server_id'], 'profile' => $input['profile'],
                 'mission' => $mission, 'world' => $world, 'launch_id' => $body['launch_id'] ?? null,
                 'odin_enabled' => $body['enabled'] ?? null, 'http_status' => $status,
+                'automatic_policy_created' => $createdAutomatic,
                 'result' => $status === 200 ? ($body['enabled'] ? 'record' : 'skip') : ($status === 204 ? 'autonomo' : ($blocked ? 'bloqueado_sin_politica' : 'ambiguo')),
             ], 'odin-resolver');
         }

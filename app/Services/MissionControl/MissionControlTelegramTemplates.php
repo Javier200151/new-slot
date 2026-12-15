@@ -16,6 +16,13 @@ final class MissionControlTelegramTemplates
             'launch_manual' => 'Operativo ya arrancado manualmente',
             'launch_pending' => 'Arranque pendiente o en curso',
             'launch_failed' => 'Fallo de arranque',
+            'odin_recording' => 'ODIN: grabación verificada',
+            'odin_missing' => 'ODIN: no hay muestras recientes',
+            'odin_waiting' => 'ODIN: en espera de jugadores',
+            'odin_disabled' => 'ODIN: deshabilitado',
+            'odin_unknown' => 'ODIN: sin verificar',
+            'odin_unexpected' => 'ODIN: grabación inesperada',
+            'odin_unauthorized' => 'ODIN: autorización no verificada',
             'agent_notice' => 'Aviso directo de Mission Control',
             'test' => 'Mensaje de prueba',
         ];
@@ -26,7 +33,15 @@ final class MissionControlTelegramTemplates
     {
         $files = "SERVER [=ALPHA=] · Comprobación T−{antelacion} min\n{estado}\n\nEvento: {evento}\nInicio: {fecha}\n\n{detalles}\n\nArranque automático: {automatico}\n{proxima}\n{url}";
         $launch = "SERVER [=ALPHA=] · Comprobación de arranque\nEvento: {evento}\nInicio: {fecha}\n\n{resultado}\n{url}";
+        $odin = "SERVER [=ALPHA=] · Supervisión ODIN (desde T+10 min)\nEvento: {evento}\nServidor arrancado: {fecha}\n\n{resultado}\n{url}";
         return [
+            'odin_recording' => $odin,
+            'odin_missing' => $odin,
+            'odin_waiting' => $odin,
+            'odin_disabled' => $odin,
+            'odin_unknown' => $odin,
+            'odin_unexpected' => $odin,
+            'odin_unauthorized' => $odin,
             'files_ready' => $files,
             'files_missing' => $files,
             'files_unknown' => $files,
@@ -85,8 +100,8 @@ final class MissionControlTelegramTemplates
 
     public static function indicator(string $key, array $values = []): string
     {
-        if (in_array($key, ['files_ready', 'launch_ready', 'launch_manual', 'test'], true)) { return '🟢'; }
-        if (in_array($key, ['files_missing', 'launch_failed'], true)) { return '🔴'; }
+        if (in_array($key, ['files_ready', 'launch_ready', 'launch_manual', 'test', 'odin_recording', 'odin_disabled'], true)) { return '🟢'; }
+        if (in_array($key, ['files_missing', 'launch_failed', 'odin_missing', 'odin_unexpected', 'odin_unauthorized'], true)) { return '🔴'; }
         if ($key === 'agent_notice') {
             $type = mb_strtolower(trim((string) ($values['tipo'] ?? '')));
             $message = mb_strtolower((string) ($values['aviso'] ?? ''));
@@ -115,6 +130,18 @@ final class MissionControlTelegramTemplates
             $samples['resultado'] = 'Windows sigue arrancando el operativo. Se continuará comprobando.';
         } elseif ($key === 'launch_failed') {
             $samples['resultado'] = 'No se ha podido arrancar el operativo: faltan addons.';
+        }
+        if (str_starts_with($key, 'odin_')) {
+            $samples['url'] = 'https://www.squadalpha.es/admin/servidores-juego';
+            $samples['resultado'] = match ($key) {
+                'odin_recording' => 'ODIN está grabando: se han verificado muestras recientes.',
+                'odin_missing' => 'ODIN debía grabar, pero no se han detectado muestras recientes.',
+                'odin_waiting' => 'ODIN habilitado, esperando jugadores.',
+                'odin_disabled' => 'ODIN deshabilitado; sin muestras recientes.',
+                'odin_unexpected' => 'Se han detectado muestras con ODIN deshabilitado.',
+                'odin_unauthorized' => 'La autorización de esta sesión no se ha verificado.',
+                default => 'No se ha podido verificar la grabación.',
+            };
         }
         return self::render($key, $samples, $overrides);
     }

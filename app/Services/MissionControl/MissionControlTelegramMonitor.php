@@ -88,10 +88,38 @@ final class MissionControlTelegramMonitor
             $this->forwardNotices($chat, $platformIds, $counts);
             $lead = max(30, min(1440, (int) ($setting->telegram_server_notice_minutes ?: 120)));
             $this->checkScheduledEvents($chat, $lead, $platformIds, $counts);
+            $this->checkOdin($chat, $platformIds, $counts);
         } finally {
             $lock->release();
         }
         return $counts;
+    }
+
+    /** Same Telegram group, platform filter and durable deduplication as the other server notices. */
+    private function checkOdin(string $chat, array $platformIds, array &$counts): void
+    {
+        if (!\App\Services\Odin\OdinManagedServer::enabled() || $platformIds === []) { return; }
+        try {
+            $result = app(\App\Services\Odin\OdinLiveMonitor::class)->inspect();
+            if (!$result) { return; }
+            if ($result['platform_id'] !== null) {
+                if (!in_array((int) $result['platform_id'], $platformIds, true)) { return; }
+            } elseif (!Platform::query()->whereIn('id', $platformIds)->get(['id','name'])->contains(fn (Platform $p) => $p->isArma3())) { return; }
+            $text = $this->message('odin_'.$result['status'], [
+                'evento' => $this->safeName($result['event_name']),
+                'fecha' => $result['started']->setTimezone(self::TZ)->format('d/m/Y H:i:s'),
+                'resultado' => $result['message'], 'url' => url('/admin/servidores-juego'),
+            ]);
+            $last = DB::table('mission_control_telegram_deliveries')->where('chat_id', $chat)
+                ->where('message_key', 'like', $result['key'].':%')->orderByDesc('id')->first();
+            if ($last && $last->result === $result['status']) { $counts['skipped']++; return; }
+            // Once at T+10, then only on transitions, including a second loss after recovery.
+            $key = $result['key'].':'.($last?->id ?? 0).':'.$result['status'];
+            $this->deliver($chat, $key, $text, $result['event_id'], $result['status'], $counts);
+        } catch (Throwable $e) {
+            Log::warning('Mission Control Telegram: no se pudo verificar ODIN.', ['type' => $e::class]);
+            $counts['errors']++;
+        }
     }
 
     /** @param array<string,int> $counts */
