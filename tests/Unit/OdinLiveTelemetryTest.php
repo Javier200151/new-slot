@@ -64,4 +64,35 @@ final class OdinLiveTelemetryTest extends TestCase
         $catalog['fuentes'][1]['archivos'][] = ['nombre'=>'arma3server_x64_2026-12-15_19-45-26.rpt'];
         self::assertNull(Telemetry::selectRpt($catalog, $started));
     }
+    public function test_real_mission_control_catalog_selects_current_process_with_alias(): void
+    {
+        $started = new DateTimeImmutable('2026-12-15T23:36:55.70555+01:00');
+        $name = 'arma3server_x64_2026-12-15_23-36-55.rpt';
+        $catalog = ['archivos' => [
+            ['fuente'=>'servidor','nombre'=>$name,'tamano'=>713318,'modificado'=>'2026-12-15T23:52:20.3695846+01:00','ultimo'=>true],
+            ['fuente'=>'hc3','nombre'=>'arma3server_x64_2026-12-15_23-38-03.rpt','modificado'=>'2026-12-15T23:43:36.124191+01:00','ultimo'=>true],
+            ['fuente'=>'servidor','nombre'=>'arma3server_x64_2026-12-15_23-36-40.rpt','modificado'=>'2026-12-15T23:36:48.1805189+01:00','ultimo'=>false],
+            ['fuente'=>'servidor','nombre'=>'arma3server_x64_2026-12-15_19-45-25.rpt','modificado'=>'2026-12-15T22:34:15.0731644+01:00','ultimo'=>false],
+        ]];
+        foreach (['server','servidor'] as $source) {
+            self::assertSame(['source'=>'servidor','name'=>$name], Telemetry::selectRpt($catalog, $started, $source));
+        }
+        $catalog['archivos'][0]['ultimo'] = false;
+        self::assertNull(Telemetry::selectRpt($catalog, $started));
+        $catalog['archivos'][0]['ultimo'] = true;
+        $catalog['archivos'][0]['modificado'] = '2026-12-15T23:36:48+01:00';
+        self::assertNull(Telemetry::selectRpt($catalog, $started));
+    }
+
+    public function test_conflicting_latest_metadata_does_not_override_better_match(): void
+    {
+        $started = new DateTimeImmutable('2026-12-15T23:36:55+01:00');
+        $catalog = ['archivos' => [
+            ['fuente'=>'servidor','nombre'=>'arma3server_x64_2026-12-15_23-36-55.rpt','modificado'=>'2026-12-15T23:52:20+01:00','ultimo'=>false],
+            ['fuente'=>'servidor','nombre'=>'arma3server_x64_2026-12-15_23-36-56.rpt','modificado'=>'2026-12-15T23:52:21+01:00','ultimo'=>true],
+        ]];
+        self::assertNull(Telemetry::selectRpt($catalog, $started));
+        $catalog['archivos'][0]['ultimo'] = true;
+        self::assertNull(Telemetry::selectRpt($catalog, $started));
+    }
 }

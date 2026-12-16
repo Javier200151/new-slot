@@ -14,15 +14,27 @@ final class OdinLiveTelemetry
     {
         if (preg_match('/\Ahc(?:[0-9]+|[-_]|\z)/i', $sourceName)) { return null; }
         $files = [];
-        $add = static function ($row, $source) use (&$files, $started, $sourceName): void {
-            if (!is_array($row) || !is_string($source) || strcasecmp($source, $sourceName) !== 0
+        $canonical = static fn (string $source): string => in_array(strtolower($source), ['server', 'servidor'], true) ? 'servidor' : strtolower($source);
+        $add = static function ($row, $source) use (&$files, $started, $sourceName, $canonical): void {
+            if (!is_array($row) || !is_string($source) ||  $canonical($source) !== $canonical($sourceName)
                 || !preg_match('/\A[A-Za-z0-9_-]{1,64}\z/D', $source)) { return; }
             $name = $row['nombre'] ?? $row['archivo'] ?? $row['name'] ?? null;
             if (!is_string($name) || !preg_match('/\Aarma3server(?:_x64)?_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})\.rpt\z/iD', $name, $m)) { return; }
             $fileStarted = DateTimeImmutable::createFromFormat('!Y-m-d_H-i-s', $m[1], new DateTimeZone('Europe/Madrid'));
             if (!$fileStarted || $fileStarted->format('Y-m-d_H-i-s') !== $m[1]
                 || abs($fileStarted->getTimestamp() - $started->getTimestamp()) > 120) { return; }
-            $files[$source.':'.$name] = ['source' => $source, 'name' => $name];
+            $key = $source.':'.$name;
+            $modified = null;
+            if (is_string($row['modificado'] ?? null)) {
+                try { $modified = new DateTimeImmutable($row['modificado']); } catch (\Exception) { }
+            }
+            $candidate = ['source' => $source, 'name' => $name,
+                'delta' => abs($fileStarted->getTimestamp() - $started->getTimestamp()),
+                'latest' => $row['ultimo'] ?? null, 'modified' => $modified];
+            // Flat catalog metadata takes precedence over nested names without metadata.
+            if (!isset($files[$key]) || $candidate['latest'] !== null || $candidate['modified'] !== null) {
+                $files[$key] = $candidate;
+            }
         };
         foreach (($catalog['fuentes'] ?? $catalog['sources'] ?? []) as $group) {
             if (!is_array($group)) { continue; }
@@ -35,7 +47,22 @@ final class OdinLiveTelemetry
             if (is_array($source)) { $source = $source['id'] ?? $source['clave'] ?? null; }
             $add($row, $source);
         }
-        return count($files) === 1 ? reset($files) : null;
+        $files = array_values(array_filter($files, static fn (array $file): bool =>
+            $file['modified'] === null || $file['modified']->getTimestamp() >= $started->getTimestamp()));
+        if (!$files) { return null; }
+        $latest = array_values(array_filter($files, static fn (array $file): bool => $file['latest'] === true));
+        if (count($latest) > 1) { return null; }
+        if (count($latest) === 1) {
+            $candidate = $latest[0];
+            // A latest flag alone is insufficient if a different file matches the process better.
+            foreach ($files as $file) {
+                if ($file !== $candidate && $file['delta'] <= $candidate['delta']) { return null; }
+            }
+            if ($candidate['modified'] === null) { return null; }
+        } elseif (count($files) === 1 && $files[0]['latest'] !== false) {
+            $candidate = $files[0];
+        } else { return null; }
+        return ['source' => $candidate['source'], 'name' => $candidate['name']];
     }
 
     /** Timestamp from START session UTC + elapsed seconds, not RPT file write time. */
