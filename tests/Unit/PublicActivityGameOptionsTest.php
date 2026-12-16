@@ -8,11 +8,12 @@ use Tests\TestCase;
 
 class PublicActivityGameOptionsTest extends TestCase
 {
-    public function test_exposes_three_real_boolean_values(): void
+    public function test_exposes_four_real_boolean_values(): void
     {
-        $activity = new Activity(['ocap' => 1, 'respawn' => 0, 'jip' => true]);
+        $activity = new Activity(['ocap' => 1, 'odin_enabled' => true, 'respawn' => 0, 'jip' => true]);
         $this->assertSame([
             'ocap' => true,
+            'odin' => true,
             'respawn' => false,
             'jip' => true,
         ], PublicApiData::activityGameOptions($activity));
@@ -20,7 +21,7 @@ class PublicActivityGameOptionsTest extends TestCase
 
     public function test_disabled_options_and_missing_activity_do_not_become_null(): void
     {
-        $expected = ['ocap' => false, 'respawn' => false, 'jip' => false];
+        $expected = ['ocap' => false, 'odin' => false, 'respawn' => false, 'jip' => false];
         $this->assertSame($expected, PublicApiData::activityGameOptions(new Activity()));
         $this->assertSame($expected, PublicApiData::activityGameOptions(null));
     }

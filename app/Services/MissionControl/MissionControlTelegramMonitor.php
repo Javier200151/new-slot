@@ -95,6 +95,36 @@ final class MissionControlTelegramMonitor
         return $counts;
     }
 
+    /** Manual check deliberately does not update scheduler deduplication. No game command is issued. */
+    public function checkOdinNow(): array
+    {
+        $setting = MemberProcedureSetting::current();
+        $chat = trim((string) $setting->telegram_server_chat_id);
+        $result = null;
+        try { $result = app(\App\Services\Odin\OdinLiveMonitor::class)->inspect(false); } catch (Throwable $e) {}
+        $result ??= ['status'=>'unknown', 'message'=>'No se ha podido verificar ODIN: servidor detenido, sin configurar o identidad no disponible.', 'event_name'=>'Operativos', 'started'=>null];
+        $text = MissionControlTelegramTemplates::render('odin_'.$result['status'], [
+            'evento'=>$this->safeName($result['event_name']),
+            'fecha'=>$result['started']?->setTimezone(self::TZ)->format('d/m/Y H:i:s') ?? 'Sin verificar',
+            'resultado'=>$result['message'], 'url'=>url('/admin/servidores-juego'), 'comprobacion'=>'comprobación manual',
+        ], (array) $setting->telegram_server_templates);
+        // Even a custom template without {resultado} must report the actual check.
+        if (!str_contains($text, $result['message'])) { $text = $result['message']."\n\n".$text; }
+        $text = mb_substr("Comprobación manual ODIN\n".$text, 0, 4000);
+        $sent = false;
+        if ($setting->telegram_server_notifications_enabled && $this->telegram->isConfigured()
+            && preg_match('/\A-\d{5,20}\z/D', $chat) && $chat !== trim((string) $setting->telegram_network_chat_id)) {
+            try {
+                // Never send a simulation to the real SERVER group.
+                if (($this->missionControl->health()['modo'] ?? null) === 'windows') {
+                    $this->telegram->sendMessage($chat, mb_substr($text, 0, 4000));
+                    $sent = true;
+                }
+            } catch (Throwable $e) {}
+        }
+        return ['status'=>$result['status'], 'message'=>$text, 'sent'=>$sent];
+    }
+
     /** Same Telegram group, platform filter and durable deduplication as the other server notices. */
     private function checkOdin(string $chat, array $platformIds, array &$counts): void
     {
@@ -109,6 +139,7 @@ final class MissionControlTelegramMonitor
                 'evento' => $this->safeName($result['event_name']),
                 'fecha' => $result['started']->setTimezone(self::TZ)->format('d/m/Y H:i:s'),
                 'resultado' => $result['message'], 'url' => url('/admin/servidores-juego'),
+                'comprobacion' => 'desde T+'.MemberProcedureSetting::current()->odinNoticeMinutes().' min',
             ]);
             $last = DB::table('mission_control_telegram_deliveries')->where('chat_id', $chat)
                 ->where('message_key', 'like', $result['key'].':%')->orderByDesc('id')->first();

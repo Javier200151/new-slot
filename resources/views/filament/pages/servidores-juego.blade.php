@@ -86,6 +86,9 @@
                 <div class="sqa-server-panel__section-title">
                     <h2 id="sqa-operations-title">Operativos</h2>
                     <span>Un evento a la vez · Arma 3 Operativos · puerto 2302</span>
+                    @if ($this->canConfigureServers())
+                        <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="checkOdinNow" wire:loading.attr="disabled" wire:target="checkOdinNow">Comprobar ODIN ahora</button>
+                    @endif
                 </div>
                 <article class="sqa-server-panel__card sqa-server-panel__operations-card" wire:ignore>
                     <div class="sqa-server-panel__operations-status">
@@ -262,20 +265,20 @@
                         <div x-show="hasSelected && typeof selectedActivity?.ocap === 'boolean'" x-cloak>
                             <label class="sqa-server-panel__check-label">
                                 <input type="checkbox" :checked="effectiveOcap" @change="setLaunchOcap($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation"/>
-                                <span x-text="effectiveOcap ? 'OCAP activado para este arranque' : 'OCAP desactivado para este arranque'"></span>
+                                <span>Grabar con OCAP</span>
                             </label>
-                            <p class="sqa-server-panel__hint-box" x-show="hasOcapException">Cambio excepcional. No modifica la actividad.</p>
+                            <p class="sqa-server-panel__hint-box" x-text="(hasOcapException ? 'Cambio solo para este arranque: ' : '') + (selectedActivity?.ocap ? 'La actividad lleva OCAP.' : 'La actividad no lleva OCAP.')"></p>
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOcapException" :disabled="!canLaunchSelected || !!confirmation" @click="ocapOverride = null">Restaurar configuración de la actividad</button>
                         </div>
                         <div x-show="hasSelected && typeof selectedActivity?.odin === 'boolean'" x-cloak>
                             <label class="sqa-server-panel__check-label">
                                 <input type="checkbox" :checked="effectiveOdin" @change="setLaunchOdin($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation || !selectedActivity?.odinPolicyReady"/>
-                                <span>Grabar actividad con ODIN</span>
+                                <span>Grabar con ODIN</span>
                             </label>
                             <p class="sqa-server-panel__hint-box" x-show="!selectedActivity?.odinPolicyEnabled">Política ODIN no habilitada: el addon funciona de forma autónoma.</p>
                             <p class="sqa-server-panel__hint-box" x-show="selectedActivity?.odinPolicyEnabled && !selectedActivity?.odinPolicyReady">Falta configurar ODIN para el servidor de operativos.</p>
-                            <p class="sqa-server-panel__hint-box" x-show="hasOdinException">Cambio excepcional. No modifica la actividad.</p>
-                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOdinException" :disabled="!canLaunchSelected || !!confirmation" @click="odinOverride = null">Restaurar configuración ODIN de la actividad</button>
+                            <p class="sqa-server-panel__hint-box" x-text="(hasOdinException ? 'Cambio solo para este arranque: ' : '') + (selectedActivity?.odin ? 'La actividad lleva ODIN.' : 'La actividad no lleva ODIN.')"></p>
+                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOdinException" :disabled="!canLaunchSelected || !!confirmation" @click="odinOverride = null">Restaurar configuración de la actividad</button>
                         </div>
                         <label class="sqa-server-panel__check-label sqa-server-panel__stop-academies"><input type="checkbox" x-model="stopAcademies" :disabled="!canLaunchSelected"/><span>Parar las academias durante el evento y volver a arrancarlas al terminar</span></label>
                         <button type="button" class="sqa-server-panel__launch-button" :disabled="!canLaunchSelected || !odinProfileComplete" @click="command('operativos', 'operativos', 'lanzar')">
@@ -372,4 +375,14 @@
         </dialog>
     </div>
     @endif
+    <x-filament::modal id="odin-manual-check" width="lg">
+        <x-slot name="heading">Comprobación ODIN</x-slot>
+        @if ($odinCheckResult)
+            <div class="sqa-server-panel__settings-message" role="status">
+                <strong>{{ match ($odinCheckResult['status']) { 'recording' => 'Grabando', 'missing' => 'No está grabando', 'waiting' => 'Esperando jugadores', 'disabled' => 'Deshabilitado', 'unexpected' => 'Grabación inesperada', 'unauthorized' => 'Autorización no verificada', default => 'Sin verificar' } }}</strong>
+                <pre style="white-space:pre-wrap">{{ $odinCheckResult['message'] }}</pre>
+                <p>{{ $odinCheckResult['sent'] ? 'Mensaje enviado al grupo SERVER.' : 'Telegram no enviado: revisa la configuración o conexión.' }}</p>
+            </div>
+        @endif
+    </x-filament::modal>
 </x-filament-panels::page>

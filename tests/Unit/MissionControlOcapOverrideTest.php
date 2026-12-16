@@ -23,6 +23,9 @@ class MissionControlOcapOverrideTest extends TestCase
         $this->assertStringContainsString("'ocap_no_confirmado'", $page);
         $this->assertStringContainsString('command.ocapOverride ?? null', $js);
         $this->assertStringContainsString('this.selectedId = activity.id; this.ocapOverride = null;', $js);
-        $this->assertStringContainsString('Cambio excepcional. No modifica la actividad.', $view);
+        $this->assertStringContainsString('<span>Grabar con OCAP</span>', $view);
+        $this->assertStringContainsString("hasOcapException ? 'Cambio solo para este arranque: ' : ''", $view);
+        $this->assertStringContainsString("selectedActivity?.ocap ? 'La actividad lleva OCAP.' : 'La actividad no lleva OCAP.'", $view);
+        $this->assertStringContainsString('@click="ocapOverride = null">Restaurar configuración de la actividad', $view);
     }
 }

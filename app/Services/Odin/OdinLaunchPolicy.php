@@ -250,12 +250,13 @@ final class OdinLaunchPolicy
                         if ($event) {
                             $automaticId = (string) Str::uuid();
                             $default = (bool) $event->activity->odin_enabled;
+                            $enabled = $default && ($live['odin_loaded'] ?? null) !== false;
                             // No human actor: zero is the reserved system sentinel, not a user account.
                             $fields = [
                                 'id' => $automaticId, 'server_id' => $input['server_id'], 'profile' => $input['profile'],
                                 'collector_profile' => self::profiles()[$input['profile']], 'mission' => $mission, 'world' => $world,
                                 'activity_id' => $event->activity_id, 'operation_id' => $event->id, 'actor_id' => 0,
-                                'enabled' => $default, 'activity_default' => $default, 'override' => null,
+                                'enabled' => $enabled, 'activity_default' => $default, 'override' => $enabled !== $default ? $enabled : null,
                                 'state' => 'claimed', 'requested_at' => min($observed, $now),
                                 'expires_at' => CarbonImmutable::parse($now,'UTC')->addHour()->format('Y-m-d H:i:s.u'),
                                 'claimed_at' => $now, 'instance_id' => $id, 'automatic_started_at' => $live['started_at'],

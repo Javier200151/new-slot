@@ -39,6 +39,7 @@ class MemberProcedureSetting extends Model
         'telegram_server_chat_id',
         'telegram_server_notifications_enabled',
         'telegram_server_notice_minutes',
+        'telegram_odin_notice_minutes',
         'telegram_server_templates',
         'telegram_server_platform_ids',
         'telegram_cantina_invite_url',
@@ -65,6 +66,7 @@ class MemberProcedureSetting extends Model
         return [
             'telegram_server_notifications_enabled' => 'boolean',
             'telegram_server_notice_minutes' => 'integer',
+            'telegram_odin_notice_minutes' => 'integer',
             'telegram_server_templates' => 'array',
             'telegram_server_platform_ids' => 'array',
             'telegram_recruit_entry_endings' => 'array',
@@ -77,6 +79,11 @@ class MemberProcedureSetting extends Model
             'treasury_private_status_ids' => 'array',
             'treasury_page_status_ids' => 'array',
         ];
+    }
+
+    public function odinNoticeMinutes(): int
+    {
+        return max(1, min(120, (int) ($this->telegram_odin_notice_minutes ?? 10)));
     }
 
     /** Null means the initial Arma 3 default; an explicit empty list disables event notices. */

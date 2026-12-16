@@ -173,6 +173,7 @@ final class PublicApiData
     {
         return [
             'ocap' => (bool) ($activity?->ocap ?? false),
+            'odin' => (bool) ($activity?->odin_enabled ?? false),
             'respawn' => (bool) ($activity?->respawn ?? false),
             'jip' => (bool) ($activity?->jip ?? false),
         ];
