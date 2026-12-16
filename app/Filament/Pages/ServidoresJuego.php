@@ -30,6 +30,8 @@ class ServidoresJuego extends Page
     public bool $serverNotificationsEnabled = false;
     public string $serverChatId = '';
     public int $serverNoticeMinutes = 120;
+    public int $odinNoticeMinutes = 10;
+    public ?array $odinCheckResult = null;
     public array $serverPlatformIds = [];
     /** @var array<string,string> */
     public array $messageTemplates = [];
@@ -64,6 +66,7 @@ class ServidoresJuego extends Page
             $this->serverNotificationsEnabled = (bool) $setting->telegram_server_notifications_enabled;
             $this->serverChatId = (string) ($setting->telegram_server_chat_id ?? '');
             $this->serverPlatformIds = $setting->serverTelegramPlatformIds();
+            $this->odinNoticeMinutes = $setting->odinNoticeMinutes();
             $this->serverNoticeMinutes = max(30, (int) ($setting->telegram_server_notice_minutes ?: 120));
             $this->messageTemplates = array_replace(
                 MissionControlTelegramTemplates::defaults(),
@@ -106,6 +109,7 @@ class ServidoresJuego extends Page
         $this->validate([
             'serverNotificationsEnabled' => ['boolean'],
             'serverChatId' => ['nullable', 'string', 'max:80'],
+            'odinNoticeMinutes' => ['required', 'integer', 'min:1', 'max:120'],
             'serverNoticeMinutes' => ['required', 'integer', 'min:30', 'max:1440', 'multiple_of:30'],
             'serverPlatformIds' => ['present', 'array'],
             'serverPlatformIds.*' => ['integer', 'distinct', 'exists:platforms,id'],
@@ -132,6 +136,7 @@ class ServidoresJuego extends Page
             'telegram_server_notifications_enabled' => $this->serverNotificationsEnabled,
             'telegram_server_chat_id' => $chatId ?: null,
             'telegram_server_notice_minutes' => $this->serverNoticeMinutes,
+            'telegram_odin_notice_minutes' => $this->odinNoticeMinutes,
             'telegram_server_templates' => $templates,
             'telegram_server_platform_ids' => array_values(array_map('intval', $this->serverPlatformIds)),
         ])->save();
@@ -159,6 +164,23 @@ class ServidoresJuego extends Page
         } catch (Throwable $e) {
             Notification::make()->title('No se pudo enviar la prueba. Guarda y activa el grupo primero.')->danger()->send();
         }
+    }
+
+    public function checkOdinNow(): void
+    {
+        abort_unless($this->canConfigureServers(), 403);
+        $key = 'odin-manual-check:'.auth()->id();
+        if (RateLimiter::tooManyAttempts($key, 1)) {
+            Notification::make()->title('Espera unos segundos antes de repetir la comprobación')->warning()->send();
+            return;
+        }
+        RateLimiter::hit($key, 15);
+        try {
+            $this->odinCheckResult = app(\App\Services\MissionControl\MissionControlTelegramMonitor::class)->checkOdinNow();
+        } catch (Throwable $e) {
+            $this->odinCheckResult = ['status'=>'unknown','message'=>'No se pudo completar la comprobación.','sent'=>false];
+        }
+        $this->dispatch('open-modal', id: 'odin-manual-check');
     }
 
     public function reloadAutoSettings(): void

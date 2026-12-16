@@ -33,7 +33,7 @@ final class MissionControlTelegramTemplates
     {
         $files = "SERVER [=ALPHA=] · Comprobación T−{antelacion} min\n{estado}\n\nEvento: {evento}\nInicio: {fecha}\n\n{detalles}\n\nArranque automático: {automatico}\n{proxima}\n{url}";
         $launch = "SERVER [=ALPHA=] · Comprobación de arranque\nEvento: {evento}\nInicio: {fecha}\n\n{resultado}\n{url}";
-        $odin = "SERVER [=ALPHA=] · Supervisión ODIN (desde T+10 min)\nEvento: {evento}\nServidor arrancado: {fecha}\n\n{resultado}\n{url}";
+        $odin = "SERVER [=ALPHA=] · Supervisión ODIN ({comprobacion})\nEvento: {evento}\nServidor arrancado: {fecha}\n\n{resultado}\n{url}";
         return [
             'odin_recording' => $odin,
             'odin_missing' => $odin,
@@ -61,6 +61,7 @@ final class MissionControlTelegramTemplates
             'evento' => 'Pacific Shield',
             'fecha' => '27/11/2026 22:00',
             'antelacion' => '120',
+            'comprobacion' => 'desde T+10 min',
             'estado' => 'Archivos preparados',
             'detalles' => "[OK] PBO: Pacific_Shield.Tanoa.pbo\n[OK] Addons: 25 instalados",
             'automatico' => 'activado (15 min antes)',
@@ -82,6 +83,10 @@ final class MissionControlTelegramTemplates
         $candidate = $overrides[$key] ?? null;
         $template = is_string($candidate) && trim($candidate) !== '' && mb_strlen($candidate) <= 3000
             ? $candidate : $defaults[$key];
+        // Upgrade the exact former stock template, without overwriting user-authored text.
+        if (str_starts_with($key, 'odin_') && $template === str_replace('{comprobacion}', 'desde T+10 min', $defaults[$key])) {
+            $template = $defaults[$key];
+        }
         $data = $values;
         $replacements = [];
         foreach ($data as $name => $value) {
@@ -100,6 +105,7 @@ final class MissionControlTelegramTemplates
 
     public static function indicator(string $key, array $values = []): string
     {
+        if ($key === 'odin_disabled') { return '⚪'; }
         if (in_array($key, ['files_ready', 'launch_ready', 'launch_manual', 'test', 'odin_recording', 'odin_disabled'], true)) { return '🟢'; }
         if (in_array($key, ['files_missing', 'launch_failed', 'odin_missing', 'odin_unexpected', 'odin_unauthorized'], true)) { return '🔴'; }
         if ($key === 'agent_notice') {

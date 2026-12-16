@@ -31,6 +31,12 @@
                         <input type="number" wire:model="serverNoticeMinutes" min="30" max="1440" step="30" @disabled(! $this->canConfigureServers())>
                         @error('serverNoticeMinutes') <small class="sqa-server-panel__settings-error">{{ $message }}</small> @enderror
                     </label>
+                    <label class="sqa-server-panel__settings-field">
+                        <span>Aviso ODIN (minutos después del arranque)</span>
+                        <input type="number" wire:model="odinNoticeMinutes" min="1" max="120" step="1" @disabled(! $this->canConfigureServers())>
+                        @error('odinNoticeMinutes') <small class="sqa-server-panel__settings-error">{{ $message }}</small> @enderror
+                        <small>Por defecto 10 minutos. Los cambios de estado posteriores también se notifican.</small>
+                    </label>
                 </div>
                 <fieldset class="sqa-server-panel__settings-field">
                     <legend>Plataformas con avisos</legend>
@@ -49,6 +55,7 @@
                         <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="discoverServerChats" wire:loading.attr="disabled">Detectar chats Telegram</button>
                         <button type="submit" class="sqa-server-panel__btn sqa-server-panel__btn--amber" wire:loading.attr="disabled" wire:target="saveServerTelegramSettings">Guardar Telegram</button>
                         <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="sendServerTelegramTest" wire:loading.attr="disabled">Enviar prueba al grupo</button>
+                        <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--amber" wire:click="checkOdinNow" wire:loading.attr="disabled">Comprobar ODIN ahora</button>
                     </div>
                     @if ($chatChoices !== [])
                         <label class="sqa-server-panel__settings-field">
@@ -81,7 +88,7 @@
                     <textarea wire:key="sqa-mc-message-{{ $selectedTemplate }}" wire:model.blur="messageTemplates.{{ $selectedTemplate }}" rows="9" maxlength="3000" @disabled(! $this->canConfigureServers())></textarea>
                 </label>
                 <div class="sqa-server-panel__settings-actions">
-                    <span class="sqa-server-panel__settings-help">Variables: {evento}, {fecha}, {antelacion}, {estado}, {detalles}, {automatico}, {proxima}, {resultado}, {tipo}, {aviso}, {url}.</span>
+                    <span class="sqa-server-panel__settings-help">Variables: {evento}, {fecha}, {antelacion}, {estado}, {detalles}, {automatico}, {proxima}, {resultado}, {comprobacion}, {tipo}, {aviso}, {url}.</span>
                     @if ($this->canConfigureServers())
                         <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="restoreSelectedTemplate">Restaurar original</button>
                         <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="$refresh">Actualizar vista previa</button>

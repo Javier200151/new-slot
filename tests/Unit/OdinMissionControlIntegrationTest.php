@@ -21,7 +21,7 @@ final class OdinMissionControlIntegrationTest extends TestCase
         self::assertStringNotContainsString("\$payload['odin']", $dashboard);
         self::assertStringContainsString('command.ocapOverride ?? null,command.odinOverride ?? null', $js);
         self::assertStringContainsString('this.ocapOverride = null; this.odinOverride = null;', $js);
-        self::assertStringContainsString('Grabar actividad con ODIN', $view);
+        self::assertStringContainsString('Grabar con ODIN', $view);
         self::assertStringNotContainsString('command.odinProfile ?? null', $js);
         self::assertStringNotContainsString('sqa-odin-profile', $view);
         self::assertStringContainsString('missionControlProfile()', $page);

@@ -46,6 +46,7 @@ final class OdinManagedServer
             'started' => $started, 'started_at' => $started->format('Y-m-d H:i:s.u'),
             'mission' => OdinLaunchPolicy::mission($pbo, $world), 'world' => $world, 'pbo' => $pbo,
             'event_id' => (int) ($m['evento']['id'] ?? 0), 'activity_id' => (int) ($m['actividad']['id'] ?? 0),
+            'odin_loaded' => is_bool($m['odin'] ?? null) ? $m['odin'] : null,
             'campaign_id' => (int) ($m['campana']['id'] ?? 0), 'state' => $server['estado'],
             'players' => isset($server['jugadores']['actuales']) && is_numeric($server['jugadores']['actuales'])
                 ? max(0, (int) $server['jugadores']['actuales']) : null,
