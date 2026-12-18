@@ -155,7 +155,10 @@
                         </h2>
 
                         @if(\App\Models\StatisticsSetting::current()->canViewProfile($user))
-                            @php($myStats = app(\App\Services\PublicStatisticsService::class)->profile($user, app(\App\Services\PublicStatisticsService::class)->normalized([])))
+                            @php
+                                $statistics = app(\App\Services\PublicStatisticsService::class);
+                                $myStats = $statistics->profile($user, $statistics->normalized([]));
+                            @endphp
                             <p class="sqa-profile-favorite">Rol favorito: <strong>{{ $myStats['favorite_role'] ?? 'Sin datos' }}</strong> @include('statistics.badges')</p>
                             @include('statistics.streak')
                             @include('statistics.odin-member')

@@ -1,4 +1,6 @@
-@php($profileBadges = app(\App\Services\Statistics\BadgeService::class)->forProfile($user, auth()->user()))
+@php
+    $profileBadges = app(\App\Services\Statistics\BadgeService::class)->forProfile($user, auth()->user());
+@endphp
 @if(count($profileBadges))
     <span class="sqa-profile-badges" aria-label="Insignias estadísticas">
         @foreach($profileBadges as $badge)

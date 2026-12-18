@@ -186,7 +186,9 @@
                         <div>
                             <dt>Tutor</dt>
                             <dd>
-                                @php($tutor = $user->currentRecruitmentPeriod?->tutor ?? $user->tutor)
+                                @php
+                                    $tutor = $user->currentRecruitmentPeriod?->tutor ?? $user->tutor;
+                                @endphp
                                 @if($tutor)
                                     <a href="{{ route('users.show', ['user' => $tutor->nick]) }}">{{ $tutor->nick }}</a>
                                 @else

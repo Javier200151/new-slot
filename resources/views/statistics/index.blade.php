@@ -185,7 +185,9 @@
             </div>
 
             @if(count($rows) > 0)
-                @php($maximum = max(1, max(array_column($rows, 'total'))))
+                @php
+                    $maximum = max(1, max(array_column($rows, 'total')));
+                @endphp
                 <div class="sqa-stats__ranking">
                     @foreach($rows as $row)
                         <div class="sqa-stats__ranking-item">
