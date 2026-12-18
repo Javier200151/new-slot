@@ -11,6 +11,10 @@ use App\Models\StatisticsSetting;
 use App\Models\Status;
 use App\Models\User;
 use App\Services\PublicStatisticsService;
+use App\Services\Statistics\BadgeService;
+use App\Services\Statistics\CommunityMetrics;
+use App\Services\Statistics\MetricCatalog;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -21,6 +25,8 @@ class PublicStatisticsController extends Controller
         abort_unless(StatisticsSetting::current()->canView($request->user()), 403);
 
         $data = $request->validate([
+            'extra_metric' => ['nullable', Rule::in(array_merge(array_keys(MetricCatalog::PLAYER), array_keys(MetricCatalog::GENERAL)))],
+            'badge' => ['nullable', 'integer', 'min:1'],
             'focus' => ['nullable', 'in:role,activity_type,editor,user'],
             'metric' => ['nullable', 'in:participations,events,missions'],
             'group' => ['nullable', 'in:user,role,month,editor,platform,activity_type,map,campaign'],
@@ -46,7 +52,29 @@ class PublicStatisticsController extends Controller
             }
         }
 
+        $badgeService = app(BadgeService::class);
+        $badges = collect($badgeService->visible($request->user()));
+        $selectedBadge = null;
+        $extraMetric = $data['extra_metric'] ?? null;
+        $extraRows = [];
+        if (!empty($data['badge'])) {
+            $selectedBadge = $badges->firstWhere('id', (int)$data['badge']);
+            abort_unless($selectedBadge, 404);
+            // Ranking is computed for the selected period, while the actual holder stays historical.
+            $extraMetric = $selectedBadge->metric;
+            $extraRows = $badgeService->ranking($selectedBadge, $filters);
+        } elseif ($extraMetric) {
+            $metrics = app(CommunityMetrics::class);
+            $extraRows = isset(MetricCatalog::PLAYER[$extraMetric])
+                ? $metrics->playerRows($extraMetric, $filters) : $metrics->generalRows($extraMetric, $filters);
+            usort($extraRows, fn($a,$b)=> ($filters['sort']==='asc' ? 1 : -1)*($a['total']<=>$b['total']) ?: strcmp($a['label'],$b['label']));
+        }
+        $extraRows = array_slice($extraRows,0,$filters['top']);
         return view('statistics.index', [
+            'badges' => $badges,
+            'selectedBadge' => $selectedBadge,
+            'extraMetric' => $extraMetric,
+            'extraRows' => $extraRows,
             'filters' => $filters,
             'rows' => $statistics->ranking($filters),
             'metricOptions' => PublicStatisticsService::METRICS,

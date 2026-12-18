@@ -6,6 +6,7 @@
 
 @push('styles')
     <link rel="stylesheet" href="{{ asset('css/sqa-statistics.css') }}?v={{ filemtime(public_path('css/sqa-statistics.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/sqa-statistics-badges.css') }}?v={{ filemtime(public_path('css/sqa-statistics-badges.css')) }}">
 @endpush
 
 @section('content')
@@ -20,6 +21,7 @@
         </div>
     </header>
 
+    @include('statistics.quick')
     <div class="sqa-stats__workspace">
         <aside class="sqa-stats__panel">
             <form method="GET" action="{{ route('statistics.index') }}" class="sqa-stats__form">
@@ -165,13 +167,7 @@
                     <a href="{{ route('statistics.index') }}">Restablecer</a>
                 </div>
             </form>
-            <nav class="sqa-stats__presets" aria-label="Consultas rápidas">
-                <span>Consultas rápidas</span>
-                <a href="{{ route('statistics.index', ['focus' => 'user', 'metric' => 'participations', 'group' => 'user', 'period' => '12m']) }}">Más activos del año</a>
-                <a href="{{ route('statistics.index', ['focus' => 'role', 'metric' => 'participations', 'group' => 'role', 'period' => 'all']) }}">Roles más jugados</a>
-                <a href="{{ route('statistics.index', ['focus' => 'activity_type', 'metric' => 'events', 'group' => 'month', 'period' => '12m']) }}">Eventos por mes</a>
-                <a href="{{ route('statistics.index', ['focus' => 'editor', 'metric' => 'missions', 'group' => 'editor', 'period' => 'all']) }}">Eventos distintos por editor</a>
-            </nav>
+
         </aside>
 
         <section class="sqa-stats__results" aria-label="Resultados de estadísticas">

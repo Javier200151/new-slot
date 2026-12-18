@@ -6,7 +6,7 @@
     <div class="sqa-stats__cards">
         <div class="sqa-stats__card sqa-stats__card--favorite">
             <span>Rol más jugado · Operación</span>
-            <strong>{{ $memberStats['favorite_role'] ?? 'Sin datos' }}</strong>
+            <div class="sqa-profile-favorite"><strong>{{ $memberStats['favorite_role'] ?? 'Sin datos' }}</strong> @include('statistics.badges')</div>
             <small>{{ $memberStats['favorite_role_count'] }} {{ $memberStats['favorite_role_count'] === 1 ? 'evento' : 'eventos' }} · Histórico</small>
             @if(count($memberStats['favorite_role_top3']) > 1)
                 <div class="sqa-stats__favorite-runner-ups" aria-label="Segundo y tercer rol más jugado en operaciones">
@@ -19,6 +19,7 @@
                 </div>
             @endif
         </div>
+        @include('statistics.streak')
         @if(in_array('last_year', $memberMetricKeys, true))
             <div class="sqa-stats__card"><span>Últimos 12 meses</span><strong>{{ $memberStats['last_year'] }}</strong><small>Eventos registrados</small></div>
         @endif
@@ -30,7 +31,8 @@
         @endif
     </div>
 
-    <details class="sqa-stats__member-explorer" @if(request()->hasAny(['stats_period', 'stats_from', 'stats_to', 'stats_platform', 'stats_type', 'stats_role', 'stats_map', 'stats_campaign'])) open @endif>
+    @include('statistics.odin-member')
+    <details class="sqa-stats__member-explorer"  @if(request()->hasAny(['stats_period', 'stats_from', 'stats_to', 'stats_platform', 'stats_type', 'stats_role', 'stats_map', 'stats_campaign'])) open @endif>
         <summary class="sqa-stats__member-toggle">
             <span class="sqa-stats__member-toggle-label">
                 <strong>Explorar sus estadísticas</strong>
