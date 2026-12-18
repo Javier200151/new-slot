@@ -11,6 +11,21 @@ use Illuminate\Support\Facades\Schema;
 class CommunityMetrics extends PublicStatisticsService
 {
     private array $odinGrouped = [];
+
+    public function clearOdinCache(): void
+    {
+        $this->odinGrouped = [];
+    }
+
+    /** All ODIN rankings share the same eligibility as extraction and cache maintenance. */
+    private function odinSessions(Builder $query): Builder
+    {
+        return $query->join('odin_statistics_sessions as s','s.event_id','=','e.id')
+            ->joinSub(app(OdinStatisticsStore::class)->candidates(),'eligible_odin',fn($j)=>$j
+                ->on('eligible_odin.recording_id','=','s.recording_id')
+                ->on('eligible_odin.revision_id','=','s.revision_id')
+                ->on('eligible_odin.event_id','=','s.event_id'));
+    }
     private function completed(array $filters): Builder
     {
         return $this->events($this->normalized($filters))->whereRaw("UPPER(TRIM(es.name)) = 'FINALIZADO'");
@@ -141,10 +156,9 @@ class CommunityMetrics extends PublicStatisticsService
     private function odinValues(string $metric,array $filters): array
     {
         if (!Schema::hasTable('odin_statistics_players')) return [];
-        $q = $this->operations($this->completed($filters))->join('odin_statistics_sessions as s','s.event_id','=','e.id')
+        $q = $this->odinSessions($this->operations($this->completed($filters)))
             ->join('odin_statistics_players as odin_player','odin_player.recording_id','=','s.recording_id')
-            ->join('odin_recordings as r','r.id','=','s.recording_id')->whereColumn('r.current_revision_id','s.revision_id')
-            ->where('r.policy_blocked',false)->where('r.is_hidden',false)->whereNotNull('odin_player.user_id')
+            ->whereNotNull('odin_player.user_id')
             ->when($filters['user'],fn($query)=>$query->where('odin_player.user_id',$filters['user']))
             ->select('e.id as event_id','s.closed','odin_player.user_id','odin_player.metrics');
         $cacheKey=hash('sha256',json_encode($filters,JSON_THROW_ON_ERROR));
@@ -237,9 +251,7 @@ class CommunityMetrics extends PublicStatisticsService
                 unset($n);break;
             case 'operation_duration':case 'longest_operations':
                 if(!Schema::hasTable('odin_statistics_sessions'))break;
-                $q=$this->operations($events)->join('odin_statistics_sessions as s','s.event_id','=','e.id')
-                    ->join('odin_recordings as r','r.id','=','s.recording_id')->whereColumn('r.current_revision_id','s.revision_id')
-                    ->where('r.policy_blocked',false)->where('r.is_hidden',false)->where('s.closed',true)
+                $q=$this->odinSessions($this->operations($events))->where('s.closed',true)
                     ->selectRaw('e.id, e.name, SUM(s.duration_seconds) AS seconds')->groupBy('e.id','e.name');
                 $durations=$q->get();
                 if($metric==='operation_duration' && $durations->count())$rows['Horas medias']=round($durations->avg('seconds')/3600,2);

@@ -4,6 +4,7 @@ namespace App\Services\Statistics;
 use App\Models\StatisticBadge;
 use App\Models\StatisticsSetting;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -27,11 +28,21 @@ final class BadgeService
         return self::choose($this->metrics->playerRows($badge->metric,$filters),$badge->direction,$badge->holder_id,$badge->min_events,$badge->min_samples);
     }
 
-    public function refresh(): int
+    public function refresh(bool $odinOnly = false): int
     {
         if(!Schema::hasTable('statistic_badges'))return 0;
+        // Order scheduled/manual and visibility refreshes so an older snapshot cannot
+        // normally overwrite holders after a visibility change has been recalculated.
+        return Cache::lock('statistics:badges:refresh',300)->block(5,fn()=>$this->refreshHolders($odinOnly));
+    }
+
+    private function refreshHolders(bool $odinOnly): int
+    {
+        $this->metrics->clearOdinCache();
         $cache=[];$count=0;
-        foreach(StatisticBadge::query()->where('is_active',true)->get() as $badge){
+        $query=StatisticBadge::query()->where('is_active',true);
+        if($odinOnly)$query->whereIn('metric',array_keys(array_filter(MetricCatalog::PLAYER,fn($metric)=>$metric[2]==='odin')));
+        foreach($query->get() as $badge){
             $rows=$cache[$badge->metric]??=$this->metrics->playerRows($badge->metric,['period'=>'all']);
             $count+=DB::transaction(function()use($badge,$rows){
                 $fresh=StatisticBadge::query()->whereKey($badge->id)->lockForUpdate()->first();

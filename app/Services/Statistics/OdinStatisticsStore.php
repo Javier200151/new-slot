@@ -11,16 +11,15 @@ use Illuminate\Support\Facades\Schema;
 
 final class OdinStatisticsStore
 {
-    /** Automatic, web-authorized, ready revisions only. Manual uploads cannot change rankings. */
+    /** The public ODIN eye is the inclusion switch, independent of upload or launch provenance. */
     public function candidates()
     {
-        return DB::table('odin_recordings as r')->join('odin_revisions as v','v.id','=','r.current_revision_id')
-            ->join('odin_imports as i','i.id','=','v.import_id')->join('odin_launches as l','l.id','=','r.launch_id')
+        return DB::table('odin_recordings as r')->join('odin_revisions as v',fn($j)=>$j
+            ->on('v.id','=','r.current_revision_id')->on('v.recording_id','=','r.id'))
+            ->join('odin_imports as i','i.id','=','v.import_id')
             ->join('events as e','e.id','=','r.operation_id')->whereNull('e.deleted_at')
-            ->where('r.server_id',config('odin.server'))->where('r.policy_blocked',false)->where('r.is_hidden',false)
-            ->where('l.enabled',true)->where('l.state','claimed')->whereColumn('l.operation_id','r.operation_id')
-            ->whereNull('r.uploaded_by')->whereNull('i.uploaded_by')->whereNotNull('i.source_profile')
-            ->where('i.status','lista')->where('v.status','ready')
+            ->where('r.policy_blocked',false)->where('r.is_hidden',false)
+            ->where('i.status','lista')->where('v.status','ready')->where('v.player_samples','>',0)
             ->select('r.id as recording_id','r.operation_id as event_id','v.id as revision_id','v.started_at','v.duration_seconds','v.closed');
     }
 
@@ -87,7 +86,8 @@ final class OdinStatisticsStore
         }
         return DB::transaction(function()use($row,$result,$match,$counts){
             $fresh=DB::table('odin_recordings')->where('id',$row->recording_id)->lockForUpdate()->first();
-            if(!$fresh||$fresh->current_revision_id!==$row->revision_id||(int)$fresh->operation_id!==(int)$row->event_id||$fresh->policy_blocked||$fresh->is_hidden)return false;
+            if(!$fresh||$fresh->current_revision_id!==$row->revision_id||(int)$fresh->operation_id!==(int)$row->event_id)return false;
+            if(!$this->candidates()->where('r.id',$row->recording_id)->where('v.id',$row->revision_id)->where('r.operation_id',$row->event_id)->exists())return false;
             $existing=DB::table('odin_statistics_sessions')->where('recording_id',$row->recording_id)->first();
             DB::table('odin_statistics_sessions')->updateOrInsert(['recording_id'=>$row->recording_id],[
                 'revision_id'=>$row->revision_id,'algorithm'=>OdinMetricExtractor::VERSION,'event_id'=>$row->event_id,

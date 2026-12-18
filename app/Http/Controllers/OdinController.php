@@ -109,6 +109,13 @@ final class OdinController extends Controller
                 'started_at' => $row->started_at, 'previous_hidden' => ! $hidden, 'hidden' => $hidden,
                 'result' => 'aceptada',
             ]);
+            // Recompute holders from persisted metrics; never restore or parse RPTs in this request.
+            // If refresh fails, the scheduled statistics command will retry independently.
+            try {
+                app(\App\Services\Statistics\BadgeService::class)->refresh(true);
+            } catch (\Throwable $e) {
+                report($e);
+            }
         }
         return response()->json(['id' => $row->id, 'hidden' => (bool) $data['hidden']])->header('Cache-Control', 'no-store');
     }
