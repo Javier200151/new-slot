@@ -18,6 +18,8 @@
         href="{{ asset('css/users.css') }}?v={{ filemtime(public_path('css/users.css')) }}"
     >
     <link rel="stylesheet" href="{{ asset('css/sqa-statistics.css') }}?v={{ filemtime(public_path('css/sqa-statistics.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/sqa-statistics-badges.css') }}?v={{ filemtime(public_path('css/sqa-statistics-badges.css')) }}">
+    <script defer src="{{ asset('js/sqa-statistics-badges.js') }}?v={{ filemtime(public_path('js/sqa-statistics-badges.js')) }}"></script>
 @endpush
 
 @section('body-class', 'public-user-body')
@@ -259,6 +261,11 @@
 
             @if($memberStats !== null)
                 @include('statistics.member')
+            @else
+                @include('statistics.badges')
+                @if(\App\Models\StatisticsSetting::current()->is_enabled && \App\Models\StatisticsSetting::current()->show_user_profiles)
+                    @include('statistics.streak')
+                @endif
             @endif
 
             @if(

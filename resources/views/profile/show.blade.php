@@ -47,6 +47,8 @@
         href="{{ asset('css/profile.css') }}?v={{ filemtime(public_path('css/profile.css')) }}"
     >
     <link rel="stylesheet" href="{{ asset('css/bbcode.css') }}?v={{ filemtime(public_path('css/bbcode.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/sqa-statistics-badges.css') }}?v={{ filemtime(public_path('css/sqa-statistics-badges.css')) }}">
+    <script defer src="{{ asset('js/sqa-statistics-badges.js') }}?v={{ filemtime(public_path('js/sqa-statistics-badges.js')) }}"></script>
 </head>
 
 <body class="landing-body">
@@ -152,6 +154,12 @@
                             {{ $user->nick }}
                         </h2>
 
+                        @if(\App\Models\StatisticsSetting::current()->canViewProfile($user))
+                            @php($myStats = app(\App\Services\PublicStatisticsService::class)->profile($user, app(\App\Services\PublicStatisticsService::class)->normalized([])))
+                            <p class="sqa-profile-favorite">Rol favorito: <strong>{{ $myStats['favorite_role'] ?? 'Sin datos' }}</strong> @include('statistics.badges')</p>
+                            @include('statistics.streak')
+                            @include('statistics.odin-member')
+                        @endif
                         @if($sqaGroups->isNotEmpty())
                             <div
                                 class="profile-groups"

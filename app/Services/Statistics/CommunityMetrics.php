@@ -1,0 +1,253 @@
+<?php
+
+namespace App\Services\Statistics;
+
+use App\Services\PublicStatisticsService;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+class CommunityMetrics extends PublicStatisticsService
+{
+    private array $odinGrouped = [];
+    private function completed(array $filters): Builder
+    {
+        return $this->events($this->normalized($filters))->whereRaw("UPPER(TRIM(es.name)) = 'FINALIZADO'");
+    }
+
+    private function operations(Builder $query): Builder
+    {
+        return $query->where('atype.oficial', true)->whereRaw("UPPER(TRIM(atype.name)) IN ('OPERACION', 'OPERACIÓN')");
+    }
+
+    private function courses(Builder $query): Builder
+    {
+        return $query->whereRaw("UPPER(TRIM(atype.name)) = 'CURSO'");
+    }
+
+    /** One row per registered participant/event; does not claim presence in-game. */
+    private function participants(Builder $events): Builder
+    {
+        return $events->joinSub($this->assignments(), 'part', fn ($j) => $j->on('part.event_id','=','e.id'))
+            ->join('users as u','u.id','=','part.user_id')->whereNull('u.deleted_at')->whereNotNull('u.promo_id');
+    }
+
+    public static function isStreakDay(string $date): bool
+    {
+        return in_array(CarbonImmutable::parse($date, 'Europe/Madrid')->dayOfWeekIso, [2,5], true);
+    }
+
+    /** Each celebrated official date is a single jornada. Missing a date breaks the run. */
+    public static function streaks(array $days): array
+    {
+        ksort($days, SORT_STRING);
+        $result = [];
+        foreach ($days as $members) {
+            $present = array_fill_keys(array_unique($members), true);
+            foreach ($result as $id => &$run) {
+                if (!isset($present[$id])) $run['current'] = 0;
+            }
+            unset($run);
+            foreach ($present as $id => $_) {
+                $run = $result[$id] ?? ['current'=>0,'best'=>0];
+                ++$run['current'];
+                $run['best'] = max($run['best'],$run['current']);
+                $result[$id] = $run;
+            }
+        }
+        return $result;
+    }
+
+    /** Source-aware rows: unavailable telemetry is absent, never zero-filled. */
+    public function playerRows(string $metric, array $filters = []): array
+    {
+        if(!Schema::hasTable('statistic_badges')) return [];
+        $definition = MetricCatalog::PLAYER[$metric] ?? null;
+        if (!$definition || $definition[2] === 'pending') return [];
+        $filters = $this->normalized($filters + ['period'=>'all']);
+        $members = DB::table('users')->whereNull('deleted_at')->whereNotNull('promo_id')->pluck('nick','id')->all();
+        $values = $definition[2] === 'odin' ? $this->odinValues($metric,$filters) : $this->webValues($metric,$filters);
+        $rows = [];
+        foreach ($values as $id => $r) {
+            if (!isset($members[$id]) || ($filters['user'] && $id !== $filters['user'])) continue;
+            $rows[] = ['id'=>(int)$id,'label'=>$members[$id],'total'=>round((float)$r[0],4),'events'=>(int)$r[1],
+                'samples'=>(int)($r[2] ?? $r[1]),'url'=>route('users.show',['user'=>$members[$id]])];
+        }
+        return $rows;
+    }
+
+    private function webValues(string $metric, array $filters): array
+    {
+        $events = $this->completed($filters);
+        $ops = $this->operations(clone $events);
+        if (in_array($metric,['current_streak','best_streak'],true)) {
+            $days = []; $eventDays = []; $counts=[];
+            foreach ((clone $ops)->select('e.id','e.date')->orderBy('e.date')->get() as $event) {
+                if (!self::isStreakDay($event->date)) continue;
+                $day = CarbonImmutable::parse($event->date,'Europe/Madrid')->toDateString();
+                $days[$day] ??= []; $eventDays[$event->id] = $day;
+            }
+            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $p) {
+                if (isset($eventDays[$p->id])) { $days[$eventDays[$p->id]][] = (int)$p->user_id; $counts[$p->user_id][$eventDays[$p->id]]=true; }
+            }
+            $rows = [];
+            foreach (self::streaks($days) as $id => $s) $rows[$id] = [$s[$metric==='current_streak'?'current':'best'],count($counts[$id]??[])];
+            return $rows;
+        }
+        if ($metric === 'edited_missions' || $metric === 'courses_taught') {
+            $q = $metric === 'courses_taught' ? $this->courses(clone $events) : clone $ops;
+            return $q->whereNotNull('a.editor_id')->selectRaw('a.editor_id AS uid, COUNT(DISTINCT '.($metric==='edited_missions'?'a.id':'e.id').') AS total, COUNT(DISTINCT e.id) AS events')
+                ->groupBy('a.editor_id')->get()->mapWithKeys(fn($r)=>[$r->uid=>[$r->total,$r->events]])->all();
+        }
+        $participations = $this->participants($metric==='courses_attended' ? $this->courses(clone $events) : clone $ops)
+            ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')->groupBy('part.user_id')->pluck('total','uid')->all();
+        if (in_array($metric,['operations','courses_attended'],true)) {
+            return array_map(fn($n)=>[$n,$n],$participations);
+        }
+        // Count one actual withdrawal per person/event; distinguish voluntary and administrative.
+        if (!in_array($metric,['withdrawals','late_withdrawals','urgent_withdrawals','withdrawal_rate','slot_moves'],true)) return [];
+        $changes = (clone $ops)->join('event_slot_history as h','h.event_id','=','e.id')
+            ->whereNotNull('h.user_id')->whereNotNull('h.from_slot_key')
+            ->whereIn('h.action',$metric==='slot_moves'?['moved']:['unassigned'])
+            ->when($metric!=='slot_moves',fn($q)=>$q->whereColumn('h.changed_by_user_id','h.user_id'))
+            ->select('e.id as event_id','e.date','h.user_id','h.created_at','h.action','h.to_slot_key')->get();
+        $counts = []; $inscriptions = [];
+        if ($metric === 'withdrawal_rate') {
+            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $p) $inscriptions[$p->user_id][$p->id]=true;
+            foreach ((clone $ops)->join('event_slot_history as h','h.event_id','=','e.id')->whereNotNull('h.user_id')->whereNotNull('h.to_slot_key')->whereIn('h.action',['assigned','moved'])->select('e.id','h.user_id')->distinct()->get() as $p) $inscriptions[$p->user_id][$p->id]=true;
+        }
+        foreach ($changes as $r) {
+            $date = CarbonImmutable::parse($r->date,'Europe/Madrid');
+            $when = CarbonImmutable::parse($r->created_at,config('app.timezone'))->setTimezone('Europe/Madrid');
+            if ($metric==='slot_moves') {
+                if (!$r->to_slot_key) continue;
+                $counts[$r->user_id][] = true; continue;
+            }
+            if ($when->greaterThanOrEqualTo($date)) continue;
+            if ($metric==='late_withdrawals' && $when->toDateString()!==$date->toDateString()) continue;
+            if ($metric==='urgent_withdrawals' && $when->lessThan($date->subHours(2))) continue;
+            $counts[$r->user_id][$r->event_id] = true;
+            if ($metric==='withdrawal_rate') $inscriptions[$r->user_id][$r->event_id]=true;
+        }
+        $rows=[];
+        foreach ($counts as $id=>$list) {
+            $den=$metric==='withdrawal_rate'?count($inscriptions[$id]??[]):max(count($list),(int)($participations[$id]??0));
+            $rows[$id]=[$metric==='withdrawal_rate' && $den ? count($list)*100/$den : count($list),$den];
+        }
+        return $rows;
+    }
+
+    private function odinValues(string $metric,array $filters): array
+    {
+        if (!Schema::hasTable('odin_statistics_players')) return [];
+        $q = $this->operations($this->completed($filters))->join('odin_statistics_sessions as s','s.event_id','=','e.id')
+            ->join('odin_statistics_players as p','p.recording_id','=','s.recording_id')
+            ->join('odin_recordings as r','r.id','=','s.recording_id')->whereColumn('r.current_revision_id','s.revision_id')
+            ->where('r.policy_blocked',false)->where('r.is_hidden',false)->whereNotNull('p.user_id')
+            ->when($filters['user'],fn($query)=>$query->where('p.user_id',$filters['user']))
+            ->select('e.id as event_id','s.closed','p.user_id','p.metrics');
+        $cacheKey=hash('sha256',json_encode($filters,JSON_THROW_ON_ERROR));
+        $group=$this->odinGrouped[$cacheKey]??null;
+        if($group===null){
+        $group=[];
+        foreach ($q->cursor() as $row) {
+            $data=json_decode($row->metrics,true);
+            if (!is_array($data)) continue;
+            $uid=(int)$row->user_id;
+            foreach ($data as $key=>$v) {
+                if (!is_numeric($v)) continue;
+                $bucket=&$group[$uid][$row->event_id];
+                if ($key==='unconscious_max_seconds') $bucket[$key]=max($bucket[$key]??0,(float)$v);
+                else $bucket[$key]=($bucket[$key]??0)+(float)$v;
+                unset($bucket);
+            }
+            // Rankings "sin" require full recordings; partial sessions never qualify.
+            if (!$row->closed || empty($data['full_coverage'])) $group[$uid][$row->event_id]['incomplete']=1;
+        }
+        $this->odinGrouped[$cacheKey]=$group;
+        }
+        $result=[];
+        foreach ($group as $id=>$events) {
+            $sum=[];$covered=[];$eligible=0;$clean=0;$noFriendly=0;$friendlyEligible=0;$max=0;
+            foreach ($events as $data) {
+                foreach ($data as $key=>$v) { $sum[$key]=($sum[$key]??0)+$v; $covered[$key]=($covered[$key]??0)+1; }
+                $max=max($max,$data['unconscious_max_seconds']??0);
+                if (empty($data['incomplete']) && array_key_exists('unconscious',$data)) {
+                    ++$eligible;if ($data['unconscious']==0) ++$clean;
+                }
+                if (empty($data['incomplete']) && array_key_exists('friendly_hits',$data)) { ++$friendlyEligible; if($data['friendly_hits']==0) ++$noFriendly; }
+            }
+            $key=match($metric){
+                'hours','hours_avg'=>'seconds','walk_km','walk_avg'=>'walk_m',
+                'unconscious_avg'=>'unconscious','deaths_avg'=>'deaths','friendly_avg'=>'friendly_hits',
+                'friendly_received_avg'=>'friendly_received','wounds_avg'=>'wounds',
+                'unconscious_minutes','unconscious_avg_minutes'=>'unconscious_seconds',
+                'unconscious_max_minutes'=>'unconscious_max_seconds','at_accuracy'=>'at_resolved',
+                'no_unconscious','no_unconscious_pct'=>'unconscious','no_friendly'=>'friendly_hits',default=>$metric,
+            };
+            if (!isset($covered[$key])) continue;
+            $n=$covered[$key]; $v=$sum[$key];$samples=$n;
+            switch($metric) {
+                case 'hours':$v/=3600;break;
+                case 'hours_avg':$v/=3600*$n;break;
+                case 'walk_km':$v/=1000;break;
+                case 'walk_avg':$v/=1000*$n;break;
+                case 'unconscious_avg':case 'deaths_avg':case 'friendly_avg':case 'friendly_received_avg':case 'wounds_avg':$v/=$n;break;
+                case 'unconscious_minutes':$v/=60;break;
+                case 'unconscious_avg_minutes':if(empty($sum['unconscious']))continue 2;$v/=60*$sum['unconscious'];break;
+                case 'unconscious_max_minutes':$v=$max/60;break;
+                case 'no_unconscious':case 'no_unconscious_pct':if(!$eligible)continue 2;$n=$eligible;$v=$metric==='no_unconscious'?$clean:100*$clean/$eligible;break;
+                case 'no_friendly':if(!$friendlyEligible)continue 2;$v=$noFriendly;$n=$friendlyEligible;break;
+                case 'at_accuracy':$samples=(int)$v;if(!$samples || !isset($sum['at_hits']))continue 2;$v=100*$sum['at_hits']/$samples;break;
+            }
+            $result[$id]=[$v,$n,$samples];
+        }
+        return $result;
+    }
+
+    public function generalRows(string $metric,array $filters): array
+    {
+        $events=$this->completed($filters);$rows=[];
+        switch($metric) {
+            case 'addons':
+                $names=DB::table('addons')->pluck('name','id')->all();
+                foreach ($events->select('a.addons')->cursor() as $e) {
+                    $ids=json_decode($e->addons??'{}',true)['addon_ids']??[];
+                    if(!is_array($ids))continue;
+                    foreach(array_unique(array_filter($ids,'is_scalar')) as $id) if(isset($names[$id])) $rows[$names[$id]]=($rows[$names[$id]]??0)+1;
+                }
+                break;
+            case 'maps':
+                $rows=$events->whereNotNull('a.map_id')->selectRaw('game_map.name AS label, COUNT(DISTINCT e.id) AS total')->groupBy('game_map.name')->pluck('total','label')->all();break;
+            case 'courses':
+                $rows=$this->courses($events)->selectRaw('a.name AS label, COUNT(DISTINCT e.id) AS total')->groupBy('a.name')->pluck('total','label')->all();break;
+            case 'courses_month':
+                foreach($this->courses($events)->select('e.date')->cursor() as $e){$m=substr($e->date,0,7);$rows[$m]=($rows[$m]??0)+1;}break;
+            case 'courses_students':
+            case 'course_mean':
+            case 'editor_mean':
+            case 'campaign_participants':
+                $q=$metric==='courses_students'||$metric==='course_mean'?$this->courses($events):clone $events;
+                $field=match($metric){'editor_mean'=>'editor.nick','campaign_participants'=>'camp.name',default=>'a.name'};
+                $q=$this->participants($q)->whereNotNull($field)->selectRaw("$field AS label, e.id AS event_id, COUNT(DISTINCT part.user_id) AS total")->groupBy($field,'e.id');
+                $counts=[];
+                foreach($q->get() as $r){$rows[$r->label]=($rows[$r->label]??0)+$r->total;$counts[$r->label]=($counts[$r->label]??0)+1;}
+                if(in_array($metric,['course_mean','editor_mean'],true))foreach($rows as $name=>&$n)$n=round($n/$counts[$name],2);
+                unset($n);break;
+            case 'operation_duration':case 'longest_operations':
+                if(!Schema::hasTable('odin_statistics_sessions'))break;
+                $q=$this->operations($events)->join('odin_statistics_sessions as s','s.event_id','=','e.id')
+                    ->join('odin_recordings as r','r.id','=','s.recording_id')->whereColumn('r.current_revision_id','s.revision_id')
+                    ->where('r.policy_blocked',false)->where('r.is_hidden',false)->where('s.closed',true)
+                    ->selectRaw('e.id, e.name, SUM(s.duration_seconds) AS seconds')->groupBy('e.id','e.name');
+                $durations=$q->get();
+                if($metric==='operation_duration' && $durations->count())$rows['Horas medias']=round($durations->avg('seconds')/3600,2);
+                else foreach($durations as $r)$rows[($r->name??'Evento').' #'.$r->id]=round($r->seconds/3600,2);
+                break;
+        }
+        $result=[];
+        foreach($rows as $label=>$value)$result[]=['label'=>$label,'total'=>$value,'url'=>null];
+        return $result;
+    }
+}

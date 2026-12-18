@@ -182,6 +182,7 @@ final class OdinArchive
                 if($fresh->kind==='import' && DB::table('odin_revisions as v')->where('v.import_id',$fresh->source_id)->whereNotExists(fn($q)=>$q->selectRaw('1')->from('odin_archive_objects as a')->where('a.kind','revision')->whereColumn('a.source_id','v.id')->whereNotNull('a.verified_at'))->exists()) return false;
                 $path=self::disk()->path(self::relative($fresh));
                 if(!is_file($path)||is_link($path)||filesize($path)!==(int)$fresh->bytes||!hash_equals($fresh->sha256,hash_file('sha256',$path))) return false;
+                if($fresh->kind==='revision' && app(\App\Services\Statistics\OdinStatisticsStore::class)->blocksEviction($fresh->source_id)) return false;
                 if($apply && config('odin.archive_prune_enabled')) {
                     if(!unlink($path)) return false;
                     DB::table('odin_archive_objects')->where('id',$fresh->id)->update(['evicted_at'=>now(),'updated_at'=>now()]);

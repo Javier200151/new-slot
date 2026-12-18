@@ -1,0 +1,172 @@
+<?php
+namespace App\Services\Statistics;
+
+use InvalidArgumentException;
+
+/** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
+final class OdinMetricExtractor
+{
+    public const VERSION = 1;
+
+    private static function point(mixed $v): bool
+    {
+        return is_array($v) && count($v)>=3 && is_numeric($v[0]) && is_numeric($v[1]) && is_numeric($v[2]);
+    }
+    private static function distance(array $a,array $b): float
+    {
+        return sqrt(($a[0]-$b[0])**2+($a[1]-$b[1])**2+($a[2]-$b[2])**2);
+    }
+
+    /** @param resource $stream */
+    public function extract($stream): array
+    {
+        $players=[];$contacts=[];$blasts=[];$friendly=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
+        $finish=function(float $until)use(&$pending,&$players,&$blasts,&$friendly):void{
+            foreach($pending as $key=>$p){
+                if($p['t']+5>$until)continue;
+                $id=$p['id'];$m=&$players[$id]['metrics'];
+                $bob=false;
+                foreach($friendly as $f)if($f['id']===$id && abs($f['t']-$p['t'])<=5){$bob=true;break;}
+                $expl=false;
+                foreach($blasts as $b)if(abs($b['t']-$p['t'])<=5 && self::distance($b['pos'],$p['pos'])<=15){$expl=true;break;}
+                // Mutually exclusive attribution; precise hostile/friendly evidence takes priority.
+                if($bob && isset($m['friendly_unconscious']))++$m['friendly_unconscious'];
+                elseif($expl && isset($m['explosion']))++$m['explosion'];
+                elseif($p['fall'] && isset($m['fall']))++$m['fall'];
+                unset($m,$pending[$key]);
+            }
+        };
+        while(($raw=fgets($stream,1048578))!==false){
+            $bytes+=strlen($raw);
+            if($bytes>1073741824)throw new InvalidArgumentException('ODIN: límite de análisis superado.');
+            if(!str_ends_with($raw,"\n")&&!feof($stream))throw new InvalidArgumentException('ODIN: línea excesiva.');
+            $line=trim($raw);
+            if(preg_match('/"(ODIN .*)"$/D',$line,$wrapped))$line=str_replace('""','"',$wrapped[1]);
+            if(!preg_match('/\bODIN (START|PLAYER|CONTACTS|EVENT|END) [0-9]+(?:-[0-9]+)* (.*)$/D',$line,$match))continue;
+            [, $kind,$payload]=$match;
+            if($kind==='START'){
+                foreach(['bob1','combat3','ordnance2','medical2'] as $c)$cap[$c]=str_contains(' '.$payload.' ',' '.$c.' ');
+                continue;
+            }
+            if($kind==='END'){$closed=true;$duration=max($duration,(float)strtok($payload,' '));continue;}
+            try{$a=OdinPayload::decode($payload);}catch(InvalidArgumentException){continue;}
+            if(!is_numeric($a[0]??null)||!is_numeric($a[1]??null))continue;
+            $t=(float)$a[0];$id=(int)$a[1];
+            if($t<0 || !is_finite($t) || $id<=0)continue;
+            $duration=max($duration,$t);
+            if($t>$maxTime+1){
+                $maxTime=$t;$finish($t);
+                $blasts=array_filter($blasts,fn($b)=>$b['t']>=$t-12);
+                $friendly=array_filter($friendly,fn($b)=>$b['t']>=$t-12);
+                $contacts=array_filter($contacts,fn($b)=>$b['t']>=$t-6);
+            }
+            if($kind==='CONTACTS'){
+                foreach(is_array($a[2]??null)?$a[2]:[] as $c){
+                    if(!is_array($c)||!in_array($c[2]??null,['vehicle','emptyVehicle'],true)||($c[8]??null)!=='hostile'||!self::point($c[3]??null)||($c[4]??false)!==true)continue;
+                    $contacts[$id.':'.($c[0]??'')]=['id'=>$id,'t'=>$t,'pos'=>$c[3]];
+                }
+                continue;
+            }
+            if(!isset($players[$id])){
+                if(count($players)>=1024)throw new InvalidArgumentException('ODIN: demasiados jugadores.');
+                $m=['seconds'=>0,'deaths'=>0];
+                if($cap['bob1']??false)$m+=['friendly_hits'=>0,'friendly_received'=>0,'friendly_kills'=>0,'friendly_deaths'=>0,'friendly_unconscious'=>0];
+                if($cap['ordnance2']??false)$m+=['at_launches'=>0,'at_hits'=>0,'at_resolved'=>0,'smoke'=>0,'frag'=>0,'explosion'=>0];
+                $players[$id]=['names'=>[],'first'=>null,'last'=>null,'pos'=>null,'unconscious'=>null,'episode'=>null,'complete'=>true,'foot'=>false,'wounds_last'=>null,'metrics'=>$m];
+            }
+            $p=&$players[$id];$m=&$p['metrics'];
+            if($kind==='PLAYER'){
+                if(!is_string($a[2]??null)||!self::point($a[4]??null))continue;
+                $p['names'][(string)$a[2]]=true;
+                $medical=$a[8]??[];
+                $state=match($medical[0]??''){ 'Inconsciente'=>true,'Consciente'=>false,default=>null};
+                $pos=$a[4];$foot=array_key_exists(10,$a)&&$a[10]===[];
+                if(array_key_exists(10,$a))$m['walk_m']??=0;
+                $dt=$p['last']===null?null:$t-$p['last'];
+                if($p['first']===null)$p['first']=$t;
+                if($state!==null)$m+=['unconscious'=>0,'recoveries'=>0,'unconscious_seconds'=>0,'unconscious_max_seconds'=>0,'fall'=>0];
+                if($dt!==null && $dt>0 && $dt<=8 && $p['pos']!==null){
+                    $m['seconds']+=$dt;
+                    if($foot && $p['foot'] && $state===false && $p['unconscious']===false){
+                        $d=self::distance($pos,$p['pos']);if($d<=$dt*12)$m['walk_m']+=$d;
+                    }
+                    if($p['unconscious']===true && $state!==null){
+                        $m['unconscious_seconds']+=$dt;
+                        if($p['episode']!==null)$m['unconscious_max_seconds']=max($m['unconscious_max_seconds'],$t-$p['episode']);
+                    }
+                    if($p['unconscious']===false && $state===true){
+                        ++$m['unconscious'];$p['episode']=$t;
+                        // Includes parachute/aircraft accidents; reject teleport-sized changes.
+                        $drop=$p['pos'][2]-$pos[2];
+                        $pending[]=['id'=>$id,'t'=>$t,'pos'=>$pos,'fall'=>$drop>=4 && $drop<=200 && $drop/$dt>=2.5];
+                    }elseif($p['unconscious']===true && $state===false){++$m['recoveries'];$p['episode']=null;}
+                }elseif($dt===null || $dt>8 || $dt<0){
+                    if($dt!==null)$p['complete']=false;
+                    if($state===true)$p['episode']=$t;else $p['episode']=null;
+                }
+                if(is_numeric($medical[7]??null)){
+                    $w=(float)$medical[7];$m['wounds']=max($m['wounds']??0,$w);
+                }
+                $p['last']=$t;$p['pos']=$pos;$p['unconscious']=$state;$p['foot']=$foot;
+                continue;
+            }
+            $type=$a[2]??'';$meta=$a[6]??null;
+            if($type==='death'){
+                ++$m['deaths'];
+                if(isset($m['friendly_deaths'])&&is_array($meta)&&($meta[0]??null)==='friendly')++$m['friendly_deaths'];
+                $p['unconscious']=null;$p['episode']=null;
+            }
+            if($type==='kill'&&$meta==='friendly'&&isset($m['friendly_kills']))++$m['friendly_kills'];
+            if($type==='blueOnBlue'&&is_array($meta)&&isset($m['friendly_hits'])){
+                $shooter=(int)($meta[3]??0);$victim=$meta[1]??null;
+                if($shooter===$id)++$m['friendly_hits'];
+                if(is_string($victim)&&ctype_digit($victim)){
+                    $vid=(int)$victim;
+                    $friendly[]=['id'=>$vid,'t'=>$t];
+                    // Resolve after stream so even a victim without an earlier sample is counted once.
+                    $shots['bob:'.$vid.':'.count($shots)]=['victim'=>$vid];
+                }
+            }
+            if(!in_array($type,['launch','ordnance'],true)||!is_array($meta))continue;
+            $category=$meta[0]??'';$shot=$meta[2]??null;$owner=(int)($meta[3]??0);
+            if($type==='ordnance'&&in_array($category,['frag','he','hedp','het','heat','atRocket','atMissile','aaMissile','rocket','missile'],true)&&self::point($a[5]??null))
+                $blasts[]=['t'=>$t,'pos'=>$a[5]];
+            if($owner!==$id||!is_string($shot)||!isset($m['at_launches']))continue;
+            $key=$id.':'.$shot;
+            $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'launch'=>false,'resolved'=>false,'hit'=>false];
+            if($type==='launch')$s['launch']=true;
+            if($type==='ordnance'&&in_array($category,['atRocket','atMissile'],true)&&self::point($a[5]??null)){
+                $seen=false;$hit=false;
+                foreach($contacts as $c){
+                    if($c['id']!==$id||abs($c['t']-$t)>5)continue;
+                    $d=self::distance($c['pos'],$a[5]);if($d<=100)$seen=true;if($d<=8)$hit=true;
+                }
+                $s['resolved']=$s['resolved']||$seen;$s['hit']=$s['hit']||$hit;
+            }
+            unset($s);
+            if(count($shots)>100000)throw new InvalidArgumentException('ODIN: demasiados incidentes para un análisis.');
+        }
+        unset($p,$m,$s);
+        $finish(INF);
+        foreach($shots as $s){
+            if(isset($s['victim'])){
+                if(isset($players[$s['victim']]['metrics']['friendly_received']))++$players[$s['victim']]['metrics']['friendly_received'];
+                continue;
+            }
+            if(!$s['launch']||!isset($players[$s['id']]))continue;
+            $m=&$players[$s['id']]['metrics'];
+            if(in_array($s['category'],['atRocket','atMissile'],true)){++$m['at_launches'];if($s['resolved'])++$m['at_resolved'];if($s['hit'])++$m['at_hits'];}
+            if($s['category']==='smoke')++$m['smoke'];
+            if($s['category']==='frag')++$m['frag'];
+            unset($m);
+        }
+        unset($p,$m,$s);
+        $out=[];
+        foreach($players as $id=>$p){
+            if($p['first']===null)continue;
+            $p['metrics']['full_coverage']=(int)($closed&&$p['complete']&&$p['first']<=15&&$duration-$p['last']<=15&&$p['unconscious']!==null);
+            $out[$id]=['names'=>array_keys($p['names']),'metrics'=>$p['metrics']];
+        }
+        return ['players'=>$out,'coverage'=>$cap,'closed'=>$closed,'duration'=>$duration];
+    }
+}
