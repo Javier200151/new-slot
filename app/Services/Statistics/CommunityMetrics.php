@@ -110,10 +110,20 @@ class CommunityMetrics extends PublicStatisticsService
             foreach (self::streaks($days) as $id => $s) $rows[$id] = [$s[$metric==='current_streak'?'current':'best'],count($counts[$id]??[])];
             return $rows;
         }
-        if ($metric === 'edited_missions' || $metric === 'courses_taught') {
-            $q = $metric === 'courses_taught' ? $this->courses(clone $events) : clone $ops;
-            return $q->whereNotNull('a.editor_id')->selectRaw('a.editor_id AS uid, COUNT(DISTINCT '.($metric==='edited_missions'?'a.id':'e.id').') AS total, COUNT(DISTINCT e.id) AS events')
+        if ($metric === 'edited_missions') {
+            return $ops->whereNotNull('a.editor_id')
+                ->selectRaw('a.editor_id AS uid, COUNT(DISTINCT a.id) AS total, COUNT(DISTINCT e.id) AS events')
                 ->groupBy('a.editor_id')->get()->mapWithKeys(fn($r)=>[$r->uid=>[$r->total,$r->events]])->all();
+        }
+        if ($metric === 'courses_taught') {
+            // Cursos use instructors in the ORBAT, not the editor of the activity.
+            // Count each concluded event once per instructor, including historic assignments.
+            $counts = $this->participants($this->courses(clone $events))
+                ->join('slot_types as instructor_type','instructor_type.id','=','part.slot_type_id')
+                ->whereRaw("UPPER(TRIM(instructor_type.name)) = 'INSTRUCTOR'")
+                ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')
+                ->groupBy('part.user_id')->pluck('total','uid')->all();
+            return array_map(fn($n)=>[$n,$n],$counts);
         }
         $participations = $this->participants($metric==='courses_attended' ? $this->courses(clone $events) : clone $ops)
             ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')->groupBy('part.user_id')->pluck('total','uid')->all();

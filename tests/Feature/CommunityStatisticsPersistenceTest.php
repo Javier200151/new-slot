@@ -24,6 +24,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         DB::statement('CREATE TABLE activity_types (id INTEGER PRIMARY KEY, name TEXT, oficial INTEGER)');
         DB::statement('CREATE TABLE maps (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE campaign (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE slot_types (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE event_slots (id INTEGER PRIMARY KEY, event_id INTEGER, user_id INTEGER, slot_type_id INTEGER)');
         DB::statement('CREATE TABLE event_slot_history (id INTEGER PRIMARY KEY, event_id INTEGER, user_id INTEGER, action TEXT, from_slot_key TEXT NULL, to_slot_key TEXT NULL, to_slot_type_id INTEGER NULL, changed_by_user_id INTEGER NULL, created_at TEXT NULL)');
         DB::statement('CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, server_id TEXT, current_revision_id TEXT, operation_id INTEGER, launch_id TEXT, uploaded_by INTEGER NULL, policy_blocked INTEGER, is_hidden INTEGER)');
@@ -195,4 +196,93 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame(3,DB::table('odin_statistics_sessions')->count());
         self::assertSame(0,$service->run(10,false)['processed']);
     }
+
+    public function test_instructor_badge_counts_distinct_finished_courses_by_orbat_role_not_editor(): void
+    {
+        $this->install();
+        DB::table('users')->insert([
+            ['id'=>1,'nick'=>'Instructor principal','promo_id'=>1,'deleted_at'=>null],
+            ['id'=>2,'nick'=>'Segundo instructor','promo_id'=>1,'deleted_at'=>null],
+            ['id'=>3,'nick'=>'Editor y alumno','promo_id'=>1,'deleted_at'=>null],
+            ['id'=>4,'nick'=>'Instructor retirado del slot','promo_id'=>1,'deleted_at'=>null],
+            ['id'=>5,'nick'=>'Cuenta borrada','promo_id'=>1,'deleted_at'=>now()],
+            ['id'=>6,'nick'=>'Usuario sin promoción','promo_id'=>null,'deleted_at'=>null],
+        ]);
+        DB::table('platforms')->insert(['id'=>1,'name'=>'Arma 3']);
+        DB::table('activity_types')->insert([
+            ['id'=>1,'name'=>'CURSO','oficial'=>true],
+            ['id'=>2,'name'=>'OPERACION','oficial'=>true],
+        ]);
+        DB::table('event_status')->insert([
+            ['id'=>1,'name'=>'FINALIZADO'],
+            ['id'=>2,'name'=>'CANCELADO'],
+            ['id'=>3,'name'=>'ACTIVO'],
+        ]);
+        DB::table('slot_types')->insert([
+            ['id'=>12,'name'=>' Instructor '],
+            ['id'=>99,'name'=>'Alumno'],
+        ]);
+        DB::table('activities')->insert([
+            ['id'=>1,'editor_id'=>null,'platform_id'=>1,'activity_type_id'=>1,'name'=>'Curso histórico'],
+            ['id'=>2,'editor_id'=>3,'platform_id'=>1,'activity_type_id'=>1,'name'=>'Otro curso'],
+            ['id'=>3,'editor_id'=>3,'platform_id'=>1,'activity_type_id'=>2,'name'=>'Operativo'],
+        ]);
+        $past=now()->subDays(30)->format('Y-m-d H:i:s');
+        DB::table('events')->insert([
+            ['id'=>10,'activity_id'=>1,'event_status_id'=>1,'date'=>$past,'deleted_at'=>null],
+            ['id'=>11,'activity_id'=>1,'event_status_id'=>1,'date'=>$past,'deleted_at'=>null],
+            ['id'=>12,'activity_id'=>2,'event_status_id'=>1,'date'=>$past,'deleted_at'=>null],
+            ['id'=>13,'activity_id'=>1,'event_status_id'=>2,'date'=>$past,'deleted_at'=>null],
+            ['id'=>14,'activity_id'=>1,'event_status_id'=>3,'date'=>$past,'deleted_at'=>null],
+            ['id'=>15,'activity_id'=>3,'event_status_id'=>1,'date'=>$past,'deleted_at'=>null],
+            ['id'=>16,'activity_id'=>1,'event_status_id'=>1,'date'=>$past,'deleted_at'=>$past],
+            ['id'=>17,'activity_id'=>1,'event_status_id'=>1,'date'=>now()->addDay(),'deleted_at'=>null],
+        ]);
+        DB::table('event_slots')->insert([
+            ['id'=>1,'event_id'=>10,'user_id'=>1,'slot_type_id'=>12],
+            ['id'=>2,'event_id'=>10,'user_id'=>1,'slot_type_id'=>12], // Duplicate assignment: one course.
+            ['id'=>3,'event_id'=>10,'user_id'=>2,'slot_type_id'=>12], // Second instructor: also one course.
+            ['id'=>4,'event_id'=>10,'user_id'=>3,'slot_type_id'=>99],
+            ['id'=>5,'event_id'=>11,'user_id'=>1,'slot_type_id'=>12], // Same activity, different event.
+            ['id'=>6,'event_id'=>12,'user_id'=>3,'slot_type_id'=>99],
+            ['id'=>7,'event_id'=>13,'user_id'=>2,'slot_type_id'=>12], // Cancelled course.
+            ['id'=>8,'event_id'=>14,'user_id'=>2,'slot_type_id'=>12], // Not finished.
+            ['id'=>9,'event_id'=>15,'user_id'=>2,'slot_type_id'=>12], // Not a course.
+            ['id'=>10,'event_id'=>16,'user_id'=>2,'slot_type_id'=>12], // Deleted event.
+            ['id'=>11,'event_id'=>17,'user_id'=>2,'slot_type_id'=>12], // Future event.
+            ['id'=>12,'event_id'=>10,'user_id'=>5,'slot_type_id'=>12],
+            ['id'=>13,'event_id'=>10,'user_id'=>6,'slot_type_id'=>12],
+        ]);
+        // An older event may store the last actual assignment only in the slot history.
+        // A later withdrawal or a current assignment as student must not count as instructor.
+        DB::table('event_slot_history')->insert([
+            ['id'=>1,'event_id'=>12,'user_id'=>1,'action'=>'assigned','to_slot_key'=>'instructor-1','to_slot_type_id'=>12,'created_at'=>$past],
+            ['id'=>2,'event_id'=>12,'user_id'=>3,'action'=>'assigned','to_slot_key'=>'instructor-2','to_slot_type_id'=>12,'created_at'=>$past],
+            ['id'=>3,'event_id'=>12,'user_id'=>4,'action'=>'assigned','to_slot_key'=>'instructor-3','to_slot_type_id'=>12,'created_at'=>$past],
+            ['id'=>4,'event_id'=>12,'user_id'=>4,'action'=>'unassigned','to_slot_key'=>null,'to_slot_type_id'=>null,'created_at'=>$past],
+        ]);
+
+        config(['odin.enabled'=>false]);
+        $metrics=app(CommunityMetrics::class);
+        $rows=collect($metrics->playerRows('courses_taught',['period'=>'all']))->keyBy('id');
+        self::assertCount(2,$rows);
+        self::assertSame(3.0,$rows[1]['total']);
+        self::assertSame(3,$rows[1]['events']);
+        self::assertSame(1.0,$rows[2]['total']);
+        self::assertSame([], $metrics->playerRows('courses_taught',['period'=>'all','user'=>3]));
+        self::assertSame([], $metrics->playerRows('courses_taught',['period'=>'1m','platform'=>999]));
+        // Editor metrics remain independent and official operations still count by editor.
+        self::assertSame(3,$metrics->playerRows('edited_missions',['period'=>'all'])[0]['id']);
+        self::assertSame(1.0,$metrics->playerRows('edited_missions',['period'=>'all'])[0]['total']);
+
+        $badge=StatisticBadge::query()->where('slug','instructor')->firstOrFail();
+        $customDescription='Texto de instructor personalizado';
+        $badge->update(['description'=>$customDescription]);
+        $this->artisan('estadisticas:actualizar',['--sin-restaurar'=>true])->assertExitCode(0);
+        self::assertSame(1,$badge->fresh()->holder_id);
+        self::assertSame(3.0,$badge->fresh()->holder_value);
+        self::assertSame($customDescription,$badge->fresh()->description);
+        self::assertSame('courses_taught',$badge->fresh()->metric);
+    }
+
 }
