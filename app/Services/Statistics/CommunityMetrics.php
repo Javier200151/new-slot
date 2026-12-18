@@ -142,11 +142,11 @@ class CommunityMetrics extends PublicStatisticsService
     {
         if (!Schema::hasTable('odin_statistics_players')) return [];
         $q = $this->operations($this->completed($filters))->join('odin_statistics_sessions as s','s.event_id','=','e.id')
-            ->join('odin_statistics_players as p','p.recording_id','=','s.recording_id')
+            ->join('odin_statistics_players as odin_player','odin_player.recording_id','=','s.recording_id')
             ->join('odin_recordings as r','r.id','=','s.recording_id')->whereColumn('r.current_revision_id','s.revision_id')
-            ->where('r.policy_blocked',false)->where('r.is_hidden',false)->whereNotNull('p.user_id')
-            ->when($filters['user'],fn($query)=>$query->where('p.user_id',$filters['user']))
-            ->select('e.id as event_id','s.closed','p.user_id','p.metrics');
+            ->where('r.policy_blocked',false)->where('r.is_hidden',false)->whereNotNull('odin_player.user_id')
+            ->when($filters['user'],fn($query)=>$query->where('odin_player.user_id',$filters['user']))
+            ->select('e.id as event_id','s.closed','odin_player.user_id','odin_player.metrics');
         $cacheKey=hash('sha256',json_encode($filters,JSON_THROW_ON_ERROR));
         $group=$this->odinGrouped[$cacheKey]??null;
         if($group===null){
