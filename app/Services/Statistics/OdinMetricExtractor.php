@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 1;
+    public const VERSION = 3;
 
     private static function point(mixed $v): bool
     {
@@ -20,19 +20,20 @@ final class OdinMetricExtractor
     /** @param resource $stream */
     public function extract($stream): array
     {
+        $helicopters=new OdinHelicopterAttribution;
         $players=[];$contacts=[];$blasts=[];$friendly=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
         $finish=function(float $until)use(&$pending,&$players,&$blasts,&$friendly):void{
             foreach($pending as $key=>$p){
                 if($p['t']+5>$until)continue;
                 $id=$p['id'];$m=&$players[$id]['metrics'];
                 $bob=false;
-                foreach($friendly as $f)if($f['id']===$id && abs($f['t']-$p['t'])<=5){$bob=true;break;}
+                foreach($friendly as $f)if($f['id']===$id && $f['t']>=$p['previous'] && $f['t']<=$p['t'] && $p['t']-$f['t']<=5){$bob=true;break;}
                 $expl=false;
-                foreach($blasts as $b)if(abs($b['t']-$p['t'])<=5 && self::distance($b['pos'],$p['pos'])<=15){$expl=true;break;}
-                // Mutually exclusive attribution; precise hostile/friendly evidence takes priority.
+                foreach($blasts as $b)if($b['t']>=$p['previous'] && $b['t']<=$p['t'] && $p['t']-$b['t']<=5 && self::distance($b['pos'],$p['pos'])<=15){$expl=true;break;}
+                // Friendly fire and explosion can both explain the same episode.
                 if($bob && isset($m['friendly_unconscious']))++$m['friendly_unconscious'];
-                elseif($expl && isset($m['explosion']))++$m['explosion'];
-                elseif($p['fall'] && isset($m['fall']))++$m['fall'];
+                if($expl && isset($m['explosion']))++$m['explosion'];
+                elseif(!$bob && $p['fall'] && isset($m['fall']))++$m['fall'];
                 unset($m,$pending[$key]);
             }
         };
@@ -54,6 +55,7 @@ final class OdinMetricExtractor
             $t=(float)$a[0];$id=(int)$a[1];
             if($t<0 || !is_finite($t) || $id<=0)continue;
             $duration=max($duration,$t);
+            $helicopters->advance($t);
             if($t>$maxTime+1){
                 $maxTime=$t;$finish($t);
                 $blasts=array_filter($blasts,fn($b)=>$b['t']>=$t-12);
@@ -62,6 +64,7 @@ final class OdinMetricExtractor
             }
             if($kind==='CONTACTS'){
                 foreach(is_array($a[2]??null)?$a[2]:[] as $c){
+                    if(is_array($c))$helicopters->contact($t,$id,$c);
                     if(!is_array($c)||!in_array($c[2]??null,['vehicle','emptyVehicle'],true)||($c[8]??null)!=='hostile'||!self::point($c[3]??null)||($c[4]??false)!==true)continue;
                     $contacts[$id.':'.($c[0]??'')]=['id'=>$id,'t'=>$t,'pos'=>$c[3]];
                 }
@@ -98,7 +101,7 @@ final class OdinMetricExtractor
                         ++$m['unconscious'];$p['episode']=$t;
                         // Includes parachute/aircraft accidents; reject teleport-sized changes.
                         $drop=$p['pos'][2]-$pos[2];
-                        $pending[]=['id'=>$id,'t'=>$t,'pos'=>$pos,'fall'=>$drop>=4 && $drop<=200 && $drop/$dt>=2.5];
+                        $pending[]=['id'=>$id,'t'=>$t,'previous'=>$p['last'],'pos'=>$pos,'fall'=>$drop>=4 && $drop<=200 && $drop/$dt>=2.5];
                     }elseif($p['unconscious']===true && $state===false){++$m['recoveries'];$p['episode']=null;}
                 }elseif($dt===null || $dt>8 || $dt<0){
                     if($dt!==null)$p['complete']=false;
@@ -131,7 +134,10 @@ final class OdinMetricExtractor
             $category=$meta[0]??'';$shot=$meta[2]??null;$owner=(int)($meta[3]??0);
             if($type==='ordnance'&&in_array($category,['frag','he','hedp','het','heat','atRocket','atMissile','aaMissile','rocket','missile'],true)&&self::point($a[5]??null))
                 $blasts[]=['t'=>$t,'pos'=>$a[5]];
-            if($owner!==$id||!is_string($shot)||!isset($m['at_launches']))continue;
+            if($type==='ordnance'&&in_array($category,['atRocket','atMissile','aaMissile','rocket','missile'],true)
+                && self::point($a[5]??null)&&is_string($shot)&&$shot!==''&&($owner===$id||$owner===0)&&($cap['ordnance2']??false))
+                $helicopters->impact($t,$owner,$shot,$a[5]);
+            if($owner!==$id||!is_string($shot)||$shot===''||!isset($m['at_launches']))continue;
             $key=$id.':'.$shot;
             $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'launch'=>false,'resolved'=>false,'hit'=>false];
             if($type==='launch')$s['launch']=true;
@@ -161,6 +167,16 @@ final class OdinMetricExtractor
             unset($m);
         }
         unset($p,$m,$s);
+        foreach($helicopters->finish() as $match){
+            $owner=$match['owner'];
+            if(!isset($players[$owner]))continue;
+            foreach($match['shots'] as $key){
+                $s=$shots[$key]??null;
+                if(!$s||!$s['launch']||!in_array($s['category'],['atRocket','atMissile','aaMissile','rocket','missile'],true))continue;
+                $players[$owner]['metrics']['heli_destroyed']=($players[$owner]['metrics']['heli_destroyed']??0)+1;
+                break;
+            }
+        }
         $out=[];
         foreach($players as $id=>$p){
             if($p['first']===null)continue;

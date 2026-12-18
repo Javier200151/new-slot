@@ -40,13 +40,13 @@ class CommunityStatisticsPersistenceTest extends TestCase
     public function test_default_insignias_are_created_and_editable(): void
     {
         $this->install();
-        self::assertSame(18,StatisticBadge::query()->count());
+        self::assertSame(19,StatisticBadge::query()->count());
         $badge=StatisticBadge::query()->where('slug','gravedad')->firstOrFail();
         $badge->update(['name'=>'Caída libre','image_path'=>'statistic-badges/mi-medalla.webp','is_active'=>false]);
         self::assertSame('Caída libre',$badge->fresh()->name);
         self::assertFalse($badge->fresh()->is_active);
         self::assertSame('fall',$badge->fresh()->metric);
-        self::assertSame(18,StatisticBadge::query()->count());
+        self::assertSame(19,StatisticBadge::query()->count());
     }
 
     public function test_authorized_revision_is_saved_once_and_survives_local_eviction(): void
@@ -71,7 +71,17 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame(1,$service->run(1,false)['processed']);
         self::assertFalse($service->blocksEviction($rev));
         self::assertSame(0,$service->run(1,false)['processed']);
+        // Upgrading the extractor reprocesses a prior version exactly once.
+        DB::table('odin_statistics_sessions')->update(['algorithm'=>1]);
+        self::assertTrue($service->blocksEviction($rev));
+        self::assertSame(1,$service->run(1,false)['processed']);
+        self::assertSame(OdinMetricExtractor::VERSION,(int)DB::table('odin_statistics_sessions')->value('algorithm'));
+        self::assertSame(0,$service->run(1,false)['processed']);
         Storage::disk('odin')->delete($path);
+        // An older result lacking a local recording must not be erased or invented.
+        DB::table('odin_statistics_sessions')->update(['algorithm'=>1]);
+        self::assertSame(0,$service->run(1,false)['processed']);
+        self::assertSame(1,(int)DB::table('odin_statistics_sessions')->value('algorithm'));
         $row=DB::table('odin_statistics_players')->first();
         self::assertSame(1,(int)$row->user_id);
         self::assertSame(1,json_decode($row->metrics,true)['fall']);
@@ -101,7 +111,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         ]);
         DB::table('odin_statistics_players')->insert([
             'recording_id'=>$record,'player_id'=>1,'user_id'=>1,
-            'metrics'=>json_encode(['seconds'=>3600,'fall'=>2,'unconscious'=>2,'full_coverage'=>1],JSON_THROW_ON_ERROR),
+            'metrics'=>json_encode(['seconds'=>3600,'fall'=>2,'unconscious'=>2,'full_coverage'=>1,'heli_destroyed'=>3],JSON_THROW_ON_ERROR),
         ]);
 
         // Execute the real aggregate, including platform, event, recording and user joins.
@@ -111,23 +121,31 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame(1,$rows[0]['id']);
         self::assertSame(2.0,$rows[0]['total']);
         self::assertSame(1.0,$metrics->playerRows('hours',['period'=>'all'])[0]['total']);
+        $aa=$metrics->playerRows('heli_destroyed',['period'=>'all'])[0];
+        self::assertSame(3.0,$aa['total']);
+        self::assertSame(3,$aa['samples']);
         // Exercise all active default badges through the actual Artisan command.
         $this->artisan('estadisticas:actualizar',['--sin-restaurar'=>true])->assertExitCode(0);
         $badge=StatisticBadge::query()->where('slug','gravedad')->firstOrFail();
         self::assertSame(1,$badge->holder_id);
         self::assertSame(2.0,$badge->holder_value);
+        $aaBadge=StatisticBadge::query()->where('slug','cazador-helicopteros')->firstOrFail();
+        self::assertSame(1,$aaBadge->holder_id);
+        self::assertSame(3.0,$aaBadge->holder_value);
 
         // A visibility change removes previously saved observations from every ODIN aggregate.
         self::assertCount(1,$metrics->generalRows('longest_operations',['period'=>'all']));
         $badgeService=app(BadgeService::class);
         DB::table('odin_recordings')->where('id',$record)->update(['is_hidden'=>true]);
         self::assertSame([],app(CommunityMetrics::class)->playerRows('fall',['period'=>'all']));
+        self::assertSame([],app(CommunityMetrics::class)->playerRows('heli_destroyed',['period'=>'all']));
         self::assertSame([],app(CommunityMetrics::class)->generalRows('operation_duration',['period'=>'all']));
         self::assertSame([],app(CommunityMetrics::class)->generalRows('longest_operations',['period'=>'all']));
         self::assertSame([], $badgeService->ranking($badge));
         $badgeService->refresh(true);
         self::assertNull($badge->fresh()->holder_id);
         self::assertNull($badge->fresh()->holder_value);
+        self::assertNull($aaBadge->fresh()->holder_id);
         self::assertSame(1,DB::table('odin_statistics_sessions')->count());
         self::assertSame(1,DB::table('odin_statistics_players')->count());
         // Unrelated web badges are not reset by hiding an ODIN recording.
@@ -139,6 +157,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         $badgeService->refresh(true);
         self::assertSame(1,$badge->fresh()->holder_id);
         self::assertSame(2.0,$badge->fresh()->holder_value);
+        self::assertSame(1,$aaBadge->fresh()->holder_id);
         self::assertSame(1.0,app(CommunityMetrics::class)->generalRows('operation_duration',['period'=>'all'])[0]['total']);
 
         // Reassigning the recording must not expose metrics for its former event.
@@ -285,4 +304,42 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame('courses_taught',$badge->fresh()->metric);
     }
 
+
+    public function test_heli_badge_migration_adds_existing_install_default_without_overwriting_customization(): void
+    {
+        $this->install();
+        DB::table('statistic_badges')->where('slug','cazador-helicopteros')->delete();
+        $migration=require database_path('migrations/2026_12_19_010000_add_heli_aa_statistic_badge.php');
+        $migration->up();
+        $badge=StatisticBadge::query()->where('slug','cazador-helicopteros')->firstOrFail();
+        self::assertSame('heli_destroyed',$badge->metric);
+        self::assertSame(0,$badge->min_samples);
+        $badge->update(['name'=>'Cazador AA personalizado','min_samples'=>1,'is_active'=>false]);
+        $migration->up();
+        self::assertSame('Cazador AA personalizado',$badge->fresh()->name);
+        self::assertSame(1,$badge->fresh()->min_samples);
+        self::assertFalse($badge->fresh()->is_active);
+        self::assertSame(19,StatisticBadge::query()->count());
+    }
+
+
+    public function test_previous_aa_badge_criterion_is_corrected_without_overwriting_image_name_or_other_badges(): void
+    {
+        $this->install();
+        $badge=StatisticBadge::query()->where('slug','cazador-helicopteros')->firstOrFail();
+        $badge->update(['metric'=>'heli_aa_accuracy','name'=>'Personalizado','image_path'=>'statistic-badges/heli.png','min_samples'=>3,'description'=>'Mayor precisión histórica estimada con misiles antiaéreos contra helicópteros hostiles en el simulador.']);
+        DB::table('users')->insert(['id'=>1,'nick'=>'Jugador','promo_id'=>1]);
+        $badge->forceFill(['holder_id'=>1,'holder_value'=>100])->saveQuietly();
+        $migration=require database_path('migrations/2026_12_19_010100_correct_heli_badge_criterion.php');
+        $migration->up();
+        $migration->up();
+        $badge->refresh();
+        self::assertSame('heli_destroyed',$badge->metric);
+        self::assertSame(0,$badge->min_samples);
+        self::assertSame('Personalizado',$badge->name);
+        self::assertSame('statistic-badges/heli.png',$badge->image_path);
+        self::assertNull($badge->holder_id);
+        self::assertNull($badge->holder_value);
+        self::assertSame(19,StatisticBadge::query()->count());
+    }
 }
