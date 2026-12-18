@@ -3,7 +3,7 @@
     if(config('odin.enabled') && \Illuminate\Support\Facades\Schema::hasTable('odin_statistics_players') &&
         \Illuminate\Support\Facades\DB::table('odin_statistics_players')->where('user_id',$user->id)->exists()) {
         $service=app(\App\Services\Statistics\CommunityMetrics::class);
-        foreach(['hours','unconscious','unconscious_avg','explosion','fall','friendly_unconscious','recoveries','friendly_hits','friendly_received','at_accuracy','deaths','deaths_avg'] as $metric) {
+        foreach(['hours','unconscious','unconscious_avg','explosion','fall','friendly_unconscious','recoveries','friendly_hits','friendly_received','at_accuracy','heli_destroyed','deaths','deaths_avg'] as $metric) {
             $row=collect($service->playerRows($metric,['period'=>'all','user'=>$user->id]))->first();
             if($row!==null)$odinProfileRows[$metric]=$row['total'];
         }

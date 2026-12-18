@@ -25,7 +25,7 @@
                 @endforeach
             </div>
             <div><h3>ODIN</h3>
-                @foreach(['hours','unconscious_avg','explosion','fall','friendly_hits','at_accuracy','recoveries'] as $metric)
+                @foreach(['hours','unconscious_avg','explosion','fall','friendly_hits','at_accuracy','heli_destroyed','recoveries'] as $metric)
                     <a href="{{ route('statistics.index',['extra_metric'=>$metric,'period'=>'all']) }}#sqa-extra-result">{{ \App\Services\Statistics\MetricCatalog::PLAYER[$metric][0] }}</a>
                 @endforeach
             </div>

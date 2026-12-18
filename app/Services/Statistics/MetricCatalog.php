@@ -44,6 +44,7 @@ final class MetricCatalog
         'at_launches' => ['Lanzamientos AT', '', 'odin'],
         'at_hits' => ['Aciertos AT estimados', '', 'odin'],
         'at_accuracy' => ['Precisión AT estimada', '%', 'odin'],
+        'heli_destroyed' => ['Helicópteros hostiles derribados (estimados)', '', 'odin'],
         'smoke' => ['Granadas de humo', '', 'odin'],
         'frag' => ['Granadas de fragmentación', '', 'odin'],
         'wounds' => ['Heridas registradas', '', 'odin'],
@@ -93,6 +94,7 @@ final class MetricCatalog
             ['aprendiz','El eterno aprendiz','courses_attended','Mayor número de cursos con inscripción registrada.',0,0,'◆'],
             ['constante','El constante','best_streak','Récord de operativos oficiales consecutivos de martes y viernes.',0,0,'♨'],
             ['ultimo','El último en cancelar','late_withdrawals','Mayor número de desapuntes voluntarios el día del operativo.',0,0,'◴'],
+            ['cazador-helicopteros','El cazador de helicópteros','heli_destroyed','Mayor número histórico estimado de helicópteros hostiles derribados con misiles o cohetes, tras observar su destrucción.',0,0,'⊕'],
         ];
     }
 }

@@ -224,6 +224,7 @@ class CommunityMetrics extends PublicStatisticsService
                 case 'no_unconscious':case 'no_unconscious_pct':if(!$eligible)continue 2;$n=$eligible;$v=$metric==='no_unconscious'?$clean:100*$clean/$eligible;break;
                 case 'no_friendly':if(!$friendlyEligible)continue 2;$v=$noFriendly;$n=$friendlyEligible;break;
                 case 'at_accuracy':$samples=(int)$v;if(!$samples || !isset($sum['at_hits']))continue 2;$v=100*$sum['at_hits']/$samples;break;
+                case 'heli_destroyed':$samples=(int)$v;break;
             }
             $result[$id]=[$v,$n,$samples];
         }

@@ -1,0 +1,134 @@
+<?php
+
+namespace App\Services\Statistics;
+
+use InvalidArgumentException;
+
+/** Match virtual ordnance endpoints to observed live -> destroyed helicopter contacts.
+ * No general kill statistics and no assumptions about an unobserved disappearance.
+ */
+final class OdinHelicopterAttribution
+{
+    private const BEFORE = 5;
+    private const AFTER = 12;
+    private const REORDER = 3;
+    private const DISTANCE = 15;
+
+    private array $live=[];
+    private array $dead=[];
+    private array $finished=[];
+    private array $impacts=[];
+    private array $seenImpacts=[];
+    private array $matches=[];
+    private float $clock=0;
+    private int $samples=0;
+
+    private static function point(mixed $v): bool
+    {
+        return is_array($v) && count($v)>=3 && is_numeric($v[0]) && is_numeric($v[1]) && is_numeric($v[2]);
+    }
+
+    private static function near(array $a,array $b): bool
+    {
+        return ($a[0]-$b[0])**2+($a[1]-$b[1])**2+($a[2]-$b[2])**2<=self::DISTANCE**2;
+    }
+
+    public function advance(float $time): void
+    {
+        if($time<=$this->clock+1)return;
+        $this->clock=$time;
+        $this->resolve($time-self::REORDER);
+        $old=$time-self::AFTER-self::BEFORE-self::REORDER-2;
+        $this->impacts=array_filter($this->impacts,fn($i)=>$i['t']>=$old);
+        foreach($this->live as $heli=>$samples){
+            $before=count($samples);
+            $samples=array_filter($samples,fn($s)=>$s['t']>=$old);
+            $this->samples-=($before-count($samples));
+            if($samples)$this->live[$heli]=$samples;
+            else unset($this->live[$heli]);
+        }
+    }
+
+    public function contact(float $t,int $observer,array $c): void
+    {
+        $heli=$c[0]??null;
+        if(!is_string($heli)||$heli===''||strlen($heli)>100||isset($this->finished[$heli])
+            ||!in_array($c[2]??null,['vehicle','emptyVehicle'],true)
+            ||!is_string($c[6]??null)||strtolower(trim($c[6]))!=='helicopter'||!self::point($c[3]??null))return;
+        if(($c[4]??null)===false){
+            // Wrecks often no longer have a commander, so their relation becomes unknown.
+            if(!isset($this->dead[$heli])||$t<$this->dead[$heli]['t'])
+                $this->dead[$heli]=['t'=>$t,'pos'=>$c[3]];
+        }elseif(($c[4]??null)===true){
+            ++$this->samples;
+            $this->live[$heli][]=['t'=>$t,'observer'=>$observer,'pos'=>$c[3],'hostile'=>($c[8]??null)==='hostile'&&$c[2]==='vehicle'];
+        }
+        if($this->samples>100000||count($this->live)>10000||count($this->live[$heli]??[])>5000||count($this->dead)+count($this->finished)>50000)
+            throw new InvalidArgumentException('ODIN: demasiados contactos de helicópteros.');
+    }
+
+    public function impact(float $t,int $owner,string $shot,array $pos): void
+    {
+        $key=$owner.':'.$shot;
+        // A later duplicate can never extend the correlation window.
+        if(!isset($this->seenImpacts[$key])||$t<$this->seenImpacts[$key]){
+            $this->seenImpacts[$key]=$t;
+            $this->impacts[$key]=['t'=>$t,'owner'=>$owner,'key'=>$key,'pos'=>$pos];
+        }
+        if(count($this->seenImpacts)>100000)
+            throw new InvalidArgumentException('ODIN: demasiados impactos de proyectiles.');
+
+    }
+
+    private function resolve(float $until): void
+    {
+        foreach($this->dead as $heli=>$d){
+            if($d['t']>$until)continue;
+            $live=$this->live[$heli]??[];
+            $owners=[];
+            // A later explicit live sample contradicts the destruction observation.
+            foreach($live as $s)if($s['t']>$d['t']){
+                $this->finished[$heli]=true;
+                $this->samples-=count($live);
+                unset($this->dead[$heli],$this->live[$heli]);
+                continue 2;
+            }
+            foreach($this->impacts as $i){
+                if($i['t']>$d['t']||$d['t']-$i['t']>self::AFTER)continue;
+                $near=false;$hostile=false;$latest=[];
+                foreach($live as $s){
+                    if($s['t']>$i['t']||$i['t']-$s['t']>self::BEFORE)continue;
+                    $observer=$s['observer'];
+                    if(!isset($latest[$observer])||$s['t']>=$latest[$observer]['t'])$latest[$observer]=$s;
+                }
+                foreach($latest as $s){
+                    if(!$s['hostile'])continue;
+                    if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])){
+                        $near=true;
+                        if($s['observer']===$i['owner'])$hostile=true;
+                    }
+                }
+                // A competing projectile from another player prevents attribution,
+                // even if that shooter had no own hostile sighting.
+                if($near)$owners[$i['owner']][$i['key']]=$hostile;
+            }
+            // One observed wreck, at most one owner. Verify a registered launch
+            // later in the extractor; unregistered impacts can still introduce ambiguity.
+            if(count($owners)===1){
+                $owner=array_key_first($owners);
+                $keys=array_keys(array_filter($owners[$owner]));
+                if($keys)$this->matches[$heli]=['owner'=>$owner,'shots'=>$keys];
+            }
+            $this->finished[$heli]=true;
+            $this->samples-=count($live);
+            unset($this->dead[$heli],$this->live[$heli]);
+        }
+    }
+
+    /** Return one candidate attribution per previously alive, now destroyed contact. */
+    public function finish(): array
+    {
+        $this->resolve(INF);
+        return $this->matches;
+    }
+}
