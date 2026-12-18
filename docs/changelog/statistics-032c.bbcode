@@ -1,0 +1,8 @@
+[b]Parche 032c — reparación del perfil y comprobación global de vistas[/b]
+[list]
+[*]Corregida la compilación Blade de Mi perfil: el cálculo del rol favorito usa un bloque PHP explícitamente delimitado, evitando que el HTML posterior se interprete como PHP.
+[*]Normalizadas las directivas PHP abreviadas de las vistas de perfil público, estadísticas e insignias.
+[*]Añadido el comando vistas:verificar: compila y analiza la sintaxis de todas las vistas Blade propias, mostrando el archivo y error si alguna no es válida.
+[*]Incluido el mismo control en la suite general, con una prueba que comprueba la detección de una plantilla defectuosa.
+[*]Sin cambios de datos, permisos, grabaciones ni migraciones.
+[/list]
