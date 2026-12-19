@@ -36,6 +36,7 @@ class Activity extends Model
         'orbat',
         'ocap',
         'odin_enabled',
+        'odin_mode',
         'respawn',
         'jip',
         'pbo',

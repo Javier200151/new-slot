@@ -7,6 +7,7 @@ use App\Models\Platform;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 final class OdinCatalog
 {
@@ -50,6 +51,12 @@ final class OdinCatalog
                 $scope->whereNull('r.operation_id')->orWhereExists($this->eventScope($platforms));
             })
             ->select(['r.id', 'r.operation_id', 'r.odin_session_id', 'r.is_hidden', 'v.id as revision_id', 'v.title', 'v.world_id', 'v.world_size_m', 'v.started_at', 'v.duration_seconds', 'v.closed']);
+        // Optional column check also keeps old in-memory test fixtures usable.
+        if (Schema::hasColumn('activities', 'odin_mode')) {
+            $query->selectRaw('(SELECT a.odin_mode FROM events e JOIN activities a ON a.id=e.activity_id WHERE e.id=r.operation_id LIMIT 1) AS odin_mode');
+        } else {
+            $query->selectRaw("'tactical' AS odin_mode");
+        }
         if (OdinLaunchPolicy::strict()) { $query->where('r.policy_blocked', false); }
         return $query;
     }
@@ -76,6 +83,7 @@ final class OdinCatalog
             'closed' => (bool) $row->closed,
             'visibility' => ($row->is_hidden ?? false) ? 'hidden' : 'page',
             'content_format' => 'odin-rpt-v1',
+            'odin_mode' => OdinReplayMode::normalize($row->odin_mode ?? null),
             'content_url' => route('odin.recordings.content', ['uuid' => $row->id], false),
         ];
     }

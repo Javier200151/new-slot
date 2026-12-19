@@ -58,7 +58,7 @@ final class OdinRptParser
             } else {
                 $message = $line;
             }
-            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
+            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE|GLOBAL) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
                 continue;
             }
             [, $kind, $id, $payload] = $m;
@@ -114,7 +114,8 @@ final class OdinRptParser
                     $offset = 0;
                     $data = self::value($payload, $offset);
                     if (trim(substr($payload, $offset)) !== '' || ! is_array($data)
-                        || ! self::validTime($data[0] ?? null) || ! self::number($data[1] ?? null)) {
+                        || ! self::validTime($data[0] ?? null)
+                        || ($kind === 'GLOBAL' ? ! is_array($data[1] ?? null) : ! self::number($data[1] ?? null))) {
                         throw new InvalidArgumentException('Muestra inválida');
                     }
                     if ($kind === 'PLAYER') {

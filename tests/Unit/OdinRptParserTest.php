@@ -42,6 +42,19 @@ final class OdinRptParserTest extends TestCase
         self::assertStringContainsString('ODIN VEHICLE 1-2', $result['sessions'][0]['content']);
     }
 
+    public function test_global_batches_are_preserved_while_player_count_remains_unchanged(): void
+    {
+        $source = "ODIN START 1-2 Altis 850 global1 size=30720\n".
+            'ODIN PLAYER 1-2 [0,1,"P","G",[1,2,3],[0,1,0],[]]' . "\n".
+            'ODIN GLOBAL 1-2 [2,[["e1","O_soldier_F","ai",[10,20,0],true,true,"","","hostile",90,-1]]]' . "\n".
+            'ODIN GLOBAL 1-2 [3,[["e1","","removed",[0,0],false,false,"","","unknown",0,-1]]]' . "\n";
+        $result = (new OdinRptParser)->parse($source);
+        self::assertSame(0, $result['skipped']);
+        self::assertSame(1, $result['sessions'][0]['player_samples']);
+        self::assertSame(3.0, $result['sessions'][0]['duration_seconds']);
+        self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
+    }
+
     public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
     {
         $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');

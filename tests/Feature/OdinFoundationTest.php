@@ -63,6 +63,11 @@ class OdinFoundationTest extends TestCase
         self::assertSame('page', $meta['visibility']);
         self::assertSame('/odin/api/v1/partidas/'.$row->id.'/contenido', $meta['content_url']);
         self::assertArrayNotHasKey('revision_id', $meta);
+        self::assertSame('tactical', $meta['odin_mode'], 'Historical recordings default to Tactical');
+        $row->odin_mode = 'global';
+        self::assertSame('global', OdinCatalog::metadata($row)['odin_mode']);
+        $row->odin_mode = 'unknown';
+        self::assertSame('tactical', OdinCatalog::metadata($row)['odin_mode']);
     }
 
     public function test_catalog_includes_all_audiences_and_excludes_deleted_events_non_arma_and_unready_revisions(): void
