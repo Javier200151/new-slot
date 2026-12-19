@@ -211,12 +211,13 @@ final class MissionControlDashboard
         $filename = $public['pbo_nombre'];
         $isCampaign = (bool) $activity->campaign?->persistent;
         $campaign = $isCampaign ? ($campaignMap[(int) $activity->campaign_id] ?? null) : null;
+        // Only campaigns explicitly registered in Mission Control use saved-progress launching.
+        // Other web campaigns launch their uploaded activity PBO as normal operations.
+        $isCampaign = $isCampaign && is_array($campaign);
         $hasPbo = $filename && isset($missionNames[mb_strtolower($filename)]);
         $pboReady = $hasPbo && $public['pbo_sincronizado_windows'];
-        // Campaigns are launched through Mission Control's persistent campaign profile.
-        // The activity PBO can already be verified in Windows before Mission Control
-        // reports a campaign-specific PBO; show that fact without bypassing the
-        // separate campaign launch requirements (saved progress + campaign PBO).
+        // Registered persistent campaigns preserve their special saved-progress launch.
+        // Their PBO indicator also recognizes a verified activity PBO in Windows.
         $campaignPboReady = (bool) ($campaign['pbo_existe'] ?? false) || (bool) $pboReady;
         $addonIds = ActivityAddons::ids($activity);
         $addonNames = ActivityAddons::names($activity);
@@ -339,8 +340,17 @@ final class MissionControlDashboard
         }
         $payload['addons'] = $addonNames;
         if ($activity->campaign?->persistent) {
-            $payload['campana'] = ['id' => (int) $activity->campaign_id, 'nombre' => (string) $activity->campaign?->name];
-            return $payload;
+            // Fail closed on catalog/API errors; never silently bypass a saved campaign.
+            // A campaign absent from the authoritative Mission Control catalog is
+            // a regular operation, using the activity's synchronized PBO.
+            $registered = collect($this->client->campaigns())->contains(
+                fn ($row): bool => is_array($row) && isset($row['web_id'])
+                    && (int) $row['web_id'] === (int) $activity->campaign_id
+            );
+            if ($registered) {
+                $payload['campana'] = ['id' => (int) $activity->campaign_id, 'nombre' => (string) $activity->campaign?->name];
+                return $payload;
+            }
         }
         $pbo = PublicActivityPbo::forActivity($activity);
         if (! $pbo['pbo_subido'] || ! $pbo['pbo_sincronizado_windows'] || ! $pbo['pbo_nombre']) {
