@@ -420,8 +420,9 @@ final class MissionControlTelegramMonitor
                 ], $addonLines);
                 return [$lines, ($pbo && $progress && $addonsReady) ? ($addonUnknown ? 'unknown' : 'ready') : 'missing'];
             }
-            // Campaign not registered in Mission Control: validate its activity PBO
-            // exactly as for any other operation, without requiring saved progress.
+            return [array_merge([
+                '[FALTA] Campaña persistente no registrada en Mission Control; configura su perfil guardado.',
+            ], $addonLines), 'missing'];
         }
 
         $meta = PublicActivityPbo::forActivity($activity);

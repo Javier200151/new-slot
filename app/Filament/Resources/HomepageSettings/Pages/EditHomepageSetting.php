@@ -5,6 +5,7 @@ namespace App\Filament\Resources\HomepageSettings\Pages;
 use App\Filament\Resources\HomepageSettings\HomepageSettingResource;
 use App\Models\MemberProcedureSetting;
 use App\Services\HomepageGooglePhotosService;
+use App\Services\InstagramTokenManager;
 use App\Services\MemberProcedures\DiscordService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -68,6 +69,46 @@ class EditHomepageSetting extends EditRecord
                         ->success()
                         ->send();
                 }),
+
+            Action::make('refreshInstagramToken')
+                ->label('Renovar token de Instagram')
+                ->icon('heroicon-o-arrow-path')
+                ->color('gray')
+                ->requiresConfirmation()
+                ->modalHeading('Renovar token de Instagram')
+                ->modalDescription('Meta solo permite renovar tokens de larga duración válidos y con al menos 24 horas de antigüedad. La renovación guardará el token cifrado y vaciará la caché del feed. No mostrará el token.')
+                ->modalSubmitActionLabel('Renovar token')
+                ->action(function (InstagramTokenManager $instagram): void {
+                    try {
+                        $result = $instagram->refresh();
+                        Notification::make()
+                            ->title('Token de Instagram renovado')
+                            ->body('Nueva caducidad estimada: '.$result['expires_at'].' (hora del servidor).')
+                            ->success()
+                            ->send();
+                    } catch (Throwable $e) {
+                        Notification::make()
+                            ->title('No se ha podido renovar Instagram')
+                            ->body($e->getMessage())
+                            ->danger()
+                            ->persistent()
+                            ->send();
+                    }
+                }),
+
+            Action::make('instagramTokenStatus')
+                ->label(fn (): string => app(InstagramTokenManager::class)->status()['needs_attention']
+                    ? 'Instagram: requiere atención' : 'Estado Instagram')
+                ->icon('heroicon-o-shield-check')
+                ->color(fn (): string => app(InstagramTokenManager::class)->status()['needs_attention'] ? 'danger' : 'gray')
+                ->modalHeading('Estado del token de Instagram')
+                ->modalDescription(function (): string {
+                    $status = app(InstagramTokenManager::class)->status();
+                    return $status['message']
+                        .($status['expires_at'] ? ' Caducidad registrada: '.$status['expires_at'].'.' : '')
+                        .($status['last_success_at'] ? ' Última renovación: '.$status['last_success_at'].'.' : '');
+                })
+                ->modalSubmitAction(false),
 
             Action::make('refreshDiscordInvite')
                 ->label('Actualizar invitación Discord')

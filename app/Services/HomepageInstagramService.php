@@ -13,7 +13,7 @@ class HomepageInstagramService
     public function latest(int $limit = 3): Collection
     {
         $limit = max(1, min(12, $limit));
-        $token = trim((string) config('services.instagram.access_token'));
+        $token = app(InstagramTokenManager::class)->token();
 
         if ($token === '') {
             return collect();

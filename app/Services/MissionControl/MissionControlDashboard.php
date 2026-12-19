@@ -211,9 +211,8 @@ final class MissionControlDashboard
         $filename = $public['pbo_nombre'];
         $isCampaign = (bool) $activity->campaign?->persistent;
         $campaign = $isCampaign ? ($campaignMap[(int) $activity->campaign_id] ?? null) : null;
-        // Only campaigns explicitly registered in Mission Control use saved-progress launching.
-        // Other web campaigns launch their uploaded activity PBO as normal operations.
-        $isCampaign = $isCampaign && is_array($campaign);
+        // Laravel is authoritative for whether a campaign is persistent.
+        // An unregistered persistent campaign must never fall back to the standard profile.
         $hasPbo = $filename && isset($missionNames[mb_strtolower($filename)]);
         $pboReady = $hasPbo && $public['pbo_sincronizado_windows'];
         // Registered persistent campaigns preserve their special saved-progress launch.
@@ -226,8 +225,9 @@ final class MissionControlDashboard
         $campaignReady = $campaign && ! empty($campaign['pbo_existe']) && ! empty($campaign['progreso']);
         $addonsReady = $addonIds !== [] && $deletedIds === [] && $missing === [];
         $reason = $isCampaign
-            ? (! $campaignReady ? 'Campaña sin PBO o progreso guardado en Mission Control.'
-                : (! $addonsReady ? 'Revisa los addons de esta actividad: falta una selección válida o hay addons sin instalar.' : null))
+            ? (! is_array($campaign) ? 'Campaña persistente no registrada en Mission Control; configura su perfil guardado.'
+                : (! $campaignReady ? 'Campaña sin PBO o progreso guardado en Mission Control.'
+                    : (! $addonsReady ? 'Revisa los addons de esta actividad: falta una selección válida o hay addons sin instalar.' : null)))
             : (! $pboReady ? 'El PBO todavía no está confirmado en Windows.'
                 : (! $addonsReady ? 'Revisa los addons de esta actividad: falta una selección válida o hay addons sin instalar.' : null));
         $dateLabel = $event?->date?->copy()->locale('es')->translatedFormat('D d/m H:i') ?? '';
@@ -340,17 +340,29 @@ final class MissionControlDashboard
         }
         $payload['addons'] = $addonNames;
         if ($activity->campaign?->persistent) {
-            // Fail closed on catalog/API errors; never silently bypass a saved campaign.
-            // A campaign absent from the authoritative Mission Control catalog is
-            // a regular operation, using the activity's synchronized PBO.
-            $registered = collect($this->client->campaigns())->contains(
+            // Fail closed: persistent campaigns must use their dedicated saved profile.
+            // Missing registration cannot silently change the launch to standard operations.
+            $campaign = collect($this->client->campaigns())->first(
                 fn ($row): bool => is_array($row) && isset($row['web_id'])
                     && (int) $row['web_id'] === (int) $activity->campaign_id
             );
-            if ($registered) {
-                $payload['campana'] = ['id' => (int) $activity->campaign_id, 'nombre' => (string) $activity->campaign?->name];
-                return $payload;
+            if (! is_array($campaign)) {
+                throw new MissionControlException(
+                    'Campaña persistente no registrada en Mission Control; configura su perfil guardado.',
+                    'campana_no_registrada'
+                );
             }
+            if (empty($campaign['pbo_existe']) || empty($campaign['progreso'])) {
+                throw new MissionControlException(
+                    'La campaña persistente no tiene PBO o progreso disponible en Mission Control.',
+                    'campana_no_preparada'
+                );
+            }
+            $payload['campana'] = [
+                'id' => (int) $activity->campaign_id,
+                'nombre' => (string) $activity->campaign?->name,
+            ];
+            return $payload;
         }
         $pbo = PublicActivityPbo::forActivity($activity);
         if (! $pbo['pbo_subido'] || ! $pbo['pbo_sincronizado_windows'] || ! $pbo['pbo_nombre']) {

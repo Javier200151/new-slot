@@ -63,3 +63,6 @@ Schedule::command('odin:archivo --aplicar')->everyFiveMinutes()->withoutOverlapp
 
 // Cartography cache uses the same durable Windows archive. Legacy retirement is explicit only.
 Schedule::command('odin:mapas-archivo --aplicar')->everyFiveMinutes()->withoutOverlapping();
+
+// Daily check; manager renews only after 30 days, retries failures on subsequent days.
+Schedule::command('instagram:refresh-token')->dailyAt('04:35')->timezone('Europe/Madrid')->withoutOverlapping();
