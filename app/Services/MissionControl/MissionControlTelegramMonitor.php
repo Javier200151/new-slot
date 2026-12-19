@@ -410,16 +410,18 @@ final class MissionControlTelegramMonitor
                 return [array_merge(['[SIN VERIFICAR] No se pudo consultar la campaña en Windows.'], $addonLines), 'unknown'];
             }
             $found = collect($campaigns)->first(fn ($c) => (int) ($c['web_id'] ?? 0) === (int) $activity->campaign_id);
-            if (! is_array($found)) {
-                return [array_merge(['[FALTA] Campaña no configurada en Mission Control.'], $addonLines), 'missing'];
+            if (is_array($found)) {
+                // Preserve the saved-progress protocol for campaigns registered in Mission Control.
+                $pbo = ! empty($found['pbo_existe']);
+                $progress = ! empty($found['progreso']);
+                $lines = array_merge([
+                    ($pbo ? '[OK]' : '[FALTA]').' PBO de campaña en Windows',
+                    ($progress ? '[OK]' : '[FALTA]').' Progreso de campaña disponible',
+                ], $addonLines);
+                return [$lines, ($pbo && $progress && $addonsReady) ? ($addonUnknown ? 'unknown' : 'ready') : 'missing'];
             }
-            $pbo = ! empty($found['pbo_existe']);
-            $progress = ! empty($found['progreso']);
-            $lines = array_merge([
-                ($pbo ? '[OK]' : '[FALTA]').' PBO de campaña en Windows',
-                ($progress ? '[OK]' : '[FALTA]').' Progreso de campaña disponible',
-            ], $addonLines);
-            return [$lines, ($pbo && $progress && $addonsReady) ? ($addonUnknown ? 'unknown' : 'ready') : 'missing'];
+            // Campaign not registered in Mission Control: validate its activity PBO
+            // exactly as for any other operation, without requiring saved progress.
         }
 
         $meta = PublicActivityPbo::forActivity($activity);
