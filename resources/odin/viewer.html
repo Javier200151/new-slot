@@ -1324,14 +1324,35 @@ function vehicleMotion(pos,bearing,course,nextPos,nextBearing,nextCourse,ratio){
   };
 }
 
+// RPTs may sample each player only every 10-20 seconds. Keep rendering continuously
+// between trustworthy samples instead of hiding players after five seconds.
+// These limits affect the viewer only: metric distances still use recorded positions.
+const ODIN_MOTION_MAX_GAP=65;
+const ODIN_MOTION_LAST_SAMPLE_GRACE=25;
+function canInterpolatePlayer(frame,following,gap){
+  if(!following||gap<=0||gap>ODIN_MOTION_MAX_GAP)return false;
+  const vehicleId=frame.vehicle?.[0]??null;
+  if(vehicleId!==(following.vehicle?.[0]??null))return false;
+  const dx=following.pos[0]-frame.pos[0],dy=following.pos[1]-frame.pos[1];
+  const distance=Math.hypot(dx,dy);
+  // Avoid drawing false travel lines on respawn/teleport or vehicle changes.
+  // Ground units are much slower than aircraft; allow some GPS sample jitter.
+  const maxSpeed=vehicleId===null?15:300;
+  return Number.isFinite(distance)&&distance<=maxSpeed*gap+15;
+}
 function sampleAt(frames,t){
   let lo=0, hi=frames.length;
   while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].stamp<=t) lo=mid+1;else hi=mid;}
-  if(!lo)return null;
+  if(!lo)return null; // Not yet joined the operation.
   const frame=frames[lo-1], following=frames[lo], gap=following?following.stamp-frame.stamp:Infinity;
-  if(t-frame.stamp>5)return {frame,pos:frame.pos,active:false};
-  const next=gap>0&&gap<=5?following:null;
-  const ratio=next?(t-frame.stamp)/gap:0;
+  const age=t-frame.stamp;
+  // During normal telemetry gaps the player remains on the map. A real long
+  // absence or departure is still hidden: do not leave permanent ghost icons.
+  if(age>ODIN_MOTION_LAST_SAMPLE_GRACE&&gap>ODIN_MOTION_MAX_GAP){
+    return {frame,pos:frame.pos,active:false};
+  }
+  const next=canInterpolatePlayer(frame,following,gap)?following:null;
+  const ratio=next?Math.max(0,Math.min(1,age/gap)):0;
   const pos=ratio?frame.pos.map((p,i)=>p+(next.pos[i]-p)*ratio):frame.pos;
   const start=heading(frame.dir);
   const change=next?heading(next.dir)-start:0;

@@ -10,6 +10,10 @@ use InvalidArgumentException;
 final class OdinHelicopterAttribution
 {
     private const BEFORE = 5;
+    // Owner observations may be slightly older than a teammate's near-impact contact.
+    // An observed, uniquely identified hostile helicopter and a spatially corroborated
+    // impact are still required; this is not a wider hit radius.
+    private const OWNER_SIGHT = 8;
     private const AFTER = 12;
     private const REORDER = 3;
     private const DISTANCE = 15;
@@ -141,6 +145,19 @@ final class OdinHelicopterAttribution
                     if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])||$motionNear){
                         $near=true;
                         if($s['observer']===$i['owner'])$hostile=true;
+                    }
+                }
+                // The shooter may have lost visual contact as the helicopter passed other
+                // observers. Permit a recent hostile observation of the SAME contact
+                // from the owner, but only when another observation already places the
+                // missile impact within the original 15 m tolerance.
+                if($near && !$hostile){
+                    foreach($live as $s){
+                        if($s['observer']===$i['owner'] && $s['hostile']
+                            && $s['t']<=$i['t'] && $i['t']-$s['t']<=self::OWNER_SIGHT){
+                            $hostile=true;
+                            break;
+                        }
                     }
                 }
                 // A competing projectile from another player prevents attribution,
