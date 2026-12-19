@@ -81,7 +81,11 @@ class CommunityMetrics extends PublicStatisticsService
         $definition = MetricCatalog::PLAYER[$metric] ?? null;
         if (!$definition || $definition[2] === 'pending') return [];
         $filters = $this->normalized($filters + ['period'=>'all']);
-        $members = DB::table('users')->whereNull('deleted_at')->whereNotNull('promo_id')->pluck('nick','id')->all();
+        $membersQuery = DB::table('users')->whereNull('deleted_at')->whereNotNull('promo_id');
+        if (($filters['status'] ?? 0) > 0) {
+            $membersQuery->where('status_id', $filters['status']);
+        }
+        $members = $membersQuery->pluck('nick','id')->all();
         $values = $definition[2] === 'odin' ? $this->odinValues($metric,$filters) : $this->webValues($metric,$filters);
         $rows = [];
         foreach ($values as $id => $r) {
