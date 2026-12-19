@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 6;
+    public const VERSION = 8;
 
     private static function point(mixed $v): bool
     {
@@ -21,6 +21,7 @@ final class OdinMetricExtractor
     public function extract($stream): array
     {
         $helicopters=new OdinHelicopterAttribution;
+        $antitank=new OdinAtAttribution;
         $players=[];$contacts=[];$blasts=[];$friendly=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
         $finish=function(float $until)use(&$pending,&$players,&$blasts,&$friendly):void{
             foreach($pending as $key=>$p){
@@ -56,6 +57,7 @@ final class OdinMetricExtractor
             if($t<0 || !is_finite($t) || $id<=0)continue;
             $duration=max($duration,$t);
             $helicopters->advance($t);
+            $antitank->advance($t);
             if($t>$maxTime+1){
                 $maxTime=$t;$finish($t);
                 $blasts=array_filter($blasts,fn($b)=>$b['t']>=$t-12);
@@ -64,7 +66,10 @@ final class OdinMetricExtractor
             }
             if($kind==='CONTACTS'){
                 foreach(is_array($a[2]??null)?$a[2]:[] as $c){
-                    if(is_array($c))$helicopters->contact($t,$id,$c);
+                    if(is_array($c)){
+                        $helicopters->contact($t,$id,$c);
+                        $antitank->contact($t,$c);
+                    }
                     if(!is_array($c)||!in_array($c[2]??null,['vehicle','emptyVehicle'],true)||($c[8]??null)!=='hostile'||!self::point($c[3]??null)||($c[4]??false)!==true)continue;
                     $contacts[$id.':'.($c[0]??'')]=['id'=>$id,'t'=>$t,'pos'=>$c[3]];
                 }
@@ -147,29 +152,35 @@ final class OdinMetricExtractor
                 $helicopters->impact($t,$owner,$shot,$a[5]);
             if($owner!==$id||!is_string($shot)||$shot===''||!isset($m['at_launches']))continue;
             $key=$id.':'.$shot;
-            $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'launch'=>false,'resolved'=>false,'hit'=>false];
+            $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'weapon'=>(string)($a[3]??''),'launch'=>false,'resolved'=>false,'hit'=>false];
             if($type==='launch')$s['launch']=true;
-            if($type==='ordnance'&&in_array($category,['atRocket','atMissile'],true)&&self::point($a[5]??null)){
-                $seen=false;$hit=false;
-                foreach($contacts as $c){
-                    if($c['id']!==$id||abs($c['t']-$t)>5)continue;
-                    $d=self::distance($c['pos'],$a[5]);if($d<=100)$seen=true;if($d<=8)$hit=true;
-                }
-                $s['resolved']=$s['resolved']||$seen;$s['hit']=$s['hit']||$hit;
+            // Only ground-weapon endpoints contribute to AT precision. The RPT can
+            // label anti-air FIM-92F missiles as atMissile; they remain eligible for
+            // helicopter attribution above, but must not inflate AT statistics.
+            if($type==='ordnance'&&in_array($category,['atRocket','atMissile'],true)
+                && !OdinAtAttribution::isAntiAir((string)($a[3]??''))
+                && self::point($a[5]??null)){
+                $antitank->impact($t,$owner,$shot,$a[5]);
             }
             unset($s);
             if(count($shots)>100000)throw new InvalidArgumentException('ODIN: demasiados incidentes para un análisis.');
         }
         unset($p,$m,$s);
         $finish(INF);
-        foreach($shots as $s){
+        $atResults=$antitank->finish();
+        foreach($shots as $key=>$s){
             if(isset($s['victim'])){
                 if(isset($players[$s['victim']]['metrics']['friendly_received']))++$players[$s['victim']]['metrics']['friendly_received'];
                 continue;
             }
             if(!$s['launch']||!isset($players[$s['id']]))continue;
             $m=&$players[$s['id']]['metrics'];
-            if(in_array($s['category'],['atRocket','atMissile'],true)){++$m['at_launches'];if($s['resolved'])++$m['at_resolved'];if($s['hit'])++$m['at_hits'];}
+            if(in_array($s['category'],['atRocket','atMissile'],true)
+                && !OdinAtAttribution::isAntiAir($s['weapon'])){
+                ++$m['at_launches'];
+                if($atResults[$key]['resolved']??false)++$m['at_resolved'];
+                if($atResults[$key]['hit']??false)++$m['at_hits'];
+            }
             if($s['category']==='smoke')++$m['smoke'];
             if($s['category']==='frag')++$m['frag'];
             unset($m);

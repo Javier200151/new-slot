@@ -610,7 +610,23 @@ function buildMarkerTracks(rows){
       parts.delete(id);
     }
   }
-  return [...tracks.values()].map(track=>track.sort((a,b)=>a.stamp-b.stamp));
+  // Index state transitions once. A five-hour ODIN V3 replay may contain more
+  // than 70,000 historic marker IDs; searching every one on every frame stalls
+  // both playback and map dragging even though only ~2,000 remain visible.
+  const result=[];
+  const timeline=[];
+  for(const [id,track] of tracks){
+    track.sort((a,b)=>a.stamp-b.stamp);
+    let previous=null;
+    for(const entry of track){
+      timeline.push({id,stamp:entry.stamp,state:entry.state,previous});
+      previous=entry.state;
+    }
+    result.push(track);
+  }
+  timeline.sort((a,b)=>a.stamp-b.stamp);
+  Object.defineProperty(result,'timeline',{value:timeline});
+  return result;
 }
 
 function mapMarkerColor(color){
@@ -1215,6 +1231,11 @@ function countEnemiesSeen(item) {
 
 function choose(recording,sharedLayer){
   session=recording;
+  // recoverRecordedImpacts can append inferred events out of chronological order.
+  // Sorting once lets paint work on a small time window, not the entire replay.
+  session.events.sort((a,b)=>a[0]-b[0]);
+  replayEventsCache.session=null;
+  sidebarStamp=null;
   const world=recording.world.toLowerCase();
   layerChoices.delete(world);
   if(typeof sharedLayer==="string")layerChoices.set(world,sharedLayer);
@@ -2519,12 +2540,35 @@ function drawMapMarkerLabels(labels,w,h){
   ctx.restore();
 }
 
-function drawReplayMapMarkers(tracks,project,scale){
+// Keep only markers alive at the current timestamp. Both forward playback and
+// reverse seeks adjust a cursor; zoom/pan does zero work over old marker rows.
+const markerPlaybackCache=new WeakMap();
+function markersAtTime(tracks,stamp){
+  if(!Array.isArray(tracks.timeline))return tracks.map(track=>mapMarkerAt(track,stamp));
+  let cache=markerPlaybackCache.get(tracks);
+  if(!cache){cache={cursor:0,active:new Map()};markerPlaybackCache.set(tracks,cache);}
+  const timeline=tracks.timeline;
+  while(cache.cursor<timeline.length&&timeline[cache.cursor].stamp<=stamp){
+    const change=timeline[cache.cursor++];
+    if(change.state)cache.active.set(change.id,change.state);
+    else cache.active.delete(change.id);
+  }
+  while(cache.cursor>0&&timeline[cache.cursor-1].stamp>stamp){
+    const change=timeline[--cache.cursor];
+    if(change.previous)cache.active.set(change.id,change.previous);
+    else cache.active.delete(change.id);
+  }
+  return cache.active.values();
+}
+function drawReplayMapMarkers(tracks,project,scale,viewport=null){
   const labels=[];
-  for(const track of tracks){
-    const marker=mapMarkerAt(track,time);
+  for(const marker of markersAtTime(tracks,time)){
     if(!marker||marker.alpha<=0||(selected!==null&&![-1,0,16].includes(marker.channel)&&!marker.viewers.includes(selected)))continue;
     const [x,y]=project(marker.pos);
+    // Off-screen icons do not need canvas paths, labels or halos. Shapes such
+    // as huge rectangles and polylines are retained because they can intersect.
+    if(viewport&&marker.shape==="ICON"&&
+        (x < -100||y < -100||x > viewport[0]+100||y > viewport[1]+100))continue;
     let labelX=x,labelY=y,offset=8;
     const halo=mapMarkerHalo(marker.color);
     ctx.save();
@@ -2567,6 +2611,29 @@ function drawReplayMapMarkers(tracks,project,scale){
   return labels;
 }
 
+const replayEventsCache={session:null,selected:undefined,rows:[]};
+let sidebarStamp=null;
+function selectedReplayEvents(){
+  if(replayEventsCache.session!==session||replayEventsCache.selected!==selected){
+    replayEventsCache.session=session;
+    replayEventsCache.selected=selected;
+    replayEventsCache.rows=selected===null?session.events:session.events.filter(row=>eventAffectsPlayer(row,selected));
+  }
+  return replayEventsCache.rows;
+}
+function eventLowerBound(events,stamp){
+  let lo=0,hi=events.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(events[mid][0]<stamp)lo=mid+1;else hi=mid;}
+  return lo;
+}
+function eventUpperBound(events,stamp){
+  let lo=0,hi=events.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(events[mid][0]<=stamp)lo=mid+1;else hi=mid;}
+  return lo;
+}
+function replayEventsBetween(events,from,to){
+  return events.slice(eventLowerBound(events,from),eventUpperBound(events,to));
+}
 function draw(){
   const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
@@ -2589,10 +2656,13 @@ function draw(){
   const observers=(focus?[focus]:people).filter(([,s])=>s?.active);
   const aware=observers.filter(([,state])=>state.frame.medical?.[0]!=="Inconsciente");
   drawVision(aware,project,scale,w,h,dpr);
-  const markerLabels=drawReplayMapMarkers(session.markerTracks??[],project,scale);
+  const markerLabels=drawReplayMapMarkers(session.markerTracks??[],project,scale,[w,h]);
   const contacts=contactsAt(aware);
-  const events=session.events.filter(row=>eventAffectsPlayer(row,selected));
-  const flashes=playerFlashes(session.events);
+  const events=selectedReplayEvents();
+  // Visual effects need at most one minute of history (smoke); 22,000 combat
+  // events must not be scanned for each animation frame or mouse gesture.
+  const visibleEvents=replayEventsBetween(events,time-60,time);
+  const flashes=playerFlashes(replayEventsBetween(session.events,time-.95,time));
   const crews=new Map();
   for(const [player,state] of people){
     if(!state?.active||!state.frame.vehicle)continue;
@@ -2612,7 +2682,7 @@ function draw(){
     ctx.lineWidth=1;ctx.font="11px system-ui";ctx.fillText(label,x+(isVehicle?27:8),y+4);
   }
   const drawnTraces=new Set();
-  for(const [stamp,,kind,,start,end,meta] of events){
+  for(const [stamp,,kind,,start,end,meta] of visibleEvents){
     if(time<stamp||time>=stamp+2)continue;
     const isTrace=["trace","enemyTrace","friendlyTrace"].includes(kind);
     if(isTrace&&meta){
@@ -2657,7 +2727,7 @@ function draw(){
       left+=ctx.measureText(player.name).width;
     }
   }
-  for(const event of events){
+  for(const event of visibleEvents){
     if((event[2]==="launch"||event[2]==="ordnance")&&Array.isArray(event[6]))drawOrdnance(event,project,scale);
   }
   drawMapMarkerLabels(markerLabels,w,h);
@@ -2677,13 +2747,20 @@ function draw(){
     ["Contactos visibles",visibleCount],
     ["Enemigos vistos en la sesi\u00f3n",session.enemiesSeen]
   ]);
-  const snapshots=session.details.filter(row=>row[1]===selected&&row[0]<=time);
-  const detail=snapshots.reduce((latest,row)=>!latest||row[0]>=latest[0]?row:latest,null);
-  const live=focus?.[1]?.frame;
-  renderGear(live?.gear?.length?live.gear:detail?.[2]);
-  renderMedical(focus?.[0]?.frames??[],detail,live);
-  renderStats(events);
-  renderVehicle(focus?.[1],Boolean(focus));
+  // Detailed DOM panels do not need 30-60 updates per second. Keep marker
+  // motion fluid while updating statistics, medical mannequin and equipment
+  // twice per second (and immediately upon changing selected player).
+  const panelKey=String(selected)+":"+Math.floor(time*2);
+  if(sidebarStamp!==panelKey){
+    sidebarStamp=panelKey;
+    const snapshots=session.details.filter(row=>row[1]===selected&&row[0]<=time);
+    const detail=snapshots.reduce((latest,row)=>!latest||row[0]>=latest[0]?row:latest,null);
+    const live=focus?.[1]?.frame;
+    renderGear(live?.gear?.length?live.gear:detail?.[2]);
+    renderMedical(focus?.[0]?.frames??[],detail,live);
+    renderStats(events);
+    renderVehicle(focus?.[1],Boolean(focus));
+  }
 
   if(eventSelection!==selected)renderEventList(events);
   const vehicleRoles=new Map();
@@ -2755,6 +2832,7 @@ function renderEventList(events){
     jump.onclick=()=>{
       time=stamp;
       playing=false;
+      sidebarStamp=null;
       eventCenter=(kind==="launch"||kind==="ordnance")&&Array.isArray(end)&&end.length>=2
         && end.slice(0,2).every(Number.isFinite)?end:null;
       closePopup($("event-menu"),true);
@@ -3173,7 +3251,7 @@ for(const popup of [$("event-menu"),vehicleMenu,$("map-textures")]){
   });
 }
 mapDialog.addEventListener("close",()=>$("map-textures").querySelector("summary").focus());
-$("seek").oninput=e=>{time=Number(e.target.value);eventCenter=null;draw();};
+$("seek").oninput=e=>{time=Number(e.target.value);eventCenter=null;sidebarStamp=null;draw();};
 $("shot-lines").onclick=()=>{
   showShotLines=!showShotLines;
   $("shot-lines").setAttribute("aria-pressed",String(showShotLines));
@@ -3210,26 +3288,39 @@ function changeZoom(factor,offsetX=0,offsetY=0){
     center[0]+=offsetX*delta;
     center[1]-=offsetY*delta;
   }
-  draw();
+  scheduleMapInteractionDraw();
 }
 $("minus").onclick=()=>changeZoom(1/1.25);
 $("plus").onclick=()=>changeZoom(1.25);
+let mapInteractionRedraw=false;
+function scheduleMapInteractionDraw(){
+  if(mapInteractionRedraw)return;
+  mapInteractionRedraw=true;
+  requestAnimationFrame(()=>{mapInteractionRedraw=false;draw();});
+}
 canvas.addEventListener("wheel",e=>{
   e.preventDefault();
   if(!e.deltaY)return;
   changeZoom(e.deltaY>0?1/1.15:1.15,e.offsetX-canvas.clientWidth/2,e.offsetY-canvas.clientHeight/2);
 },{passive:false});
 canvas.onpointerdown=e=>{if(selected!==null)return;drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);};
-canvas.onpointermove=e=>{if(!drag)return;const scale=mapScale();center[0]-=(e.clientX-drag[0])/scale;center[1]+=(e.clientY-drag[1])/scale;drag=[e.clientX,e.clientY];draw();};
+canvas.onpointermove=e=>{if(!drag)return;const scale=mapScale();center[0]-=(e.clientX-drag[0])/scale;center[1]+=(e.clientY-drag[1])/scale;drag=[e.clientX,e.clientY];scheduleMapInteractionDraw();};
 canvas.onlostpointercapture=()=>{drag=null;};
 new ResizeObserver(()=>{if(session)refit();draw();}).observe(canvas);
+let lastPlaybackPaint=0;
 function tick(now){
   if(playing){
-    time=Math.min(session.duration,time+Math.min(.25,(now-previous)/1000)*Number($("speed").value));
-    if(time>=session.duration)playing=false;
-    draw();
-  }
-  previous=now;
+    // A full-size satellite map and thousands of labels are expensive on CPU.
+    // Thirty visual updates per second remain fluid, and leave the browser free
+    // to respond to wheel/pointer events instead of queueing stale redraws.
+    if(now-lastPlaybackPaint>=1000/30){
+      time=Math.min(session.duration,time+Math.min(.25,(now-previous)/1000)*Number($("speed").value));
+      previous=now;
+      lastPlaybackPaint=now;
+      if(!mapInteractionRedraw)draw();
+      if(time>=session.duration)playing=false;
+    }
+  }else previous=now;
   requestAnimationFrame(tick);
 }
 drawVehicleLegend();
