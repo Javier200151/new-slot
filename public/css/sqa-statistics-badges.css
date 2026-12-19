@@ -24,3 +24,9 @@
 .sqa-profile-favorite{margin:.55rem 0}.sqa-streak-card{padding:.7rem;display:grid;gap:.25rem}.sqa-streak-card strong{font-size:1.35rem;color:#f59e0b}
 @media(max-width:850px){.sqa-stats-quick-groups{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.sqa-stats-quick-groups{grid-template-columns:1fr}.sqa-extra-filters label{flex:1 1 43%}}
+
+/* Larger badges only in the public statistics catalog. */
+.sqa-badge-catalog{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}
+.sqa-badge-catalog .sqa-badge-link{gap:.65rem;min-height:5rem;box-sizing:border-box}
+.sqa-badge-catalog .sqa-badge-icon{width:4rem;height:4rem;font-size:2.5rem!important;box-sizing:border-box}
+@media(max-width:460px){.sqa-badge-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}.sqa-badge-catalog .sqa-badge-link{flex-direction:column;text-align:center;justify-content:center}.sqa-badge-catalog .sqa-badge-link>span{max-width:100%}}
