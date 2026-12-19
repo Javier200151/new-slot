@@ -45,6 +45,54 @@ class CommunityStatisticsTest extends TestCase
         return [$time,$id,'Jugador'.$id,'Alpha',$position,[0,1,0],[],[],[$state,-1,[],[],[],[]],'',[]];
     }
 
+    public function test_walking_uses_realistic_telemetry_intervals_without_extending_medical_windows(): void
+    {
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente',[0,0,0])],
+            ['PLAYER',$this->sample(12,1,'Consciente',[55,0,0])],    // 11 s, +55 m
+            ['PLAYER',$this->sample(24,1,'Consciente',[115,0,0])],   // 12 s, +60 m
+            ['PLAYER',$this->sample(45,1,'Consciente',[150,0,0])],   // 21 s: excluded
+            ['PLAYER',$this->sample(57,1,'Consciente',[156,0,0])],   // 12 s, +6 m
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(121.0,$m['walk_m']);
+        self::assertSame(0,$m['seconds']); // Previous medical/time thresholds unchanged.
+    }
+
+    public function test_new_players_do_not_reset_another_players_walk_or_other_metrics(): void
+    {
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente',[0,0,0])],
+            ['PLAYER',$this->sample(6,1,'Consciente',[30,0,0])],
+            ['PLAYER',$this->sample(7,2,'Consciente',[0,0,0])],
+            ['PLAYER',$this->sample(9,1,'Consciente',[40,0,0])],
+            ['EVENT',[10,1,'death','muerte',[40,0,0],[],['unknown','',0]]],
+            ['PLAYER',$this->sample(13,2,'Consciente',[20,0,0])],
+        ]);
+        self::assertSame(40.0,$r['players'][1]['metrics']['walk_m']);
+        self::assertSame(1,$r['players'][1]['metrics']['deaths']);
+        self::assertSame(20.0,$r['players'][2]['metrics']['walk_m']);
+        self::assertSame(0,$r['players'][2]['metrics']['deaths']);
+    }
+
+    public function test_walking_rejects_vehicle_transitions_excessive_speed_and_unconscious_movement(): void
+    {
+        $vehicle=$this->sample(36,1,'Consciente',[600,0,0]);
+        $vehicle[10]=['vehiculo'];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente',[0,0,0])],
+            ['PLAYER',$this->sample(12,1,'Consciente',[300,0,0])],  // 27 m/s: rejected
+            ['PLAYER',$this->sample(24,1,'Consciente',[360,0,0])],  // +60 m
+            ['PLAYER',$vehicle],                                   // travelling in vehicle
+            ['PLAYER',$this->sample(48,1,'Consciente',[610,0,0])],  // first on-foot sample
+            ['PLAYER',$this->sample(60,1,'Consciente',[670,0,0])],  // +60 m
+            ['PLAYER',$this->sample(72,1,'Inconsciente',[680,0,0])],
+            ['PLAYER',$this->sample(84,1,'Consciente',[690,0,0])],
+            ['PLAYER',$this->sample(96,1,'Consciente',[700,0,0])],  // +10 m
+        ]);
+        self::assertSame(130.0,$r['players'][1]['metrics']['walk_m']);
+    }
+
     public function test_unconsciousness_is_a_transition_not_a_sample_and_explosion_is_estimated(): void
     {
         $r=$this->extract([
@@ -117,6 +165,49 @@ class CommunityStatisticsTest extends TestCase
         ]);
         self::assertSame(3,$r['players'][1]['metrics']['heli_destroyed']);
         self::assertArrayNotHasKey('heli_destroyed',$r['players'][2]['metrics']);
+    }
+
+    public function test_moving_hostile_helicopter_is_attributed_with_bounded_motion_prediction(): void
+    {
+        // Reproduces the timing and coordinates of a real FIM-92F vs Z-10 event:
+        // the missile lands between snapshots of a fast-moving helicopter.
+        $contact=fn($pos,$alive=true)=>['z10','Flex_CUP_PLA_Z10',$alive?'vehicle':'emptyVehicle',
+            $pos,$alive,true,'Helicopter','Z10','hostile'];
+        $launch=['EVENT',[12112.9,2,'launch','FIM-92F',[5052.17,2421.61,27.9133],
+            [5052.17,2421.61,27.9133],['atMissile','white','17-34',2,[],'launcher',[],false,false]]];
+        $impact=fn($pos)=>['EVENT',[12114.7,2,'ordnance','FIM-92F',[5052.17,2421.61,27.9133],
+            $pos,['atMissile','white','17-34',2,[],'launcher',[],false,false]]];
+        $prefix=[
+            ['PLAYER',$this->sample(12110,2,'Consciente')],
+            ['CONTACTS',[12110.2,1,[$contact([5585.4,2350.9,78.8671])]]],
+            ['CONTACTS',[12110.7,2,[$contact([5568.39,2359.83,77.9745])]]],
+            ['CONTACTS',[12111.6,10,[$contact([5544.33,2371.42,76.537])]]],
+            $launch,
+        ];
+        $suffix=[
+            // Three hostile kill events are not three destroyed helicopters.
+            ['EVENT',[12114.7,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['EVENT',[12114.7,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['EVENT',[12114.7,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['CONTACTS',[12116.6,33,[$contact([5366.99,2441.38,44.7493],false)]]],
+            ['PLAYER',$this->sample(12120,2,'Consciente')],
+        ];
+        $match=$this->extract([...$prefix,$impact([5449.32,2407.95,72.2728]),...$suffix]);
+        self::assertSame(1,$match['players'][2]['metrics']['heli_destroyed']);
+
+        // The motion model must not expand the hit radius to unrelated detonations.
+        $miss=$this->extract([...$prefix,$impact([5649.32,2407.95,72.2728]),...$suffix]);
+        self::assertArrayNotHasKey('heli_destroyed',$miss['players'][2]['metrics']);
+
+        // A competing missile on the projected path makes attribution ambiguous.
+        $otherLaunch=['EVENT',[12113,3,'launch','misil',[5000,2400,25],[5000,2400,25],
+            ['aaMissile','white','other-1',3,[],'launcher',[],false,false]]];
+        $otherImpact=['EVENT',[12114.8,3,'ordnance','misil',[5000,2400,25],[5451,2409,72],
+            ['aaMissile','white','other-1',3,[],'launcher',[],false,false]]];
+        $ambiguous=$this->extract([['PLAYER',$this->sample(12110,3,'Consciente')],
+            ...$prefix,$otherLaunch,$impact([5449.32,2407.95,72.2728]),$otherImpact,...$suffix]);
+        self::assertArrayNotHasKey('heli_destroyed',$ambiguous['players'][2]['metrics']);
+        self::assertArrayNotHasKey('heli_destroyed',$ambiguous['players'][3]['metrics']);
     }
 
     public function test_helicopter_destruction_rejects_ambiguous_friendly_preexisting_and_unrelated_wrecks(): void

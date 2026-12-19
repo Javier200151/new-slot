@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 3;
+    public const VERSION = 5;
 
     private static function point(mixed $v): bool
     {
@@ -72,10 +72,13 @@ final class OdinMetricExtractor
             }
             if(!isset($players[$id])){
                 if(count($players)>=1024)throw new InvalidArgumentException('ODIN: demasiados jugadores.');
-                $m=['seconds'=>0,'deaths'=>0];
-                if($cap['bob1']??false)$m+=['friendly_hits'=>0,'friendly_received'=>0,'friendly_kills'=>0,'friendly_deaths'=>0,'friendly_unconscious'=>0];
-                if($cap['ordnance2']??false)$m+=['at_launches'=>0,'at_hits'=>0,'at_resolved'=>0,'smoke'=>0,'frag'=>0,'explosion'=>0];
-                $players[$id]=['names'=>[],'first'=>null,'last'=>null,'pos'=>null,'unconscious'=>null,'episode'=>null,'complete'=>true,'foot'=>false,'wounds_last'=>null,'metrics'=>$m];
+                // Drop references to the previous player's data before creating a new record.
+                // Reusing $m here would overwrite that player's accumulated metrics.
+                unset($p,$m);
+                $initialMetrics=['seconds'=>0,'deaths'=>0];
+                if($cap['bob1']??false)$initialMetrics+=['friendly_hits'=>0,'friendly_received'=>0,'friendly_kills'=>0,'friendly_deaths'=>0,'friendly_unconscious'=>0];
+                if($cap['ordnance2']??false)$initialMetrics+=['at_launches'=>0,'at_hits'=>0,'at_resolved'=>0,'smoke'=>0,'frag'=>0,'explosion'=>0];
+                $players[$id]=['names'=>[],'first'=>null,'last'=>null,'pos'=>null,'unconscious'=>null,'episode'=>null,'complete'=>true,'foot'=>false,'wounds_last'=>null,'metrics'=>$initialMetrics];
             }
             $p=&$players[$id];$m=&$p['metrics'];
             if($kind==='PLAYER'){
@@ -88,11 +91,16 @@ final class OdinMetricExtractor
                 $dt=$p['last']===null?null:$t-$p['last'];
                 if($p['first']===null)$p['first']=$t;
                 if($state!==null)$m+=['unconscious'=>0,'recoveries'=>0,'unconscious_seconds'=>0,'unconscious_max_seconds'=>0,'fall'=>0];
+                // ODIN's PLAYER samples may arrive 11-12 seconds apart. Restrict walking
+                // to consecutive conscious, on-foot positions with bounded speed, but
+                // keep the stricter 8-second window for medical and coverage metrics.
+                if($dt!==null && $dt>0 && $dt<=20 && $p['pos']!==null
+                    && $foot && $p['foot'] && $state===false && $p['unconscious']===false){
+                    $d=self::distance($pos,$p['pos']);
+                    if($d<=$dt*12)$m['walk_m']+=$d;
+                }
                 if($dt!==null && $dt>0 && $dt<=8 && $p['pos']!==null){
                     $m['seconds']+=$dt;
-                    if($foot && $p['foot'] && $state===false && $p['unconscious']===false){
-                        $d=self::distance($pos,$p['pos']);if($d<=$dt*12)$m['walk_m']+=$d;
-                    }
                     if($p['unconscious']===true && $state!==null){
                         $m['unconscious_seconds']+=$dt;
                         if($p['episode']!==null)$m['unconscious_max_seconds']=max($m['unconscious_max_seconds'],$t-$p['episode']);

@@ -33,6 +33,39 @@ final class OdinHelicopterAttribution
         return ($a[0]-$b[0])**2+($a[1]-$b[1])**2+($a[2]-$b[2])**2<=self::DISTANCE**2;
     }
 
+    /**
+     * A moving helicopter can travel far between sparse CONTACTS samples.
+     * Extrapolate only a short, plausible trajectory from two *pre-impact*
+     * hostile observations, keeping the original 15 m 3D hit tolerance.
+     */
+    private static function movingNear(array $live,array $impact): bool
+    {
+        $latest=null;$previous=null;
+        foreach($live as $sample){
+            if(!$sample['hostile']||$sample['t']>$impact['t']||$impact['t']-$sample['t']>self::BEFORE)continue;
+            if($latest===null||$sample['t']>$latest['t']){
+                $previous=$latest;
+                $latest=$sample;
+            }elseif($previous===null||$sample['t']>$previous['t']){
+                $previous=$sample;
+            }
+        }
+        if($latest===null||$previous===null)return false;
+        $dt=$latest['t']-$previous['t'];
+        $lead=$impact['t']-$latest['t'];
+        if($dt<0.3||$dt>3||$lead<0||$lead>4)return false;
+        $travel=sqrt(($latest['pos'][0]-$previous['pos'][0])**2
+            +($latest['pos'][1]-$previous['pos'][1])**2
+            +($latest['pos'][2]-$previous['pos'][2])**2);
+        // Reject stationary/noisy snapshots and implausible velocity spikes.
+        if($travel/$dt<2||$travel/$dt>100)return false;
+        $predicted=[];
+        for($axis=0;$axis<3;++$axis)
+            $predicted[$axis]=$latest['pos'][$axis]
+                +($latest['pos'][$axis]-$previous['pos'][$axis])/$dt*$lead;
+        return self::near($predicted,$impact['pos']);
+    }
+
     public function advance(float $time): void
     {
         if($time<=$this->clock+1)return;
@@ -101,9 +134,11 @@ final class OdinHelicopterAttribution
                     $observer=$s['observer'];
                     if(!isset($latest[$observer])||$s['t']>=$latest[$observer]['t'])$latest[$observer]=$s;
                 }
+                // Keep the original static check; predict only fast-moving contacts.
+                $motionNear=self::movingNear($live,$i);
                 foreach($latest as $s){
                     if(!$s['hostile'])continue;
-                    if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])){
+                    if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])||$motionNear){
                         $near=true;
                         if($s['observer']===$i['owner'])$hostile=true;
                     }
