@@ -23,9 +23,23 @@ final class BadgeService
         return $rows;
     }
 
+    /** The same supported filters as the statistics player ranking, saved per badge. */
+    public static function badgeFilters(StatisticBadge $badge): array
+    {
+        return [
+            'period' => $badge->filter_period ?: 'all',
+            'platform' => (int) $badge->filter_platform,
+            'activity_type' => (int) $badge->filter_activity_type,
+            'map' => (int) $badge->filter_map,
+            'campaign' => (int) $badge->filter_campaign,
+            'status' => (int) $badge->filter_status,
+        ];
+    }
+
     public function ranking(StatisticBadge $badge,array $filters=[]): array
     {
-        return self::choose($this->metrics->playerRows($badge->metric,$filters),$badge->direction,$badge->holder_id,$badge->min_events,$badge->min_samples);
+        // Explicit preview filters override saved configuration; awards use only saved filters.
+        return self::choose($this->metrics->playerRows($badge->metric,array_replace(self::badgeFilters($badge),$filters)),$badge->direction,$badge->holder_id,$badge->min_events,$badge->min_samples);
     }
 
     public function refresh(bool $odinOnly = false): int
@@ -43,10 +57,14 @@ final class BadgeService
         $query=StatisticBadge::query()->where('is_active',true);
         if($odinOnly)$query->whereIn('metric',array_keys(array_filter(MetricCatalog::PLAYER,fn($metric)=>$metric[2]==='odin')));
         foreach($query->get() as $badge){
-            $rows=$cache[$badge->metric]??=$this->metrics->playerRows($badge->metric,['period'=>'all']);
+            $filters=self::badgeFilters($badge);
+            $cacheKey=hash('sha256',json_encode([$badge->metric,$filters],JSON_THROW_ON_ERROR));
+            $rows=$cache[$cacheKey]??=$this->metrics->playerRows($badge->metric,$filters);
             $count+=DB::transaction(function()use($badge,$rows){
                 $fresh=StatisticBadge::query()->whereKey($badge->id)->lockForUpdate()->first();
                 if(!$fresh || !$fresh->is_active || $fresh->metric!==$badge->metric)return 0;
+                // Re-evaluate the edited badge rather than committing a stale ranking.
+                if(self::badgeFilters($fresh)!==self::badgeFilters($badge))return 0;
                 $winner=self::choose($rows,$fresh->direction,$fresh->holder_id,$fresh->min_events,$fresh->min_samples)[0]??null;
                 $id=$winner['id']??null;$value=$winner['total']??null;
                 if($fresh->holder_id==$id && $fresh->holder_value==$value)return 0;

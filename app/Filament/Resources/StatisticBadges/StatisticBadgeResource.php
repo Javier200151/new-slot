@@ -5,6 +5,12 @@ use App\Filament\Resources\StatisticBadges\Pages\CreateStatisticBadge;
 use App\Filament\Resources\StatisticBadges\Pages\EditStatisticBadge;
 use App\Filament\Resources\StatisticBadges\Pages\ListStatisticBadges;
 use App\Models\StatisticBadge;
+use App\Models\Platform;
+use App\Models\ActivityType;
+use App\Models\Map;
+use App\Models\Campaign;
+use App\Models\Status;
+use App\Services\PublicStatisticsService;
 use App\Services\Statistics\MetricCatalog;
 use BackedEnum;
 use UnitEnum;
@@ -44,8 +50,16 @@ class StatisticBadgeResource extends Resource
                 TextInput::make('symbol')->label('Símbolo alternativo')->default('★')->required()->maxLength(20),
                 TextInput::make('display_order')->label('Orden')->numeric()->integer()->minValue(0)->maxValue(10000)->default(0)->required(),
             ])->columns(2),
+            Section::make('Filtros del ranking de jugadores')->description('La insignia se adjudica automáticamente al primer jugador del ranking con estos filtros. En blanco = todos.')->schema([
+                Select::make('filter_period')->label('Periodo')->options(array_diff_key(PublicStatisticsService::PERIODS, ['custom'=>true]))->default('all')->required(),
+                Select::make('filter_platform')->label('Plataforma')->options(fn (): array => Platform::query()->orderBy('name')->pluck('name', 'id')->all())->searchable()->placeholder('Todas'),
+                Select::make('filter_activity_type')->label('Tipo de actividad')->options(fn (): array => ActivityType::query()->orderBy('name')->pluck('name', 'id')->all())->searchable()->placeholder('Todos'),
+                Select::make('filter_map')->label('Mapa')->options(fn (): array => Map::query()->orderBy('name')->pluck('name', 'id')->all())->searchable()->placeholder('Todos'),
+                Select::make('filter_campaign')->label('Campaña')->options(fn (): array => Campaign::query()->orderBy('name')->pluck('name', 'id')->all())->searchable()->placeholder('Todas'),
+                Select::make('filter_status')->label('Estado del miembro')->options(fn (): array => Status::query()->orderBy('name')->pluck('name', 'id')->all())->searchable()->placeholder('Todos'),
+            ])->columns(2),
             Section::make('Criterios históricos')->schema([
-                Select::make('metric')->label('Estadística de jugador')->options(MetricCatalog::playerOptions())->searchable()->required()
+                Select::make('metric')->label('Estadística de jugador (ranking por miembros)')->options(MetricCatalog::playerOptions())->searchable()->required()
                     ->helperText('Las estadísticas sin telemetría todavía no pueden adjudicar una insignia.'),
                 Select::make('direction')->label('Orden')->options(['desc'=>'Gana el valor más alto','asc'=>'Gana el valor más bajo'])->default('desc')->required(),
                 TextInput::make('min_events')->label('Mínimo de operativos / registros de la métrica')->numeric()->integer()->minValue(0)->maxValue(100000)->default(0)->required(),
