@@ -6,17 +6,17 @@ use Tests\TestCase;
 
 class MissionControlOrdinaryCampaignLaunchTest extends TestCase
 {
-    public function test_unregistered_web_campaigns_use_regular_pbo_launch_without_saved_progress(): void
+    public function test_persistent_campaign_never_falls_back_to_standard_profile(): void
     {
         $dashboard = file_get_contents(app_path('Services/MissionControl/MissionControlDashboard.php'));
         $monitor = file_get_contents(app_path('Services/MissionControl/MissionControlTelegramMonitor.php'));
 
-        $this->assertStringContainsString('$isCampaign = $isCampaign && is_array($campaign);', $dashboard);
-        $this->assertStringContainsString('collect($this->client->campaigns())->contains(', $dashboard);
-        $this->assertStringContainsString('if ($registered) {', $dashboard);
+        $this->assertStringContainsString('$isCampaign = (bool) $activity->campaign?->persistent;', $dashboard);
+        $this->assertStringNotContainsString('$isCampaign = $isCampaign && is_array($campaign);', $dashboard);
+        $this->assertStringContainsString("'campana_no_registrada'", $dashboard);
+        $this->assertStringContainsString("\$payload['campana']", $dashboard);
         $this->assertStringContainsString("\$payload['pbo'] = ['nombre' => \$pbo['pbo_nombre']];", $dashboard);
-        $this->assertStringContainsString('if (is_array($found)) {', $monitor);
-        $this->assertStringContainsString('if ($campaigns === null)', $monitor);
-        $this->assertStringNotContainsString('Campaña no configurada en Mission Control.', $monitor);
+        $this->assertStringContainsString('Campaña persistente no registrada en Mission Control', $monitor);
+        $this->assertStringContainsString("], \$addonLines), 'missing'];", $monitor);
     }
 }
