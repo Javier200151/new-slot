@@ -74,7 +74,8 @@ final class OdinPublicationController extends Controller
     public function publicPage(string $token)
     {
         $row = $this->publicRecording($token);
-        return OdinViewer::render(['public' => true, 'title' => $row->title]);
+        return OdinViewer::render(['public' => true, 'title' => $row->title,
+            'odinMode' => \App\Services\Odin\OdinReplayMode::normalize($row->odin_mode ?? null)]);
     }
 
     public function publicContent(string $token)
@@ -83,10 +84,11 @@ final class OdinPublicationController extends Controller
         $disk = Storage::disk('odin');
         $path = 'publications/'.$row->id.'.rpt';
         abort_unless($disk->exists($path), 404);
-        return response()->stream(function () use ($disk, $path): void {
+        return response()->stream(function () use ($disk, $path, $row): void {
             $stream = \App\Services\Odin\OdinRptFile::open($disk->path($path));
             if (! is_resource($stream)) { return; }
-            try { fpassthru($stream); } finally { fclose($stream); }
+            try { \App\Services\Odin\OdinReplayMode::stream($stream, $row->odin_mode ?? null); }
+            finally { fclose($stream); }
         }, 200, [
             'Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store',
             'Referrer-Policy' => 'no-referrer', 'X-Content-Type-Options' => 'nosniff',
@@ -103,7 +105,14 @@ final class OdinPublicationController extends Controller
             ->where(fn ($q) => $q->whereNull('l.expires_at')->orWhere('l.expires_at', '>', now()->utc()->format('Y-m-d H:i:s')))
             ;
         if (\App\Services\Odin\OdinLaunchPolicy::strict()) { $query->where('r.policy_blocked', false); }
-        $row = $query->first(['p.id', 'p.title']);
+        $query->addSelect(['p.id', 'p.title']);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('odin_recordings', 'operation_id')
+            && \Illuminate\Support\Facades\Schema::hasColumn('activities', 'odin_mode')) {
+            $query->selectRaw('(SELECT a.odin_mode FROM events e JOIN activities a ON a.id=e.activity_id WHERE e.id=r.operation_id LIMIT 1) AS odin_mode');
+        } else {
+            $query->selectRaw("'tactical' AS odin_mode");
+        }
+        $row = $query->first();
         abort_unless($row, 404);
         return $row;
     }

@@ -429,15 +429,15 @@ function createRptParser(){
   const found=new Map();
   let skipped=0;
   const vector=v=>Array.isArray(v)&&v.length>=2&&v.every(Number.isFinite);
-  const batches={EVENT:"events",DETAIL:"details",CONTACTS:"contactBatches",MEDICAL:"medicalBatches",VEHICLE:"vehicleBatches"};
+  const batches={EVENT:"events",DETAIL:"details",CONTACTS:"contactBatches",MEDICAL:"medicalBatches",VEHICLE:"vehicleBatches",GLOBAL:"globalBatches"};
   function consume(line){
     // diag_log wraps the message in quotes and doubles its internal quotes.
     const wrapped=/"(ODIN .*)"\s*$/.exec(line);
     const message=wrapped?wrapped[1].replace(/""/g,'"'):line;
-    const record=/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([\d-]+) (.*)$/.exec(message);
+    const record=/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE|GLOBAL) ([\d-]+) (.*)$/.exec(message);
     if(!record) return;
     const [,kind,id,payload]=record;
-    if(!found.has(id)) found.set(id,{id,players:new Map(),duration:0,events:[],details:[],contactBatches:[],medicalBatches:[],vehicleBatches:[],markerRows:[],closed:false,world:"Tanoa",range:300});
+    if(!found.has(id)) found.set(id,{id,players:new Map(),duration:0,events:[],details:[],contactBatches:[],medicalBatches:[],vehicleBatches:[],globalBatches:[],markerRows:[],closed:false,world:"Tanoa",range:300});
     const item=found.get(id);
     if(kind==="START"){
       const [world,range]=payload.match(/^[\w-]+(?: +\d+)?/)?.[0].split(/ +/)??[];
@@ -460,7 +460,9 @@ function createRptParser(){
     if(Object.hasOwn(batches,kind)){
       try{
         const itemData=readArray(payload);
-        if(!Array.isArray(itemData)||!Number.isFinite(itemData[0])||!Number.isFinite(itemData[1])) throw Error();
+        if(!Array.isArray(itemData)||!Number.isFinite(itemData[0])||
+            (kind!=="GLOBAL"&&!Number.isFinite(itemData[1]))||
+            (kind==="GLOBAL"&&!Array.isArray(itemData[1]))) throw Error();
         const destination=kind==="EVENT"&&itemData[2]==="mapMarker"?"markerRows":batches[kind];
         item[destination].push(itemData);
         item.duration=Math.max(item.duration,itemData[0]);
@@ -517,6 +519,8 @@ function createRptParser(){
     delete item.medicalBatches;
     delete item.contactBatches;
     delete item.vehicleBatches;
+    item.globalPlayback=buildGlobalPlayback(item.globalBatches);
+    delete item.globalBatches;
     item.markerTracks=buildMarkerTracks(item.markerRows);
     delete item.markerRows;
     item.recordsWeapons ||= item.events.some(row=>["shot","hit","trace","enemyTrace","friendlyTrace","blueOnBlue"].includes(row[2]));
@@ -526,6 +530,90 @@ function createRptParser(){
   return {usable,skipped};
   }
   return {consume,finish};
+}
+
+// Global ODIN is an independent capture channel. For normal operations it
+// contains every AI and vehicle, including those outside the players' view.
+// Tactical sessions ignore this channel entirely (and Laravel strips it on
+// public downloads). The indexed timeline avoids scanning all historical
+// entities on every animation frame.
+function buildGlobalPlayback(rows){
+  const groups=new Map();
+  const validPos=v=>Array.isArray(v)&&v.length>=2&&v.slice(0,2).every(Number.isFinite);
+  for(const [stamp,batch] of rows){
+    if(!Number.isFinite(stamp)||stamp<0||!Array.isArray(batch))continue;
+    let updates=groups.get(stamp);
+    if(!updates){updates=[];groups.set(stamp,updates);}
+    for(const row of batch){
+      if(!Array.isArray(row)||typeof row[0]!=="string"||!row[0]||
+         !["ai","vehicle","emptyVehicle","removed"].includes(row[2]))continue;
+      if(row[2]!=="removed"&&(!validPos(row[3])||typeof row[1]!=="string"))continue;
+      updates.push(row);
+    }
+  }
+  const timeline=[...groups].sort(([a],[b])=>a-b).map(([stamp,changes])=>({stamp,changes}));
+  const future=new Map(),enemies=new Set();
+  for(let i=timeline.length-1;i>=0;i--){
+    const group=timeline[i];
+    group.changes=group.changes.map(data=>{
+      const id=data[0],node={stamp:group.stamp,data,next:future.get(id)||null};
+      future.set(id,node);
+      if(data[2]==="ai"&&data[8]==="hostile")enemies.add(id);
+      return node;
+    });
+  }
+  const current=new Map(),checkpoints=[];
+  let checkpointAt=0;
+  for(let i=0;i<timeline.length;i++){
+    const group=timeline[i];
+    for(const node of group.changes){
+      if(node.data[2]==="removed")current.delete(node.data[0]);
+      else current.set(node.data[0],node);
+    }
+    if(group.stamp>=checkpointAt){
+      checkpoints.push({stamp:group.stamp,index:i+1,active:new Map(current)});
+      checkpointAt=group.stamp+90;
+    }
+  }
+  return {timeline,checkpoints,enemies:enemies.size,cursor:0,time:-1,active:new Map()};
+}
+function globalContactsAt(playback,t){
+  if(!playback||!playback.timeline.length)return new Map();
+  if(t<playback.time){
+    // Jump directly to a nearby 90-second checkpoint when seeking backward.
+    let lo=0,hi=playback.checkpoints.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(playback.checkpoints[mid].stamp<=t)lo=mid+1;else hi=mid;}
+    const checkpoint=playback.checkpoints[lo-1];
+    playback.active=checkpoint?new Map(checkpoint.active):new Map();
+    playback.cursor=checkpoint?checkpoint.index:0;
+  }
+  while(playback.cursor<playback.timeline.length&&playback.timeline[playback.cursor].stamp<=t){
+    for(const node of playback.timeline[playback.cursor].changes){
+      if(node.data[2]==="removed")playback.active.delete(node.data[0]);
+      else playback.active.set(node.data[0],node);
+    }
+    playback.cursor++;
+  }
+  playback.time=t;
+  const result=new Map();
+  for(const [id,node] of playback.active){
+    const data=node.data,next=node.next;
+    let motion=null;
+    if(next&&next.data[2]!=="removed"&&next.data[1]===data[1]&&
+        next.data[4]===data[4]&&next.stamp>node.stamp&&next.stamp-node.stamp<=12){
+      const dt=next.stamp-node.stamp;
+      const dx=next.data[3][0]-data[3][0],dy=next.data[3][1]-data[3][1];
+      const speedLimit=data[2]==="ai"?18:135;
+      if(Math.hypot(dx,dy)<=dt*speedLimit+5){
+        const ratio=Math.max(0,Math.min(1,(t-node.stamp)/dt));
+        const angle=(a,b)=>a+Math.atan2(Math.sin((b-a)*Math.PI/180),Math.cos((b-a)*Math.PI/180))*180/Math.PI*ratio;
+        motion={pos:data[3].map((v,i)=>v+(next.data[3][i]-v)*ratio),
+          bearing:angle(data[9]||0,next.data[9]||0)};
+      }
+    }
+    result.set(id,{data,stamp:node.stamp,motion});
+  }
+  return result;
 }
 
 function parseRPT(input){
@@ -1231,11 +1319,16 @@ function countEnemiesSeen(item) {
 
 function choose(recording,sharedLayer){
   session=recording;
+  session.odinMode=session.odinMode==="global"&&session.globalPlayback?.timeline.length?"global":"tactical";
   // recoverRecordedImpacts can append inferred events out of chronological order.
   // Sorting once lets paint work on a small time window, not the entire replay.
   session.events.sort((a,b)=>a[0]-b[0]);
   replayEventsCache.session=null;
+  replayDetailsCache.session=null;
+  visionCacheKey=null;
   sidebarStamp=null;
+  controlStamp=null;
+  eventListReset();
   const world=recording.world.toLowerCase();
   layerChoices.delete(world);
   if(typeof sharedLayer==="string")layerChoices.set(world,sharedLayer);
@@ -1387,6 +1480,17 @@ function sampleAt(frames,t){
 function formatTime(t){const seconds=Math.max(0,Math.floor(t));return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(value=>String(value).padStart(2,"0")).join(":");}
 const visionLayer=document.createElement("canvas");
 const visionContext=visionLayer.getContext("2d");
+const visionComposite=document.createElement("canvas");
+const visionCompositeContext=visionComposite.getContext("2d");
+let visionCacheKey=null,visionDotsPattern=null;
+function dottedVisionPattern(){
+  if(visionDotsPattern)return visionDotsPattern;
+  const tile=document.createElement("canvas");tile.width=12;tile.height=12;
+  const pen=tile.getContext("2d");pen.fillStyle="rgba(34,60,77,.23)";
+  pen.fillRect(2,2,1.2,1.2);pen.fillRect(5,8,1.2,1.2);
+  visionDotsPattern=visionContext.createPattern(tile,"repeat");
+  return visionDotsPattern;
+}
 
 function contactKey(contact){
   return contact[0]&&contact[0]!=="0:0"?contact[0]:JSON.stringify([contact[1],contact[3]]);
@@ -1835,7 +1939,21 @@ function decodeMapImage(file){
 }
 
 function drawVision(observers,project,scale,w,h,dpr){
-  if(!observers.length)return;
+  if(!observers.length){visionCacheKey=null;return;}
+  // View cones are approximate telemetry overlays, not moving character icons.
+  // Rebuild at most four times per second while playing, but immediately for
+  // a pan, zoom, selected player or canvas-size change.
+  const anchor=project([0,0]);
+  const key=[session?.id,selected,Math.floor(time*4),canvas.width,canvas.height,
+    Math.round(anchor[0]*2),Math.round(anchor[1]*2),Math.round(scale*100000)].join(":");
+  if(visionCacheKey===key){ctx.drawImage(visionComposite,0,0,w,h);return;}
+  visionCacheKey=key;
+  if(visionComposite.width!==canvas.width||visionComposite.height!==canvas.height){
+    visionComposite.width=canvas.width;visionComposite.height=canvas.height;
+  }
+  const output=visionCompositeContext;
+  output.setTransform(dpr,0,0,dpr,0,0);
+  output.clearRect(0,0,w,h);
   if(visionLayer.width!==canvas.width||visionLayer.height!==canvas.height){
     visionLayer.width=canvas.width;
     visionLayer.height=canvas.height;
@@ -1878,23 +1996,23 @@ function drawVision(observers,project,scale,w,h,dpr){
   layer.fillStyle="rgba(27,76,146,.13)";
   layer.fill(range);
   layer.restore();
-  ctx.drawImage(visionLayer,0,0,w,h);
+  output.drawImage(visionLayer,0,0,w,h);
 
   layer.clearRect(0,0,w,h);
   layer.save();
   layer.clip(range);
   layer.clip(shadow);
   layer.fillStyle="rgba(34,60,77,.23)";
-  for(let y=2;y<h;y+=6){
-    for(let x=2+(y%12?3:0);x<w;x+=6)layer.fillRect(x,y,1.2,1.2);
-  }
+  layer.fillStyle=dottedVisionPattern();
+  layer.fillRect(0,0,w,h);
   layer.restore();
   layer.save();
   layer.globalCompositeOperation="destination-out";
   layer.fillStyle="#000";
   layer.fill(visible);
   layer.restore();
-  ctx.drawImage(visionLayer,0,0,w,h);
+  output.drawImage(visionLayer,0,0,w,h);
+  ctx.drawImage(visionComposite,0,0,w,h);
 }
 
 // Compact silhouettes drawn in map pixels, independently of the terrain scale.
@@ -2560,15 +2678,42 @@ function markersAtTime(tracks,stamp){
   }
   return cache.active.values();
 }
+const markerBoundsCache=new WeakMap();
+function markerWorldBounds(marker){
+  let bounds=markerBoundsCache.get(marker);
+  if(bounds)return bounds;
+  if(marker.shape==="POLYLINE"&&marker.path.length>=4){
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(let i=0;i<marker.path.length;i+=2){
+      const x=marker.path[i],y=marker.path[i+1];
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);
+      minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+    }
+    bounds={minX,minY,maxX,maxY};
+  }else if(marker.shape==="RECTANGLE"||marker.shape==="ELLIPSE"){
+    // Rotated rectangles and ellipses fit inside their circumscribed circle.
+    const radius=Math.hypot(...marker.size);
+    bounds={minX:marker.pos[0]-radius,minY:marker.pos[1]-radius,
+      maxX:marker.pos[0]+radius,maxY:marker.pos[1]+radius};
+  }else bounds={minX:marker.pos[0],minY:marker.pos[1],maxX:marker.pos[0],maxY:marker.pos[1]};
+  markerBoundsCache.set(marker,bounds);
+  return bounds;
+}
+function markerIntersectsViewport(marker,project,viewport){
+  if(!viewport)return true;
+  const bounds=markerWorldBounds(marker);
+  const [left,top]=project([bounds.minX,bounds.maxY]);
+  const [right,bottom]=project([bounds.maxX,bounds.minY]);
+  return right>=-100&&left<=viewport[0]+100&&bottom>=-100&&top<=viewport[1]+100;
+}
 function drawReplayMapMarkers(tracks,project,scale,viewport=null){
   const labels=[];
   for(const marker of markersAtTime(tracks,time)){
     if(!marker||marker.alpha<=0||(selected!==null&&![-1,0,16].includes(marker.channel)&&!marker.viewers.includes(selected)))continue;
+    // Cull all offscreen markers, not only icons. Path bounds are calculated
+    // once per marker revision and cached for future frames/zoom gestures.
+    if(!markerIntersectsViewport(marker,project,viewport))continue;
     const [x,y]=project(marker.pos);
-    // Off-screen icons do not need canvas paths, labels or halos. Shapes such
-    // as huge rectangles and polylines are retained because they can intersect.
-    if(viewport&&marker.shape==="ICON"&&
-        (x < -100||y < -100||x > viewport[0]+100||y > viewport[1]+100))continue;
     let labelX=x,labelY=y,offset=8;
     const halo=mapMarkerHalo(marker.color);
     ctx.save();
@@ -2612,7 +2757,35 @@ function drawReplayMapMarkers(tracks,project,scale,viewport=null){
 }
 
 const replayEventsCache={session:null,selected:undefined,rows:[]};
-let sidebarStamp=null;
+const replayDetailsCache={session:null,selected:undefined,rows:[]};
+let sidebarStamp=null,controlStamp=null;
+function latestDetailAt(stamp){
+  if(replayDetailsCache.session!==session||replayDetailsCache.selected!==selected){
+    replayDetailsCache.session=session;
+    replayDetailsCache.selected=selected;
+    replayDetailsCache.rows=session.details.filter(row=>row[1]===selected).sort((a,b)=>a[0]-b[0]);
+  }
+  const rows=replayDetailsCache.rows;
+  let lo=0,hi=rows.length;
+  while(lo<hi){const mid=(lo+hi)>>1;if(rows[mid][0]<=stamp)lo=mid+1;else hi=mid;}
+  return lo?rows[lo-1]:null;
+}
+function updateRosterRoles(people){
+  const vehicleRoles=new Map();
+  for(const [player,state] of people){
+    const vehicle=state?.active?state.frame.vehicle:null;
+    if(vehicle?.[4]===true)vehicleRoles.set(String(player.id),"Al mando");
+    else if(vehicle?.[8]?.[0]==="gunner")vehicleRoles.set(String(player.id),"Artillero");
+  }
+  for(const button of $("players").querySelectorAll("button")){
+    const pressed=button.dataset.id===String(selected??"all");
+    if(button.getAttribute("aria-pressed")!==String(pressed))button.setAttribute("aria-pressed",String(pressed));
+    const role=vehicleRoles.get(button.dataset.id)||"";
+    const label=button.lastElementChild;
+    if(label.textContent!==role)label.textContent=role;
+    label.hidden=!role;
+  }
+}
 function selectedReplayEvents(){
   if(replayEventsCache.session!==session||replayEventsCache.selected!==selected){
     replayEventsCache.session=session;
@@ -2635,10 +2808,13 @@ function replayEventsBetween(events,from,to){
   return events.slice(eventLowerBound(events,from),eventUpperBound(events,to));
 }
 function draw(){
-  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+  if(mapPreview&&paintMapInteractionPreview())return;
+  // ODIN V3 sessions may have thousands of tactical markers and a full satellite map.
+  // Cap device resolution to keep UI latency predictable on 4K/Retina displays.
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(window.devicePixelRatio||1,1.75);
   if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
   ctx.setTransform(dpr,0,0,dpr,0,0);
-  ctx.imageSmoothingQuality="high";
+  ctx.imageSmoothingQuality="medium";
   ctx.fillStyle="#1a2829";ctx.fillRect(0,0,w,h);
   const people=session?[...session.players.values()].map(p=>[p,sampleAt(p.frames,time)]):[];
   if(session)updateRoster(people);
@@ -2655,9 +2831,10 @@ function draw(){
   if(!session)return;
   const observers=(focus?[focus]:people).filter(([,s])=>s?.active);
   const aware=observers.filter(([,state])=>state.frame.medical?.[0]!=="Inconsciente");
-  drawVision(aware,project,scale,w,h,dpr);
+  const isGlobal=session.odinMode==="global";
+  if(!isGlobal)drawVision(aware,project,scale,w,h,dpr);
   const markerLabels=drawReplayMapMarkers(session.markerTracks??[],project,scale,[w,h]);
-  const contacts=contactsAt(aware);
+  const contacts=isGlobal?globalContactsAt(session.globalPlayback,time):contactsAt(aware);
   const events=selectedReplayEvents();
   // Visual effects need at most one minute of history (smoke); 22,000 combat
   // events must not be scanned for each animation frame or mouse gesture.
@@ -2674,12 +2851,19 @@ function draw(){
     const [id,name,kind,pos,,,nativeType,displayName]=data;
     if(crews.has(id))continue;
     const [x,y]=project(motion?.pos||pos);
-    ctx.fillStyle=ctx.strokeStyle=contactColor(data);ctx.lineWidth=2;
+    if(x < -100 || x > w+100 || y < -100 || y > h+100)continue;
+    // Distinguish friendly vehicles in Global mode without obscuring hostile assets.
+    const tint=isGlobal&&kind!=="ai"&&data[8]==="friendly"?"#51a8ff":contactColor(data);
+    ctx.fillStyle=ctx.strokeStyle=tint;ctx.lineWidth=2;
     if(kind==="ai"){ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.fill();ctx.strokeStyle="#17222c";ctx.lineWidth=1.5;ctx.stroke();}
     const isVehicle=kind==="vehicle"||kind==="emptyVehicle";
     if(isVehicle)drawVehicleMarker(ctx,x,y,vehicleShape(name,nativeType,displayName),ctx.fillStyle,kind==="emptyVehicle",1,motion?.bearing);
     const label=isVehicle&&typeof displayName==="string"&&displayName?displayName:name;
-    ctx.lineWidth=1;ctx.font="11px system-ui";ctx.fillText(label,x+(isVehicle?27:8),y+4);
+    // Large Global battles have hundreds of actors: labels appear only at
+    // useful zoom levels, but all on-screen symbols remain present.
+    if(!isGlobal||isVehicle||scale>=0.65){
+      ctx.lineWidth=1;ctx.font="11px system-ui";ctx.fillText(label,x+(isVehicle?27:8),y+4);
+    }
   }
   const drawnTraces=new Set();
   for(const [stamp,,kind,,start,end,meta] of visibleEvents){
@@ -2735,17 +2919,18 @@ function draw(){
   const mapLabel="N ↑ · "+(mapInfo?.title||session.world);
   ctx.fillStyle="#101717dc";ctx.fillRect(10,10,Math.min(w-20,ctx.measureText(mapLabel).width+16),26);
   ctx.fillStyle="#e6efeb";ctx.fillText(mapLabel,18,27,Math.max(1,w-36));
-  $("selection").textContent=focus?focus[0].name:"Vista global";
+  $("selection").textContent=focus?focus[0].name:(isGlobal?"Vista global · ODIN":"Vista táctica · ODIN");
   const visibleCount=contacts.size;
   const selection=$("selection").parentElement;
   selection.dataset.scope=focus?"player":"global";
   const squad=focus?(focus[1]?.frame.group??focus[0].group):"";
   showSelectionSlot(focus?playerOrbatSlot(focus[0],squad,session.playerSlots,session.players.values()):null);
   const stale=focus&&!focus[1]?.active?"Sin muestra reciente":"";
-  $("details").textContent=[squad,focus?visibleCount+" contactos visibles":"",stale].filter(Boolean).join(" \u00b7 ");
+  $("details").textContent=[squad,focus?visibleCount+(isGlobal?" entidades globales":" contactos visibles"):"",stale].filter(Boolean).join(" \u00b7 ");
   showRows("global-contacts",focus?[]:[
-    ["Contactos visibles",visibleCount],
-    ["Enemigos vistos en la sesi\u00f3n",session.enemiesSeen]
+    [isGlobal?"Entidades registradas":"Contactos visibles",visibleCount],
+    [isGlobal?"Enemigos registrados":"Enemigos vistos en la sesi\u00f3n",
+      isGlobal?session.globalPlayback.enemies:session.enemiesSeen]
   ]);
   // Detailed DOM panels do not need 30-60 updates per second. Keep marker
   // motion fluid while updating statistics, medical mannequin and equipment
@@ -2753,33 +2938,25 @@ function draw(){
   const panelKey=String(selected)+":"+Math.floor(time*2);
   if(sidebarStamp!==panelKey){
     sidebarStamp=panelKey;
-    const snapshots=session.details.filter(row=>row[1]===selected&&row[0]<=time);
-    const detail=snapshots.reduce((latest,row)=>!latest||row[0]>=latest[0]?row:latest,null);
+    const detail=latestDetailAt(time);
     const live=focus?.[1]?.frame;
     renderGear(live?.gear?.length?live.gear:detail?.[2]);
     renderMedical(focus?.[0]?.frames??[],detail,live);
     renderStats(events);
     renderVehicle(focus?.[1],Boolean(focus));
+    updateRosterRoles(people);
   }
 
   if(eventSelection!==selected)renderEventList(events);
-  const vehicleRoles=new Map();
-  for(const [player,state] of people){
-    const vehicle=state?.active?state.frame.vehicle:null;
-    if(vehicle?.[4]===true)vehicleRoles.set(String(player.id),"Al mando");
-    else if(vehicle?.[8]?.[0]==="gunner")vehicleRoles.set(String(player.id),"Artillero");
+  updateEventHighlight(time);
+  // Canvas paint can run 30 times/s, but input widgets don't need that rate.
+  const controlKey=Math.floor(time*10)+":"+Number(playing);
+  if(controlStamp!==controlKey){
+    controlStamp=controlKey;
+    $("clock").value=formatTime(time)+" / "+formatTime(session.duration);
+    $("seek").value=time;
+    $("play").textContent=playing?"Pausar":"Reproducir";
   }
-  for(const button of $("players").querySelectorAll("button")){
-    button.setAttribute("aria-pressed",button.dataset.id===String(selected??"all"));
-    const role=vehicleRoles.get(button.dataset.id)||"";
-    const label=button.lastElementChild;
-    if(label.textContent!==role)label.textContent=role;
-    label.hidden=!role;
-  }
-  for(const event of $("events").querySelectorAll("button"))event.setAttribute("aria-current",Math.abs(Number(event.dataset.stamp)-time)<.15);
-  $("clock").value=formatTime(time)+" / "+formatTime(session.duration);
-  $("seek").value=time;
-  $("play").textContent=playing?"Pausar":"Reproducir";
 }
 
 const eventGroups = {
@@ -2807,6 +2984,71 @@ eventFilters.onchange=()=>{
   draw();
 };
 
+// Only materialize the first slice of a long event history. This keeps menus
+// responsive even on 5+ hour missions with tens of thousands of combat rows.
+// Subsequent slices are appended on demand, so all events remain accessible.
+const ODIN_EVENT_PAGE_SIZE=160;
+let eventListRows=[],eventListRendered=0,eventListButtons=new Map();
+let highlightedEventButtons=[],eventMoreButton=null;
+function eventListReset(){
+  eventListRows=[];eventListRendered=0;eventListButtons=new Map();
+  highlightedEventButtons=[];eventMoreButton=null;
+}
+function updateEventHighlight(stamp){
+  if(!eventListRows.length){
+    for(const button of highlightedEventButtons)button.removeAttribute("aria-current");
+    highlightedEventButtons=[];
+    return;
+  }
+  const previous=new Set(highlightedEventButtons),current=[];
+  const start=eventLowerBound(eventListRows,stamp-.15),end=eventUpperBound(eventListRows,stamp+.15);
+  for(let i=start;i<end;i++){
+    const button=eventListButtons.get(i);
+    if(button){
+      current.push(button);
+      if(!previous.has(button))button.setAttribute("aria-current","true");
+      previous.delete(button);
+    }
+  }
+  for(const button of previous)button.removeAttribute("aria-current");
+  highlightedEventButtons=current;
+}
+function appendEventListChunk(){
+  const list=$("events");
+  if(eventMoreButton){eventMoreButton.remove();eventMoreButton=null;}
+  const fragment=document.createDocumentFragment();
+  const end=Math.min(eventListRendered+ODIN_EVENT_PAGE_SIZE,eventListRows.length);
+  for(let index=eventListRendered;index<end;index++){
+    const [stamp,,kind,label,,point,meta]=eventListRows[index];
+    const jump=document.createElement("button");
+    const clock=document.createElement("time");
+    clock.textContent=formatTime(stamp);
+    jump.type="button";
+    jump.append(clock,ordnanceCaption(kind,label,meta));
+    jump.dataset.stamp=stamp;
+    jump.onclick=()=>{
+      time=stamp;playing=false;sidebarStamp=null;controlStamp=null;
+      eventCenter=(kind==="launch"||kind==="ordnance")&&Array.isArray(point)&&point.length>=2
+        &&point.slice(0,2).every(Number.isFinite)?point:null;
+      closePopup($("event-menu"),true);
+      draw();
+    };
+    fragment.append(jump);
+    eventListButtons.set(index,jump);
+  }
+  eventListRendered=end;
+  if(end<eventListRows.length){
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="more-events";
+    button.textContent="Mostrar más eventos ("+(eventListRows.length-end)+" restantes)";
+    button.onclick=()=>appendEventListChunk();
+    eventMoreButton=button;
+    fragment.append(button);
+  }
+  list.append(fragment);
+  updateEventHighlight(time);
+}
 function renderEventList(events){
   eventSelection=selected;
   const rows=events.filter(([, ,kind,label,,,meta])=>label
@@ -2819,29 +3061,18 @@ function renderEventList(events){
     input.parentElement.hidden=!represented.has(input.value);
     if(input.checked)enabled.add(input.value);
   }
-  const list=$("events"), fragment=document.createDocumentFragment();
+  eventListRows=rows.filter(row=>enabled.has(eventTypes.get(row[2])||"other"))
+    .sort((a,b)=>a[0]-b[0]);
+  eventListRendered=0;eventListButtons=new Map();highlightedEventButtons=[];eventMoreButton=null;
+  const list=$("events");
   list.dataset.empty=rows.length?"Sin eventos con estos filtros.":"Sin eventos en esta vista.";
-  for(const [stamp,,kind,label,,end,meta] of rows.sort((a,b)=>a[0]-b[0])){
-    if(!enabled.has(eventTypes.get(kind)||"other"))continue;
-    const jump=document.createElement("button");
-    const clock=document.createElement("time");
-    clock.textContent=formatTime(stamp);
-    jump.type="button";
-    jump.append(clock,ordnanceCaption(kind,label,meta));
-    jump.dataset.stamp=stamp;
-    jump.onclick=()=>{
-      time=stamp;
-      playing=false;
-      sidebarStamp=null;
-      eventCenter=(kind==="launch"||kind==="ordnance")&&Array.isArray(end)&&end.length>=2
-        && end.slice(0,2).every(Number.isFinite)?end:null;
-      closePopup($("event-menu"),true);
-      draw();
-    };
-    fragment.append(jump);
-  }
-  list.replaceChildren(fragment);
+  list.replaceChildren();
+  appendEventListChunk();
 }
+$("events").addEventListener("scroll",()=>{
+  const list=$("events");
+  if(eventMoreButton && list.scrollTop+list.clientHeight>=list.scrollHeight-120)appendEventListChunk();
+},{passive:true});
 
 let entries=[], importTask=0, openTask=0;
 
@@ -2917,7 +3148,8 @@ function formatWebEntry(record){
     dateStyle:"short",timeStyle:"short",timeZone:"Europe/Madrid"
   }).format(timestamp):"";
   const label=[date,record.title||"Operativo ODIN"].filter(Boolean).join(" · ");
-  const entry={id,contentUrl:contentUrl.href,timestamp,label};
+  const entry={id,contentUrl:contentUrl.href,timestamp,label,
+    odinMode:record.odin_mode==="global"?"global":"tactical"};
   return record.local_archive===true&&location.hostname==="127.0.0.1"
     ?{...entry,archiveId:webId}:{...entry,webId,canShare:record.can_share,hidden:record.visibility==="hidden"};
 }
@@ -2986,6 +3218,7 @@ async function openPublicPage(){
     url.search="";
     const entry={id:recording.id,label:metadata.title||"Grabación · "+recording.world,publicUrl:url.href};
     recording.shareEntry=entry;
+    recording.odinMode=webContext.odinMode==="global"?"global":"tactical";
     entries=[entry];
     updateOperatives(entry);
     choose(recording);
@@ -3024,11 +3257,15 @@ async function openEntry(index,stamp=null){
     const recording=usable.find(item=>item.id===entry.id);
     if(!recording)throw Error("Missing session");
     recording.shareEntry=entry.archiveId?{...entry,file}:entry;
+    // Local file imports are explicitly offline and cannot override web modes.
+    recording.odinMode=entry.webId?entry.odinMode:
+      (recording.globalPlayback?.timeline.length?"global":"tactical");
     if(entry.webId){
       try{
         const meta=await webResponse("/odin/api/v1/partidas/"+encodeURIComponent(entry.webId),{headers:{Accept:"application/json"}});
         const data=await meta.json();
         recording.playerSlots=Array.isArray(data.player_slots)?data.player_slots:[];
+        if(data.odin_mode==="tactical")recording.odinMode="tactical";
       }catch{recording.playerSlots=[];}
     }
     if(task!==openTask)return;
@@ -3282,6 +3519,7 @@ function changeZoom(factor,offsetX=0,offsetY=0){
   const maxZoom=maximumZoom();
   const next=Math.max(.1,Math.min(maxZoom,zoom*factor));
   if (next===zoom)return;
+  beginMapInteractionPreview();
   zoom=next;
   if(selected===null){
     const delta=1/before-1/mapScale();
@@ -3292,11 +3530,36 @@ function changeZoom(factor,offsetX=0,offsetY=0){
 }
 $("minus").onclick=()=>changeZoom(1/1.25);
 $("plus").onclick=()=>changeZoom(1.25);
-let mapInteractionRedraw=false;
+let mapInteractionRedraw=false,mapPreview=null,mapInteractionTimer=null;
+function beginMapInteractionPreview(){
+  if(mapPreview||!session||!canvas.width||!canvas.height||selected!==null)return;
+  const image=document.createElement("canvas");
+  image.width=canvas.width;image.height=canvas.height;
+  image.getContext("2d").drawImage(canvas,0,0);
+  mapPreview={image,center:[...center],scale:mapScale(),width:canvas.clientWidth,height:canvas.clientHeight};
+}
+function paintMapInteractionPreview(){
+  if(!mapPreview)return false;
+  const {image,center:oldCenter,scale:oldScale,width:w,height:h}=mapPreview;
+  if(w!==canvas.clientWidth||h!==canvas.clientHeight||!oldScale)return false;
+  const scale=mapScale(),factor=scale/oldScale;
+  const dx=w/2-w/2*factor+(oldCenter[0]-center[0])*scale;
+  const dy=h/2-h/2*factor+(center[1]-oldCenter[1])*scale;
+  const dpr=canvas.width/w;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.fillStyle="#1a2829";ctx.fillRect(0,0,w,h);
+  ctx.imageSmoothingQuality="medium";
+  ctx.drawImage(image,dx,dy,w*factor,h*factor);
+  return true;
+}
 function scheduleMapInteractionDraw(){
+  clearTimeout(mapInteractionTimer);
+  mapInteractionTimer=setTimeout(()=>{
+    mapInteractionTimer=null;mapPreview=null;draw();
+  },125);
   if(mapInteractionRedraw)return;
   mapInteractionRedraw=true;
-  requestAnimationFrame(()=>{mapInteractionRedraw=false;draw();});
+  requestAnimationFrame(()=>{mapInteractionRedraw=false;if(!paintMapInteractionPreview())draw();});
 }
 canvas.addEventListener("wheel",e=>{
   e.preventDefault();
@@ -3304,7 +3567,7 @@ canvas.addEventListener("wheel",e=>{
   changeZoom(e.deltaY>0?1/1.15:1.15,e.offsetX-canvas.clientWidth/2,e.offsetY-canvas.clientHeight/2);
 },{passive:false});
 canvas.onpointerdown=e=>{if(selected!==null)return;drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId);};
-canvas.onpointermove=e=>{if(!drag)return;const scale=mapScale();center[0]-=(e.clientX-drag[0])/scale;center[1]+=(e.clientY-drag[1])/scale;drag=[e.clientX,e.clientY];scheduleMapInteractionDraw();};
+canvas.onpointermove=e=>{if(!drag)return;beginMapInteractionPreview();const scale=mapScale();center[0]-=(e.clientX-drag[0])/scale;center[1]+=(e.clientY-drag[1])/scale;drag=[e.clientX,e.clientY];scheduleMapInteractionDraw();};
 canvas.onlostpointercapture=()=>{drag=null;};
 new ResizeObserver(()=>{if(session)refit();draw();}).observe(canvas);
 let lastPlaybackPaint=0;

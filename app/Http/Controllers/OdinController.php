@@ -55,8 +55,9 @@ final class OdinController extends Controller
         [$stream, $pending] = app(\App\Services\Odin\OdinArchive::class)->openRevision($row->revision_id);
         if ($pending) { return response()->json(['estado'=>'cargando','mensaje'=>'Cargando archivo desde el dedicado…'],202)->header('Cache-Control','no-store')->header('Retry-After','5'); }
         abort_unless(is_resource($stream),404);
-        return response()->stream(function () use ($stream): void {
-            try { fpassthru($stream); } finally { fclose($stream); }
+        return response()->stream(function () use ($stream, $row): void {
+            try { \App\Services\Odin\OdinReplayMode::stream($stream, $row->odin_mode ?? 'tactical'); }
+            finally { fclose($stream); }
         }, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }
 

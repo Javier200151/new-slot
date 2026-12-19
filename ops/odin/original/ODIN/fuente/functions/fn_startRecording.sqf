@@ -103,6 +103,7 @@ addMissionEventHandler ["EntityKilled", {
     if (ODIN_sessionId == "") exitWith {};
     private _victimId = _victim call ODIN_fnc_playerId;
     private _stamp = diag_tickTime - ODIN_startedAt;
+    if (!isPlayer _victim) then {[_victim] call ODIN_fnc_globalDeath};
     private _attacker = if (_instigator isKindOf "CAManBase") then {_instigator} else {objNull};
     if (isNull _attacker && {_killer isKindOf "CAManBase"}) then {_attacker = _killer};
     if (!isNull _attacker) exitWith {
@@ -236,10 +237,12 @@ if (isNil "CBA_fnc_addEventHandler") then {
                 ODIN_startedAt = diag_tickTime;
                 ODIN_playerIds = createHashMap;
                 ODIN_wounds = createHashMap;
+                ODIN_globalRows = createHashMap;
+                ODIN_globalLastSample = -1;
                 ODIN_mapMarkerSnapshots = createHashMap;
                 ODIN_markerObservations = createHashMap;
                 ODIN_localMarkerNames = createHashMap;
-                private _line = format ["ODIN START %1 %2 850 combat odin2 bob1 combat3 serverOnly1 medical2 ordnance2 vehicle1 flight1 turret1 markers1 size=%3", ODIN_sessionId, worldName, worldSize];
+                private _line = format ["ODIN START %1 %2 850 combat odin2 bob1 combat3 serverOnly1 medical2 ordnance2 vehicle1 flight1 turret1 markers1 global1 size=%3", ODIN_sessionId, worldName, worldSize];
                 if (_launchId isNotEqualTo "") then { _line = _line + " launch_id=" + _launchId };
                 diag_log _line;
                 publicVariable "ODIN_sessionId";
@@ -249,10 +252,15 @@ if (isNil "CBA_fnc_addEventHandler") then {
                 private _markers = allMapMarkers + (keys ODIN_markerObservations);
                 {[_x] call ODIN_fnc_recordMarker} forEach (_markers arrayIntersect _markers);
             };
-            private _candidates = allUnits + allDeadMen + (vehicles select {
+            private _candidates = allUnits + allDeadMen + agents + (vehicles select {
                 _x isKindOf "LandVehicle" || {_x isKindOf "Air"} || {_x isKindOf "Ship"}
             });
             ODIN_candidates = _candidates arrayIntersect _candidates;
+            // Low-overhead global world pass, independent from contacts/visibility.
+            if (ODIN_globalLastSample < 0 || {diag_tickTime - ODIN_globalLastSample >= 3}) then {
+                ODIN_globalLastSample = diag_tickTime;
+                [] call ODIN_fnc_sampleGlobal;
+            };
             private _interval = 2 / count _players;
             {
                 if (ODIN_sessionId isEqualTo "") exitWith {};

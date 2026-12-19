@@ -14,7 +14,7 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$recordPattern = '\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE) ([\d-]+) (.*)$'
+$recordPattern = '\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE|GLOBAL) ([\d-]+) (.*)$'
 $odinUtf8 = New-Object System.Text.UTF8Encoding($false)
 $odinStrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
 $madridTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('Romance Standard Time')

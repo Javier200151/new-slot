@@ -21,6 +21,8 @@ class CfgFunctions
             class launchPolicy {};
             class startRecording {};
             class sample {};
+            class sampleGlobal {};
+            class globalDeath {};
             class recordVehicle {};
             class markerData {};
             class emitMarker {};

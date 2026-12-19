@@ -184,7 +184,20 @@ class ActivityForm
                             ->inline(false)
                             ->label('ODIN')
                             ->default(false)
+                            ->live()
                             ->visible(fn (Get $get): bool => ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))),
+                        Select::make('odin_mode')
+                            ->label('Modo ODIN')
+                            ->options([
+                                'global' => 'Global — todos los enemigos y vehículos',
+                                'tactical' => 'Táctico — solo contactos observados',
+                            ])
+                            ->default('global')
+                            ->required()
+                            ->native(false)
+                            ->columnSpanFull()
+                            ->helperText('Global recomendado en operativos normales. Táctico recomendado para campañas: evita revelar posiciones enemigas que aún no se han descubierto.')
+                            ->visible(fn (Get $get): bool => (bool) $get('odin_enabled')),
                         Toggle::make('respawn')
                             ->inline(false)
                             ->label('Respawn')
