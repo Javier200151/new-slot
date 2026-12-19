@@ -210,6 +210,73 @@ class CommunityStatisticsTest extends TestCase
         self::assertArrayNotHasKey('heli_destroyed',$ambiguous['players'][3]['metrics']);
     }
 
+    public function test_second_pacific_shield_z8l_uses_recent_owner_sighting_and_correlated_nearby_observer(): void
+    {
+        // Real ODIN Z-8L incident at 02:43:32 (FIM-92F, projectile 17-12).
+        // Reyero last sees the SAME hostile helicopter 5.55 s before the impact,
+        // while a teammate sees it within 12 m shortly before destruction.
+        $contact=fn($pos,$alive=true,$relation='hostile')=>
+            ['2:12681','Flex_CUP_PLA_Z8L',$alive?'vehicle':'emptyVehicle',
+                $pos,$alive,$relation==='hostile','Helicopter','Z8L',$relation];
+        $base=[
+            ['PLAYER',$this->sample(9806,2,'Consciente')],
+            ['CONTACTS',[9807.25,2,[$contact([4681.94,3071.19,193.982])]]],
+            ['EVENT',[9810.9,2,'launch','FIM-92F',[5063.98,2891.06,14.6261],
+                [5063.98,2891.06,14.6261],['atMissile','white','17-12',2,[],'launcher',[],false,false]]],
+            ['CONTACTS',[9811.92,27,[$contact([4924.24,3177.61,153.524])]]],
+            ['EVENT',[9812.8,2,'ordnance','FIM-92F',[5063.98,2891.06,14.6261],
+                [4934.38,3182.81,155.01],['atMissile','white','17-12',2,[],'launcher',[],false,false]]],
+            ['EVENT',[9812.8,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['EVENT',[9812.8,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['EVENT',[9812.8,2,'kill','Enemigo eliminado',[],[],'hostile']],
+            ['CONTACTS',[9812.86,30,[$contact([4974.94,3203.9,145.223],false)]]],
+            ['CONTACTS',[9814.08,34,[$contact([5041.9,3239.13,126.098],false)]]],
+            ['PLAYER',$this->sample(9818,2,'Consciente')],
+        ];
+        $r=$this->extract($base);
+        self::assertSame(1,$r['players'][2]['metrics']['heli_destroyed']);
+
+        // A competing near-impact missile prevents attribution to either user.
+        $contested=$base;
+        array_splice($contested,3,0,[
+            ['PLAYER',$this->sample(9810.8,3,'Consciente')],
+            ['EVENT',[9810.95,3,'launch','FIM-92F',[5000,2800,14],[5000,2800,14],
+                ['aaMissile','white','other-z8',3,[],'launcher',[],false,false]]],
+        ]);
+        array_splice($contested,10,0,[
+            ['EVENT',[9812.81,3,'ordnance','FIM-92F',[5000,2800,14],
+                [4935,3183,155],['aaMissile','white','other-z8',3,[],'launcher',[],false,false]]],
+        ]);
+        $conflict=$this->extract($contested);
+        self::assertArrayNotHasKey('heli_destroyed',$conflict['players'][2]['metrics']);
+        self::assertArrayNotHasKey('heli_destroyed',$conflict['players'][3]['metrics']);
+    }
+
+    public function test_nearby_team_sighting_alone_does_not_assign_a_helicopter_kill(): void
+    {
+        $contact=fn($pos,$alive=true,$relation='hostile')=>
+            ['z8-safe','demo',$alive?'vehicle':'emptyVehicle',$pos,$alive,
+                $relation==='hostile','Helicopter','',$relation];
+        $records=[
+            ['PLAYER',$this->sample(1,2,'Consciente')],
+            ['EVENT',[3,2,'launch','misil',[0,0,0],[0,0,0],
+                ['aaMissile','white','unverified',2,[],'launcher',[],false,false]]],
+            ['CONTACTS',[4,27,[$contact([100,0,50])]]],
+            ['EVENT',[5,2,'ordnance','misil',[0,0,0],[100,0,50],
+                ['aaMissile','white','unverified',2,[],'launcher',[],false,false]]],
+            ['CONTACTS',[6,27,[$contact([100,0,50],false)]]],
+            ['PLAYER',$this->sample(9,2,'Consciente')],
+        ];
+        $r=$this->extract($records);
+        self::assertArrayNotHasKey('heli_destroyed',$r['players'][2]['metrics']);
+
+        // Even with the shooter's observation, a far-away impact is unrelated.
+        array_splice($records,1,0,[['CONTACTS',[2,2,[$contact([80,0,50])]]]]);
+        $records[4][1][5]=[300,0,50];
+        $far=$this->extract($records);
+        self::assertArrayNotHasKey('heli_destroyed',$far['players'][2]['metrics']);
+    }
+
     public function test_helicopter_destruction_rejects_ambiguous_friendly_preexisting_and_unrelated_wrecks(): void
     {
         $launch=fn($t,$shot,$id=1)=>['EVENT',[$t,$id,'launch','cohete',[0,0,0],[0,0,0],['rocket','white',$shot,$id,[],'rocket',[],false,false]]];
