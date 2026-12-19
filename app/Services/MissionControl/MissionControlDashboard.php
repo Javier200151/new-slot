@@ -213,6 +213,11 @@ final class MissionControlDashboard
         $campaign = $isCampaign ? ($campaignMap[(int) $activity->campaign_id] ?? null) : null;
         $hasPbo = $filename && isset($missionNames[mb_strtolower($filename)]);
         $pboReady = $hasPbo && $public['pbo_sincronizado_windows'];
+        // Campaigns are launched through Mission Control's persistent campaign profile.
+        // The activity PBO can already be verified in Windows before Mission Control
+        // reports a campaign-specific PBO; show that fact without bypassing the
+        // separate campaign launch requirements (saved progress + campaign PBO).
+        $campaignPboReady = (bool) ($campaign['pbo_existe'] ?? false) || (bool) $pboReady;
         $addonIds = ActivityAddons::ids($activity);
         $addonNames = ActivityAddons::names($activity);
         $deletedIds = ActivityAddons::missingIds($activity);
@@ -250,7 +255,7 @@ final class MissionControlDashboard
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
             'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',
             'sync' => $isCampaign ? ($campaignReady && $addonsReady ? 'ok' : 'missing') : ($pboReady && $addonsReady ? 'ok' : ($pboReady ? 'partial' : 'missing')),
-            'pboReady' => (bool) ($isCampaign ? ($campaign['pbo_existe'] ?? false) : $pboReady),
+            'pboReady' => $isCampaign ? $campaignPboReady : (bool) $pboReady,
             'launchable' => $this->isOperation($activity) && $addonsReady && ($isCampaign ? (bool) $campaignReady : (bool) $pboReady),
             'reason' => $reason,
             'webLink' => $event ? route('events.show', ['event' => $event->id]) : null,
