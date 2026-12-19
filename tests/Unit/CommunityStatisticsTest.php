@@ -132,6 +132,114 @@ class CommunityStatisticsTest extends TestCase
         self::assertSame(1,$m['at_hits']);
     }
 
+    public function test_antitank_uses_other_observers_ground_contacts_and_deduplicates_projectiles(): void
+    {
+        $armour=['ztl11','Flex_CUP_PLA_O_ZTL11','vehicle',[100,0,0],true,true,'WheeledAPC','ZTL11','hostile'];
+        $meta=['atRocket','white','at-01',1,[],'launcher',[],false,false];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente')],
+            // The shooter need not personally see the enemy APC.
+            ['CONTACTS',[2,2,[$armour]]],
+            ['EVENT',[3,1,'launch','M136 HEAT',[0,0,0],[0,0,0],$meta]],
+            ['EVENT',[4,1,'ordnance','M136 HEAT',[0,0,0],[103,0,0],$meta]],
+            ['EVENT',[4,1,'ordnance','M136 HEAT',[0,0,0],[103,0,0],$meta]],
+            ['PLAYER',$this->sample(8,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(1,$m['at_launches']);
+        self::assertSame(1,$m['at_resolved']);
+        self::assertSame(1,$m['at_hits']);
+    }
+
+    public function test_antitank_pacific_shield_empty_ztl_requires_hostile_history_crew_and_stability(): void
+    {
+        // Real pattern: the ZTL-11 is last seen occupied and hostile ~10 minutes
+        // earlier; after three rockets the same ID is found empty and stationary
+        // by different squad members, with hostile crew around the vehicle.
+        $hostile=['ztl11','Flex_CUP_PLA_O_ZTL11','vehicle',[50,0,0],true,true,'WheeledAPC','ZTL11','hostile'];
+        $empty=['ztl11','Flex_CUP_PLA_O_ZTL11','emptyVehicle',[100,0,0],true,false,'WheeledAPC','ZTL11','unknown'];
+        $crew=['crew-1','Flex_CUP_PLA_crew','ai',[105,0,0],true,true,'','','hostile'];
+        $base=[
+            ['PLAYER',$this->sample(1,1,'Consciente')],
+            ['PLAYER',$this->sample(1,2,'Consciente')],
+            ['CONTACTS',[10,3,[$hostile]]],
+            ['CONTACTS',[100,4,[$crew]]],
+            ['EVENT',[101,1,'launch','M136 HEAT',[0,0,0],[0,0,0],['atRocket','white','at-ztl',1,[],'launcher',[],false,false]]],
+            ['EVENT',[102,1,'ordnance','M136 HEAT',[0,0,0],[103,0,0],['atRocket','white','at-ztl',1,[],'launcher',[],false,false]]],
+            ['CONTACTS',[120,2,[$empty]]],
+            ['CONTACTS',[160,4,[$empty]]],
+            ['PLAYER',$this->sample(170,1,'Consciente')],
+        ];
+        $r=$this->extract($base);
+        self::assertSame(1,$r['players'][1]['metrics']['at_launches']);
+        self::assertSame(1,$r['players'][1]['metrics']['at_resolved']);
+        self::assertSame(1,$r['players'][1]['metrics']['at_hits']);
+
+        $withoutCrew=$base;
+        array_splice($withoutCrew,3,1);
+        $r=$this->extract($withoutCrew);
+        self::assertSame(0,$r['players'][1]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][1]['metrics']['at_hits']);
+
+        $withoutEnemyHistory=$base;
+        array_splice($withoutEnemyHistory,2,1);
+        $r=$this->extract($withoutEnemyHistory);
+        self::assertSame(0,$r['players'][1]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][1]['metrics']['at_hits']);
+
+        $withoutStablePosition=$base;
+        $withoutStablePosition[7][1][2][0][3]=[135,0,0];
+        $r=$this->extract($withoutStablePosition);
+        self::assertSame(0,$r['players'][1]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][1]['metrics']['at_hits']);
+    }
+
+    public function test_antitank_nearby_miss_does_not_count_hit_and_ignores_aircraft_or_friendly_targets(): void
+    {
+        $ground=['enemy-armour','enemy-armour','vehicle',[100,0,0],true,true,'Tank','','hostile'];
+        $friendly=['friendly-armour','friendly-armour','vehicle',[200,0,0],true,false,'Tank','','friendly'];
+        $air=['enemy-plane','plane','vehicle',[300,0,0],true,true,'Plane','','hostile'];
+        $launch=fn($id,$pos)=>['EVENT',[3,$id,'launch','M136 HEAT',[0,0,0],[0,0,0],['atRocket','white','at-'.$id,$id,[],'launcher',[],false,false]]];
+        $impact=fn($id,$pos)=>['EVENT',[4,$id,'ordnance','M136 HEAT',[0,0,0],$pos,['atRocket','white','at-'.$id,$id,[],'launcher',[],false,false]]];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente')],
+            ['PLAYER',$this->sample(1,2,'Consciente')],
+            ['PLAYER',$this->sample(1,3,'Consciente')],
+            ['CONTACTS',[2,4,[$ground,$friendly,$air]]],
+            $launch(1,[0,0,0]),$launch(2,[0,0,0]),$launch(3,[0,0,0]),
+            $impact(1,[125,0,0]), // 25 m from real armour: nearby, not a hit.
+            $impact(2,[200,0,0]), // Friendly tank.
+            $impact(3,[300,0,0]), // Enemy aircraft, not ground armour.
+        ]);
+        self::assertSame(1,$r['players'][1]['metrics']['at_launches']);
+        self::assertSame(1,$r['players'][1]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][1]['metrics']['at_hits']);
+        self::assertSame(0,$r['players'][2]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][2]['metrics']['at_hits']);
+        self::assertSame(0,$r['players'][3]['metrics']['at_resolved']);
+        self::assertSame(0,$r['players'][3]['metrics']['at_hits']);
+    }
+
+    public function test_fim_92f_anti_air_remains_eligible_for_helicopter_but_not_at_statistics(): void
+    {
+        $meta=['atMissile','white','aa-1',1,[],'launcher',[],false,false];
+        $heli=['heli-1','Helicopter','vehicle',[100,0,50],true,true,'Helicopter','','hostile'];
+        $destroyed=['heli-1','Helicopter','emptyVehicle',[100,0,50],false,false,'Helicopter','','unknown'];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente')],
+            ['EVENT',[2,1,'launch','FIM-92F',[0,0,0],[0,0,0],$meta]],
+            ['CONTACTS',[3,1,[$heli]]],
+            ['EVENT',[4,1,'ordnance','FIM-92F',[0,0,0],[100,0,50],$meta]],
+            ['CONTACTS',[5,2,[$destroyed]]],
+            ['PLAYER',$this->sample(8,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(0,$m['at_launches']);
+        self::assertSame(0,$m['at_hits']);
+        self::assertSame(0,$m['at_resolved']);
+        self::assertSame(1,$m['heli_destroyed']);
+    }
+
     public function test_helicopter_destruction_uses_any_missile_type_and_deduplicates_wrecks(): void
     {
         $launch=fn($t,$shot,$cat,$id=1)=>['EVENT',[$t,$id,'launch','misil',[0,0,0],[0,0,0],[$cat,'white',$shot,$id,[],'rocket',[],false,false]]];
@@ -250,6 +358,59 @@ class CommunityStatisticsTest extends TestCase
         $conflict=$this->extract($contested);
         self::assertArrayNotHasKey('heli_destroyed',$conflict['players'][2]['metrics']);
         self::assertArrayNotHasKey('heli_destroyed',$conflict['players'][3]['metrics']);
+    }
+
+    public function test_third_pacific_shield_z8l_uses_a_tightly_timed_swept_path(): void
+    {
+        // 02:54:08, Z-8L 2:12791 and Reyero FIM-92F 17-33 from the real RPT.
+        // The owner did not personally observe this helicopter in the final
+        // eight seconds, but independent CONTACTS observations bracket the hit.
+        $contact=fn($pos,$alive=true,$relation='hostile')=>
+            ['2:12791','Flex_CUP_PLA_Z8L',$alive?'vehicle':'emptyVehicle',
+                $pos,$alive,$relation==='hostile','Helicopter','Z8L',$relation];
+        $launch=['EVENT',[10445.5,2,'launch','FIM-92F',[5042.78,2849.95,15.8421],
+            [5042.78,2849.95,15.8421],['atMissile','white','17-33',2,[],'launcher',[],false,false]]];
+        $impact=fn($pos,$shot='17-33',$owner=2)=>['EVENT',[10448.0,$owner,'ordnance','FIM-92F',
+            [5042.78,2849.95,15.8421],$pos,
+            ['atMissile','white',$shot,$owner,[],'launcher',[],false,false]]];
+        $prefix=[
+            ['PLAYER',$this->sample(10435,2,'Consciente')],
+            ['CONTACTS',[10441.6,42,[$contact([5087.76,3309.39,127.255])]]],
+            ['CONTACTS',[10445.2,1,[$contact([4884.25,3299.75,252.812])]]],
+            $launch,
+        ];
+        $suffix=[
+            ['CONTACTS',[10448.3,18,[$contact([4772.66,3294.64,308.981],false,'unknown')]]],
+            ['CONTACTS',[10450.7,28,[$contact([4708.28,3292.66,331.175],false,'unknown')]]],
+            ['PLAYER',$this->sample(10455,2,'Consciente')],
+        ];
+        $confirmed=$this->extract([...$prefix,$impact([4805.24,3294.87,294.825]),...$suffix]);
+        self::assertSame(1,$confirmed['players'][2]['metrics']['heli_destroyed']);
+
+        // Neither the 15 m 3D corridor nor the 1 s timing allowance is
+        // equivalent to a broad blast radius around a helicopter wreck.
+        $miss=$this->extract([...$prefix,$impact([4805.24,3364.87,294.825]),...$suffix]);
+        self::assertArrayNotHasKey('heli_destroyed',$miss['players'][2]['metrics']);
+
+        // A second credible impact across the same observed route makes the
+        // authorship ambiguous, so neither player receives a helicopter kill.
+        $contested=$this->extract([
+            ['PLAYER',$this->sample(10435,3,'Consciente')],
+            ...$prefix,
+            ['EVENT',[10445.6,3,'launch','FIM-92F',[5040,2850,16],[5040,2850,16],
+                ['aaMissile','white','competitor-1',3,[],'launcher',[],false,false]]],
+            $impact([4805.24,3294.87,294.825]),
+            $impact([4804,3295,295],'competitor-1',3),
+            ...$suffix,
+        ]);
+        self::assertArrayNotHasKey('heli_destroyed',$contested['players'][2]['metrics']);
+        self::assertArrayNotHasKey('heli_destroyed',$contested['players'][3]['metrics']);
+
+        // A predicted path is not a recorded launch: never credit impacts only.
+        $noLaunch=$prefix;
+        array_pop($noLaunch);
+        $noLaunch=$this->extract([...$noLaunch,$impact([4805.24,3294.87,294.825]),...$suffix]);
+        self::assertArrayNotHasKey('heli_destroyed',$noLaunch['players'][2]['metrics']);
     }
 
     public function test_nearby_team_sighting_alone_does_not_assign_a_helicopter_kill(): void

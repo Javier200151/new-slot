@@ -70,6 +70,34 @@ final class OdinHelicopterAttribution
         return self::near($predicted,$impact['pos']);
     }
 
+    /**
+     * A helicopter may move several dozen metres between the last live CONTACT
+     * and the first destroyed CONTACT. Check whether an observed projectile
+     * intersects the 3D swept segment while the timestamps agree (<= 1 s).
+     * This is NOT a blanket expansion of the 15 m hit radius. It uses actual
+     * live/dead positions of the same unique hostile helicopter ID.
+     */
+    private static function sweptNear(array $live,array $dead,array $impact): bool
+    {
+        if($dead['t']<$impact['t'] || $dead['t']-$impact['t']>self::AFTER)return false;
+        $latest=null;
+        foreach($live as $sample){
+            if(!$sample['hostile']||$sample['t']>$impact['t']||$impact['t']-$sample['t']>self::BEFORE)continue;
+            if($latest===null||$sample['t']>$latest['t'])$latest=$sample;
+        }
+        if($latest===null)return false;
+        $dt=$dead['t']-$latest['t'];
+        if($dt<0.2||$dt>6)return false;
+        $start=$latest['pos'];$end=$dead['pos'];$pos=$impact['pos'];
+        $dx=$end[0]-$start[0];$dy=$end[1]-$start[1];$dz=$end[2]-$start[2];
+        $length2=$dx*$dx+$dy*$dy+$dz*$dz;
+        if($length2<=0 || sqrt($length2)/$dt>100)return false;
+        $ratio=max(0,min(1,(($pos[0]-$start[0])*$dx+($pos[1]-$start[1])*$dy+($pos[2]-$start[2])*$dz)/$length2));
+        if(abs($latest['t']+$ratio*$dt-$impact['t'])>1)return false;
+        $projected=[$start[0]+$ratio*$dx,$start[1]+$ratio*$dy,$start[2]+$ratio*$dz];
+        return self::near($projected,$pos);
+    }
+
     public function advance(float $time): void
     {
         if($time<=$this->clock+1)return;
@@ -140,9 +168,10 @@ final class OdinHelicopterAttribution
                 }
                 // Keep the original static check; predict only fast-moving contacts.
                 $motionNear=self::movingNear($live,$i);
+                $sweptNear=self::sweptNear($live,$d,$i);
                 foreach($latest as $s){
                     if(!$s['hostile'])continue;
-                    if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])||$motionNear){
+                    if(self::near($s['pos'],$i['pos'])||self::near($d['pos'],$i['pos'])||$motionNear||$sweptNear){
                         $near=true;
                         if($s['observer']===$i['owner'])$hostile=true;
                     }
@@ -160,6 +189,11 @@ final class OdinHelicopterAttribution
                         }
                     }
                 }
+                // This higher-confidence geometry supports impact attribution even
+                // if the launcher never personally observed the helicopter. Other
+                // observers must have seen the SAME helicopter alive and hostile.
+                // The extractor independently requires a real matching launch.
+                if($near && $sweptNear)$hostile=true;
                 // A competing projectile from another player prevents attribution,
                 // even if that shooter had no own hostile sighting.
                 if($near)$owners[$i['owner']][$i['key']]=$hostile;
