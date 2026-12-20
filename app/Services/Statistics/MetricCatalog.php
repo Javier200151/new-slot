@@ -12,6 +12,7 @@ final class MetricCatalog
         'urgent_withdrawals' => ['Desapuntes en las últimas dos horas', '', 'web'],
         'withdrawal_rate' => ['Porcentaje de desapuntes', '%', 'web'],
         'slot_moves' => ['Cambios de slot', '', 'web'],
+        'last_minute_signups' => ['Inscripciones de última hora (±30 min)', '', 'web'],
         'current_streak' => ['Racha actual de martes y viernes', '', 'web'],
         'best_streak' => ['Récord de racha de martes y viernes', '', 'web'],
         'edited_missions' => ['Misiones distintas editadas', '', 'web'],
@@ -56,6 +57,7 @@ final class MetricCatalog
 
     public const GENERAL = [
         'addons' => 'Addons más utilizados',
+        'addons_unused' => 'Addons no utilizados (0 usos)',
         'maps' => 'Mapas más utilizados',
         'courses' => 'Cursos impartidos',
         'courses_month' => 'Cursos por mes',
