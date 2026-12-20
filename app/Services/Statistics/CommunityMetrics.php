@@ -96,6 +96,26 @@ class CommunityMetrics extends PublicStatisticsService
         return $rows;
     }
 
+    /** Check whether a self-registration falls in the inclusive 60-minute window. */
+    public static function isLastMinuteSignup(string $eventDate, string $createdAt): bool
+    {
+        $start = CarbonImmutable::parse($eventDate, 'Europe/Madrid');
+        $when = CarbonImmutable::parse($createdAt, config('app.timezone'))->setTimezone('Europe/Madrid');
+
+        return $when->greaterThanOrEqualTo($start->subMinutes(30))
+            && $when->lessThanOrEqualTo($start->addMinutes(30));
+    }
+
+    /** Keep the full addon catalogue, including names with no qualifying use. */
+    public static function addonCountsIncludingUnused(array $names, array $counts): array
+    {
+        $rows = [];
+        foreach ($names as $name) {
+            $rows[(string) $name] = (int) ($counts[(string) $name] ?? 0);
+        }
+        return $rows;
+    }
+
     private function webValues(string $metric, array $filters): array
     {
         $events = $this->completed($filters);
@@ -113,6 +133,29 @@ class CommunityMetrics extends PublicStatisticsService
             $rows = [];
             foreach (self::streaks($days) as $id => $s) $rows[$id] = [$s[$metric==='current_streak'?'current':'best'],count($counts[$id]??[])];
             return $rows;
+        }
+        if ($metric === 'last_minute_signups') {
+            // An actual self-assignment, not an admin assignment or an ORBAT slot move.
+            // Count a player/event just once even if multiple valid records exist.
+            $q = (clone $ops)->join('event_slot_history as h', 'h.event_id', '=', 'e.id')
+                ->where('h.action', 'assigned')
+                ->whereNotNull('h.user_id')
+                ->whereNotNull('h.to_slot_key')
+                ->whereNull('h.from_slot_key')
+                ->whereColumn('h.changed_by_user_id', 'h.user_id')
+                ->select('e.id as event_id', 'e.date', 'h.user_id', 'h.created_at');
+            $counted = [];
+            foreach ($q->cursor() as $row) {
+                if (self::isLastMinuteSignup((string) $row->date, (string) $row->created_at)) {
+                    $counted[(int) $row->user_id][(int) $row->event_id] = true;
+                }
+            }
+            $result = [];
+            foreach ($counted as $uid => $eventsForUser) {
+                $n = count($eventsForUser);
+                $result[$uid] = [$n, $n, $n];
+            }
+            return $result;
         }
         if ($metric === 'edited_missions') {
             return $ops->whereNotNull('a.editor_id')
@@ -240,11 +283,31 @@ class CommunityMetrics extends PublicStatisticsService
         $events=$this->completed($filters);$rows=[];
         switch($metric) {
             case 'addons':
-                $names=DB::table('addons')->pluck('name','id')->all();
+                $names = DB::table('addons')->pluck('name', 'id')->all();
+                $counts = [];
                 foreach ($events->select('a.addons')->cursor() as $e) {
-                    $ids=json_decode($e->addons??'{}',true)['addon_ids']??[];
-                    if(!is_array($ids))continue;
-                    foreach(array_unique(array_filter($ids,'is_scalar')) as $id) if(isset($names[$id])) $rows[$names[$id]]=($rows[$names[$id]]??0)+1;
+                    $ids = json_decode($e->addons ?? '{}', true)['addon_ids'] ?? [];
+                    if (!is_array($ids)) continue;
+                    foreach (array_unique(array_filter($ids, 'is_scalar')) as $id) {
+                        if (isset($names[$id])) {
+                            $counts[$names[$id]] = ($counts[$names[$id]] ?? 0) + 1;
+                        }
+                    }
+                }
+                $rows = self::addonCountsIncludingUnused($names, $counts);
+                break;
+            case 'addons_unused':
+                $names = DB::table('addons')->pluck('name', 'id')->all();
+                $used = [];
+                foreach ($events->select('a.addons')->cursor() as $e) {
+                    $ids = json_decode($e->addons ?? '{}', true)['addon_ids'] ?? [];
+                    if (!is_array($ids)) continue;
+                    foreach (array_unique(array_filter($ids, 'is_scalar')) as $id) {
+                        if (isset($names[$id])) $used[(string) $names[$id]] = true;
+                    }
+                }
+                foreach ($names as $name) {
+                    if (!isset($used[(string) $name])) $rows[(string) $name] = 0;
                 }
                 break;
             case 'maps':
