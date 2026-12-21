@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 9;
+    public const VERSION = 10;
 
     private static function point(mixed $v): bool
     {
@@ -210,9 +210,13 @@ final class OdinMetricExtractor
                         $kind=$globalResult['kind'];
                         $hitMetric=$kind==='ship'?'at_ship_hits':'at_vehicle_hits';
                         $m[$hitMetric]=($m[$hitMetric]??0)+1;
+                        if($globalResult['ground_aircraft']??false)
+                            $m['at_ground_aircraft_hits']=($m['at_ground_aircraft_hits']??0)+1;
                         if($globalResult['destroyed']??false){
                             $killMetric=$kind==='ship'?'at_ship_destroyed':'at_vehicle_destroyed';
                             $m[$killMetric]=($m[$killMetric]??0)+1;
+                            if($globalResult['ground_aircraft']??false)
+                                $m['at_ground_aircraft_destroyed']=($m['at_ground_aircraft_destroyed']??0)+1;
                         }
                     }else $m['at_misses']=($m['at_misses']??0)+1;
                 }elseif(!$hasGlobalTelemetry){
@@ -225,12 +229,16 @@ final class OdinMetricExtractor
                     $m['aa_resolved']=($m['aa_resolved']??0)+1;
                     if($globalResult['hit']??false) {
                         $m['aa_hits']=($m['aa_hits']??0)+1;
-                        $m['heli_hits']=($m['heli_hits']??0)+1;
+                        $m['heli_hits']=($m['heli_hits']??0)+1; // Historical key now means ANY airborne aircraft.
+                        if(($globalResult['kind']??'')==='plane')
+                            $m['plane_hits']=($m['plane_hits']??0)+1;
                         if(($globalResult['destroyed']??false) && ($globalResult['hostile']??false)){
                             $heli=$globalResult['target'];
                             if(!isset($creditedHelicopters[$heli])) {
                                 $creditedHelicopters[$heli]=true;
                                 $m['heli_destroyed']=($m['heli_destroyed']??0)+1;
+                                if(($globalResult['kind']??'')==='plane')
+                                    $m['plane_destroyed']=($m['plane_destroyed']??0)+1;
                             }
                         }
                     }else $m['aa_misses']=($m['aa_misses']??0)+1;

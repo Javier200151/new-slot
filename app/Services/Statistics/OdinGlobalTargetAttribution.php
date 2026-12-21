@@ -46,6 +46,22 @@ final class OdinGlobalTargetAttribution
         return ($a[0]-$b[0]) ** 2 + ($a[1]-$b[1]) ** 2 + ($a[2]-$b[2]) ** 2 <= self::RADIUS ** 2;
     }
 
+    /**
+     * ODIN positions are ATL. A low object is grounded; high altitude or a climb with
+     * meaningful speed supports being airborne. The uncertain band gets NO credit.
+     * No ground-terrain model or Arma engine air-state flag exists in this RPT.
+     */
+    private static function airState(array $pos, mixed $velocity): string
+    {
+        $height = (float) $pos[2];
+        if ($height <= 7.0) return 'ground';
+        $speed = self::point($velocity)
+            ? sqrt((float)$velocity[0] ** 2 + (float)$velocity[1] ** 2 + (float)$velocity[2] ** 2)
+            : 0.0;
+        if ($height >= 20.0 || ($height >= 8.0 && $speed >= 8.0)) return 'air';
+        return 'unknown';
+    }
+
     /** CONTACTS provides the real Arma vehicle superclass and hostility, when observed. */
     public function contact(float $t, array $contact): void
     {
@@ -94,13 +110,14 @@ final class OdinGlobalTargetAttribution
             $kind = $this->known[$id]['kind'] ?? '';
             if ($kind === '') {
                 if (preg_match('/(?:m900|mh[\-_]?6[0-9]|uh[\-_]?60|ah[\-_]?6[0-9]|mi[\-_]?(?:8|17|24|35)|helicopter|heli_)/i', $class)) $kind = 'helicopter';
-                elseif (preg_match('/(?:cessna|plane|fixedwing|c130|a10|su25|f16)/i', $class)) $kind = 'plane';
+                elseif (preg_match('/(?:cessna|plane|fixedwing|c[_-]?130|a[_-]?10|su[_-]?25|f[_-]?16|f[_-]?18|fa[_-]?18|f[_-]?35|mig[_-]?29|a164|jet|fighter|l[_-]?39|av8b)/i', $class)) $kind = 'plane';
                 else return; // Cannot reliably classify other aircraft without CfgVehicles.
             }
         }
-        if (!in_array($kind, ['vehicle', 'ship', 'helicopter'], true)) return;
+        if (!in_array($kind, ['vehicle', 'ship', 'helicopter', 'plane'], true)) return;
         $this->recent[$id][] = [
             't'=>$t, 'pos'=>$a[4], 'alive'=>$a[7], 'kind'=>$kind,
+            'flight'=>in_array($kind, ['plane','helicopter'],true) ? self::airState($a[4], $a[6] ?? null) : 'ground',
             'side'=>$a[8] ?? null, 'hostile'=>$this->known[$id]['hostile'] ?? false,
             'friendly'=>$this->known[$id]['friendly'] ?? false,
         ];
@@ -180,8 +197,6 @@ final class OdinGlobalTargetAttribution
                 foreach ($observations as $sample) {
                     $dt=$sample['t']-$t;
                     if ($dt < -self::BEFORE || $dt > self::AFTER) continue;
-                    if ($impact['mode'] === 'at' && !in_array($sample['kind'], ['vehicle','ship'], true)) continue;
-                    if ($impact['mode'] === 'aa' && $sample['kind'] !== 'helicopter') continue;
                     $kind = $sample['kind'];
                     if ($sample['hostile']) $hostile = true;
                     if ($sample['friendly']) $friendly = true;
@@ -190,13 +205,22 @@ final class OdinGlobalTargetAttribution
                         && ($dead===null || $sample['t']<$dead['t'])) $dead=$sample;
                 }
                 if ($live === null || $kind === null || $friendly) continue;
+                $isAircraft = in_array($kind, ['helicopter','plane'], true);
+                // Airborne splash: any identified aircraft. Grounded aircraft: AT.
+                // Unknown flight state: neither accolade is safely attributable.
+                if ($impact['mode'] === 'aa' && (!$isAircraft || $live['flight'] !== 'air')) continue;
+                if ($impact['mode'] === 'at' && !in_array($kind, ['vehicle','ship'], true)
+                    && !($isAircraft && $live['flight'] === 'ground')) continue;
+
                 $nearLive = self::near($impact['pos'],$live['pos']);
                 $nearDead = $dead !== null && self::near($impact['pos'],$dead['pos']);
                 if (!$nearLive && !$nearDead) continue;
                 // The same entity must have been alive before the endpoint;
                 // a pre-existing wreck cannot be credited as a hit/destruction.
                 if ($dead !== null && $dead['t']<$live['t']) $dead=null;
-                $candidates[$id] = ['kind'=>$kind!==''?$kind:($prev['kind']??''), 'hostile'=>$hostile, 'dead'=>$dead!==null && $nearDead,
+                $candidates[$id] = ['kind'=>$impact['mode'] === 'at' && $isAircraft ? 'vehicle' : $kind,
+                    'ground_aircraft'=>$impact['mode'] === 'at' && $isAircraft,
+                    'hostile'=>$hostile, 'dead'=>$dead!==null && $nearDead,
                     'dead_at'=>$dead['t'] ?? null];
             }
             $collision = $this->collisionSignals[$key] ?? null;
@@ -211,6 +235,7 @@ final class OdinGlobalTargetAttribution
                 $this->results[$key] = [
                     'resolved'=>true, 'hit'=>true, 'destroyed'=>false,
                     'target'=>$id, 'kind'=>$candidate['kind'], 'hostile'=>$candidate['hostile'],
+                    'ground_aircraft'=>$candidate['ground_aircraft'],
                     'kill_candidate'=>$candidate['dead'], 'dead_at'=>$candidate['dead_at'],
                 ];
             } else {

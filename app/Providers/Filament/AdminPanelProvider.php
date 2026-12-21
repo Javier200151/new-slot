@@ -57,6 +57,7 @@ class AdminPanelProvider extends PanelProvider
                         'filament-custom.css',
                         'personal-dashboard.css',
                         'filament-game-servers.css',
+                        'filament-odin.css',
                     ] as $filename) {
                         $path = public_path('css/' . $filename);
 
@@ -120,7 +121,7 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('Usuarios'),
                 NavigationGroup::make('Procedimientos'),
                 NavigationGroup::make('Reclutamiento'),
-                NavigationGroup::make('ODIN'),
+                NavigationGroup::make('ODIN y estadísticas'),
                 NavigationGroup::make('Sistema'),
             ])
             ->navigationItems([

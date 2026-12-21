@@ -14,7 +14,7 @@ use UnitEnum;
 
 final class OdinControl extends Page
 {
-    protected static string|UnitEnum|null $navigationGroup = 'ODIN';
+    protected static string|UnitEnum|null $navigationGroup = 'ODIN y estadísticas';
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chart-bar-square';
     protected static ?string $navigationLabel = 'ODIN — Estadísticas y salud';
     protected static ?string $title = 'ODIN — Grabaciones, GLOBAL y estadísticas';

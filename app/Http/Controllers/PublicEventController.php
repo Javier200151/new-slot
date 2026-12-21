@@ -540,6 +540,10 @@ class PublicEventController extends Controller
             );
         }
 
+        // The current ODIN statistics revision is sufficient, even if the event is still active.
+        $eventOdinBadges = app(\App\Services\Statistics\EventOdinBadgeProgress::class)
+            ->forEvent($event, $user);
+
         return view('events.show', array_merge($orbatData, $ancillaryData, compact(
             'addons',
             'descriptionSections',
@@ -553,6 +557,7 @@ class PublicEventController extends Controller
             'activeEventStreams',
             'eventClips',
             'eventVods',
+            'eventOdinBadges',
             'eventPhotos',
             'addonPackageUrl',
             'eventBriefingExtra',
