@@ -68,6 +68,20 @@ final class OdinRptParserTest extends TestCase
         self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
     }
 
+    public function test_real_global_aircraft_and_ship_samples_are_accepted_without_relaxing_other_kinds(): void
+    {
+        $id = '2026-12-21-9-10-11-835-123188-1';
+        $sample = static fn (string $kind): string =>
+            "ODIN GLOBAL $id [1,\"veh-1\",\"B_Plane_CAS_01_F\",\"$kind\",[9760.62,5749.09,3.7],114,[0,0,0],true,\"WEST\",\"\",\"Aircraft\",1]\n";
+        $source = "ODIN START $id Altis 850 global1 size=30720\n".
+            "ODIN PLAYER $id [0,1,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n".
+            $sample('aircraft').$sample('ship').$sample('untrusted');
+        $result = (new OdinRptParser)->parse($source);
+        self::assertSame(1, $result['skipped']);
+        self::assertSame(1, $result['sessions'][0]['player_samples']);
+        self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
+    }
+
     public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
     {
         $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');
