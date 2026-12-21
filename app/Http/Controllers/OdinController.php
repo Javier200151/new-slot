@@ -112,6 +112,15 @@ final class OdinController extends Controller
         $changed = \Illuminate\Support\Facades\DB::table('odin_recordings')->where('id', $row->id)
             ->where('is_hidden', '!=', $hidden)->update(['is_hidden' => $hidden, 'updated_at' => now()]);
         if ($changed) {
+            if ($hidden) {
+                // Concealment removes this recording from the 10 protected RPTs immediately.
+                // Evict the local bytes only when a verified Windows mirror is available.
+                try {
+                    app(\App\Services\Odin\OdinArchive::class)->pruneHidden(true, $row->id);
+                } catch (\Throwable $e) {
+                    report($e); // Scheduled archive maintenance retries safely.
+                }
+            }
             app(\App\Services\AuditLogger::class)->action($hidden ? 'odin_recording_hidden' : 'odin_recording_shown', [
                 'recording_id' => $row->id, 'title' => $row->title, 'event_id' => $row->operation_id,
                 'started_at' => $row->started_at, 'previous_hidden' => ! $hidden, 'hidden' => $hidden,
