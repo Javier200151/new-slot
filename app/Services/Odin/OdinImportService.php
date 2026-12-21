@@ -75,7 +75,12 @@ final class OdinImportService
                         $old = $disk->path(OdinCatalog::revisionPath($current->id));
                         $relation = $s['buffer']->compare($old);
                         if ($relation === -1 || $relation === 0) { return; }
-                        if ($relation !== 1
+                        // Allow an authenticated collector to restore previously omitted GLOBAL
+                        // samples when every existing canonical record remains byte-identical
+                        // and in the original order. Any other difference stays in review.
+                        $globalOnly = $launch !== null && $relation === null
+                            && $s['buffer']->isGlobalOnlyEnrichment($old);
+                        if (($relation !== 1 && ! $globalOnly)
                             || $s['player_samples'] < $current->player_samples
                             || $s['duration_seconds'] < (float) $current->duration_seconds
                             || ($current->closed && ! $s['closed'])) {

@@ -53,6 +53,40 @@ final class OdinSessionBuffer
             }
         } finally { if (is_resource($a)) fclose($a); if (is_resource($b)) fclose($b); }
     }
+    /**
+     * Safe recovery of missing GLOBAL telemetry in a closed canonical replay.
+     * Existing samples (including START/END, positions, medical and contacts) must
+     * remain byte-for-byte identical, in order. Only additional GLOBAL lines pass.
+     * Both streams are read incrementally to avoid loading a whole recording in RAM.
+     */
+    public function isGlobalOnlyEnrichment(string $old): bool
+    {
+        $previous = OdinRptFile::open($old);
+        $updated = OdinRptFile::open($this->path());
+        if (! is_resource($previous) || ! is_resource($updated)) {
+            if (is_resource($previous)) { fclose($previous); }
+            if (is_resource($updated)) { fclose($updated); }
+            return false;
+        }
+        $added = 0;
+        try {
+            while (($line = fgets($updated, 1048578)) !== false) {
+                if (! str_ends_with($line, "\n")) { return false; }
+                if (str_starts_with($line, '"ODIN GLOBAL ')) {
+                    ++$added;
+                    continue;
+                }
+                $prior = fgets($previous, 1048578);
+                if ($prior === false || $prior !== $line
+                    || str_starts_with($prior, '"ODIN GLOBAL ')) { return false; }
+            }
+            return $added > 0 && fgets($previous, 1048578) === false && feof($previous);
+        } finally {
+            fclose($previous);
+            fclose($updated);
+        }
+    }
+
     private static function block($s): string
     {
         $out = '';

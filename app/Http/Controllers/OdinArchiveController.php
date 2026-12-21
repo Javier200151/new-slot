@@ -79,7 +79,8 @@ final class OdinArchiveController extends Controller
             catch(\InvalidArgumentException $e){$launch=null;$error=$e->getMessage();}
         }
         if(!$launch) {$status='blocked';$error=$error??'Sin autorización de lanzamiento';}
-        elseif($record && $record->launch_id===$launch->id && $record->closed) {$status='imported';}
+        // A closed revision is not proof that the newly inventoried SHA256 was imported.
+        // Only a receipt bound to this exact inventory hash can complete an upload.
         elseif($importId) {
             $receipt=DB::table('odin_imports')->where('id',$importId)->first();
             $status=match($receipt?->status){'lista'=>'imported','error'=>'error','pendiente','procesando'=>'processing',default=>'pending'};

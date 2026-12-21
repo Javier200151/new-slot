@@ -54,6 +54,77 @@ final class OdinArchiveTest extends TestCase
         self::assertSame(1,DB::table('odin_recordings')->count());
         $this->postJson(self::API.'/inventario',array_replace($data,['session_id'=>'2026-12-5-12-0-0-0-1-1']),$this->headers())->assertUnprocessable();
     }
+    public function test_closed_session_reimports_global_only_enrichment_without_changing_original_samples(): void
+    {
+        $this->install();
+        $launch = $this->launch();
+        [$session, , $record] = $this->upload($launch);
+        $oldRevision = $record->current_revision_id;
+        $scan = (string) Str::uuid();
+        $newHash = str_repeat('c', 64);
+        $inventory = ['session_id' => $session, 'launch_id' => $launch,
+            'title' => 'Watchtower', 'sha256' => $newHash, 'bytes' => 180,
+            'world' => 'altis', 'scan_id' => $scan];
+
+        // Regression: a closed revision must not mark a changed, unreceived archive imported.
+        $this->postJson(self::API.'/inventario', $inventory, $this->headers())
+            ->assertOk()->assertJsonPath('status', 'pending')->assertJsonPath('upload', true);
+        // Regression: an old inventory row marked imported without any receipt must recover.
+        DB::table('odin_archive_inventory')->where('session_id', $session)
+            ->update(['status' => 'imported', 'import_id' => null]);
+        $this->postJson(self::API.'/inventario', $inventory, $this->headers())
+            ->assertOk()->assertJsonPath('upload', true);
+
+        $plain = "Mission name: Watchtower\nODIN START $session Altis 850 size=30720 launch_id=$launch\n"
+            . "ODIN GLOBAL $session [1,[[3,4,5]]]\n"
+            . "ODIN PLAYER $session [1,2,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n"
+            . "ODIN END $session 10 finished\n";
+        $receipt = $this->post('/odin/api/v1/importaciones/servidor', [
+            'rpt' => UploadedFile::fake()->createWithContent('watchtower.rpt.gz', gzencode($plain)),
+            'odin_session_id' => $session, 'profile' => 'operativos',
+            'mission_name' => 'Watchtower',
+        ], $this->headers())->assertAccepted()->assertJsonPath('estado', 'lista')->json();
+        $this->postJson(self::API.'/inventario/'.$session.'/recibo',
+            ['sha256' => $newHash, 'import_id' => $receipt['id']], $this->headers())->assertNoContent();
+        $this->postJson(self::API.'/inventario', $inventory, $this->headers())
+            ->assertOk()->assertJsonPath('status', 'imported')->assertJsonPath('upload', false);
+        self::assertSame(1, DB::table('odin_recordings')->count());
+        $revisions = DB::table('odin_revisions')->where('recording_id', $record->id)->get();
+        self::assertCount(2, $revisions);
+        $current = DB::table('odin_recordings')->where('id', $record->id)->value('current_revision_id');
+        self::assertNotSame($oldRevision, $current);
+        self::assertSame('ready', DB::table('odin_revisions')->where('id', $current)->value('status'));
+        $content = Storage::disk('odin')->get('revisions/'.$current.'.rpt');
+        self::assertStringContainsString('ODIN GLOBAL', gzdecode($content) ?: $content);
+    }
+
+    public function test_global_enrichment_rejects_changes_to_existing_contact_or_player(): void
+    {
+        $directory = sys_get_temp_dir().'/odin-043-'.Str::uuid();
+        mkdir($directory);
+        $old = $directory.'/old.rpt';
+        file_put_contents($old, "\"ODIN START 1 altis\"\n\"ODIN PLAYER 1 old\"\n\"ODIN END 1 done\"\n");
+        try {
+            $safe = new \App\Services\Odin\OdinSessionBuffer($directory);
+            $safe->append("\"ODIN START 1 altis\"\n");
+            $safe->append("\"ODIN GLOBAL 1 [0,[]]\"\n");
+            $safe->append("\"ODIN PLAYER 1 old\"\n");
+            $safe->append("\"ODIN END 1 done\"\n");
+            self::assertTrue($safe->isGlobalOnlyEnrichment($old));
+            unset($safe);
+            $unsafe = new \App\Services\Odin\OdinSessionBuffer($directory);
+            $unsafe->append("\"ODIN START 1 altis\"\n");
+            $unsafe->append("\"ODIN GLOBAL 1 [0,[]]\"\n");
+            $unsafe->append("\"ODIN PLAYER 1 changed\"\n");
+            $unsafe->append("\"ODIN END 1 done\"\n");
+            self::assertFalse($unsafe->isGlobalOnlyEnrichment($old));
+            unset($unsafe);
+        } finally {
+            @unlink($old);
+            @rmdir($directory);
+        }
+    }
+
     public function test_cache_retains_recent_and_unverified_then_restores_exact_older_revision_with_same_uuid(): void
     {
         $this->install();$launch=$this->launch();[,,$old]=$this->upload($launch,0);[,,$recent]=$this->upload($launch,1);
@@ -92,7 +163,7 @@ final class OdinArchiveTest extends TestCase
         [, , $new] = $this->upload($launch, 2);
         $archive = app(OdinArchive::class);
         self::assertSame(6, $archive->discover());
-        // Create the server-specific archive settings row before changing its limit.
+        // Ensure the server-specific settings row exists before updating it.
         OdinArchive::settings();
         DB::table('odin_archive_settings')->update(['keep_recent' => 2]);
         self::assertSame([$new->id, $hidden->id], $archive->recent());
