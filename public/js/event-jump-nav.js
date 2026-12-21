@@ -15,8 +15,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return target && label ? { hash, id, target, label, headerLink: anchor } : null;
         })
         .filter(Boolean)
-        // En los eventos finalizados, Multimedia aparece antes de Briefing.
-        .sort((a, b) => (a.id === 'multimedia' ? -1 : 0) - (b.id === 'multimedia' ? -1 : 0));
+        // Mantener el orden real de las secciones en el documento.
+        .sort((a, b) => a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : a.target === b.target ? 0 : 1);
 
     if (!sections.length) return;
 

@@ -35,3 +35,7 @@
 .sqa-odin-results__rank--self{background:#684821;color:#ffdb8d}
 .sqa-odin-results__note{margin:.8rem 0 0;padding-top:.7rem;border-top:1px solid #293849}
 @media(max-width:640px){.sqa-odin-results{padding:.9rem}.sqa-odin-results__heading{flex-direction:column}.sqa-odin-results__count{white-space:normal}.sqa-odin-results__grid{grid-template-columns:1fr}}
+
+.sqa-odin-results__badge .sqa-odin-moments summary{display:list-item;min-height:0;padding:.35rem 0;color:#efbd70;font-size:.75rem;list-style:revert;cursor:pointer}
+.sqa-odin-moments a{display:block;padding:.35rem .45rem;margin:.2rem 0;background:#202833;border-radius:.35rem;color:#efbd70;font-size:.73rem;overflow-wrap:anywhere}
+.sqa-odin-moments a:hover{text-decoration:underline}
