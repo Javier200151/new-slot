@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 10;
+    public const VERSION = 11;
 
     private static function point(mixed $v): bool
     {
@@ -24,15 +24,15 @@ final class OdinMetricExtractor
         $antitank=new OdinAtAttribution;
         $globalTargets=new OdinGlobalTargetAttribution;
         $hasGlobalTelemetry=false;$globalSampleCount=0;
-        $players=[];$contacts=[];$blasts=[];$friendly=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
+        $players=[];$contacts=[];$blasts=[];$friendly=[];$friendlyEvents=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
         $finish=function(float $until)use(&$pending,&$players,&$blasts,&$friendly):void{
             foreach($pending as $key=>$p){
-                if($p['t']+5>$until)continue;
+                if($p['t']+3>$until)continue;
                 $id=$p['id'];$m=&$players[$id]['metrics'];
                 $bob=false;
                 foreach($friendly as $f)if($f['id']===$id && $f['t']>=$p['previous'] && $f['t']<=$p['t'] && $p['t']-$f['t']<=5){$bob=true;break;}
                 $expl=false;
-                foreach($blasts as $b)if($b['t']>=$p['previous'] && $b['t']<=$p['t'] && $p['t']-$b['t']<=5 && self::distance($b['pos'],$p['pos'])<=15){$expl=true;break;}
+                foreach($blasts as $b)if($b['t']>=$p['previous'] && $b['t']<=$p['t'] && $p['t']-$b['t']<=3 && self::distance($b['pos'],$p['pos'])<=10){$expl=true;break;}
                 // Friendly fire and explosion can both explain the same episode.
                 if($bob && isset($m['friendly_unconscious']))++$m['friendly_unconscious'];
                 if($expl && isset($m['explosion']))++$m['explosion'];
@@ -116,22 +116,28 @@ final class OdinMetricExtractor
                     $d=self::distance($pos,$p['pos']);
                     if($d<=$dt*12)$m['walk_m']+=$d;
                 }
-                if($dt!==null && $dt>0 && $dt<=8 && $p['pos']!==null){
-                    $m['seconds']+=$dt;
-                    if($p['unconscious']===true && $state!==null){
-                        $m['unconscious_seconds']+=$dt;
-                        if($p['episode']!==null)$m['unconscious_max_seconds']=max($m['unconscious_max_seconds'],$t-$p['episode']);
+                // Medical state transitions, unlike walking distance, must not disappear
+                // merely because PLAYER samples are 11-12 seconds apart or a rescue is slow.
+                if ($dt !== null && $dt > 0) {
+                    if ($dt <= 8 && $p['pos'] !== null) $m['seconds'] += $dt; // Legacy diagnostic only.
+                    if ($p['unconscious'] === true && $state !== null) {
+                        if ($dt <= 20) $m['unconscious_seconds'] += $dt;
+                        if ($p['episode'] !== null) $m['unconscious_max_seconds'] = max($m['unconscious_max_seconds'], $t - $p['episode']);
                     }
-                    if($p['unconscious']===false && $state===true){
-                        ++$m['unconscious'];$p['episode']=$t;
-                        // Includes parachute/aircraft accidents; reject teleport-sized changes.
-                        $drop=$p['pos'][2]-$pos[2];
-                        $pending[]=['id'=>$id,'t'=>$t,'previous'=>$p['last'],'pos'=>$pos,'fall'=>$drop>=4 && $drop<=200 && $drop/$dt>=2.5];
-                    }elseif($p['unconscious']===true && $state===false){++$m['recoveries'];$p['episode']=null;}
-                }elseif($dt===null || $dt>8 || $dt<0){
-                    if($dt!==null)$p['complete']=false;
-                    if($state===true)$p['episode']=$t;else $p['episode']=null;
+                    if ($p['unconscious'] === false && $state === true) {
+                        ++$m['unconscious']; $p['episode'] = $t;
+                        $drop = $p['pos'] !== null ? $p['pos'][2] - $pos[2] : 0;
+                        $pending[] = ['id'=>$id,'t'=>$t,'previous'=>$p['last'],'pos'=>$pos,
+                            'fall'=>$dt<=8 && $drop>=4 && $drop<=200 && $drop/$dt>=2.5];
+                    } elseif ($p['unconscious'] === true && $state === false) {
+                        ++$m['recoveries']; $p['episode'] = null;
+                    }
+                    if ($dt > 20) $p['complete'] = false;
+                } elseif ($dt !== null && $dt < 0) {
+                    $p['complete'] = false;
                 }
+                if ($state === true && $p['unconscious'] !== true && $p['episode'] === null)
+                    $p['episode'] = $t;
                 if(is_numeric($medical[7]??null)){
                     $w=(float)$medical[7];$m['wounds']=max($m['wounds']??0,$w);
                 }
@@ -148,14 +154,14 @@ final class OdinMetricExtractor
                 $p['unconscious']=null;$p['episode']=null;
             }
             if($type==='kill'&&$meta==='friendly'&&isset($m['friendly_kills']))++$m['friendly_kills'];
-            if($type==='blueOnBlue'&&is_array($meta)&&isset($m['friendly_hits'])){
-                $shooter=(int)($meta[3]??0);$victim=$meta[1]??null;
-                if($shooter===$id)++$m['friendly_hits'];
-                if(is_string($victim)&&ctype_digit($victim)){
-                    $vid=(int)$victim;
-                    $friendly[]=['id'=>$vid,'t'=>$t];
-                    // Resolve after stream so even a victim without an earlier sample is counted once.
-                    $shots['bob:'.$vid.':'.count($shots)]=['victim'=>$vid];
+            if ($type === 'blueOnBlue' && is_array($meta) && isset($m['friendly_hits'])) {
+                // The ODIN event records the actual shooter, including vehicle gunners.
+                // Do not assume sides (BLUFOR/Independent) imply human/not human.
+                $shooter = filter_var($meta[3] ?? null, FILTER_VALIDATE_INT);
+                $victim = filter_var($meta[1] ?? null, FILTER_VALIDATE_INT);
+                if ($shooter !== false && $victim !== false && $shooter > 0 && $victim > 0 && $shooter !== $victim) {
+                    $friendlyEvents[] = ['attacker'=>$shooter,'victim'=>$victim,'t'=>$t];
+                    $friendly[] = ['id'=>$victim,'t'=>$t];
                 }
             }
             if(!in_array($type,['launch','ordnance'],true)||!is_array($meta))continue;
@@ -171,7 +177,7 @@ final class OdinMetricExtractor
             }
             if($owner!==$id||!is_string($shot)||$shot===''||!isset($m['at_launches']))continue;
             $key=$id.':'.$shot;
-            $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'weapon'=>(string)($a[3]??''),'launch'=>false,'resolved'=>false,'hit'=>false];
+            $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'weapon'=>(string)($a[3]??''),'delivery'=>(string)($meta[5]??''),'launch'=>false,'resolved'=>false,'hit'=>false];
             if($type==='launch')$s['launch']=true;
             // Only ground-weapon endpoints contribute to AT precision. The RPT can
             // label anti-air FIM-92F missiles as atMissile; they remain eligible for
@@ -244,8 +250,8 @@ final class OdinMetricExtractor
                     }else $m['aa_misses']=($m['aa_misses']??0)+1;
                 }
             }
-            if($s['category']==='smoke')++$m['smoke'];
-            if($s['category']==='frag')++$m['frag'];
+            if($s['category']==='smoke' && ($s['delivery']==='thrown' || stripos((string)$s['weapon'],'grenade')!==false))++$m['smoke'];
+            if($s['category']==='frag' && ($s['delivery']==='thrown' || stripos((string)$s['weapon'],'grenade')!==false || stripos((string)$s['weapon'],'frag')!==false))++$m['frag'];
             unset($m);
         }
         unset($p,$m,$s);
@@ -263,6 +269,21 @@ final class OdinMetricExtractor
                 break;
             }
         }
+        // A whole burst is one episode per attacker/victim pair; new burst after >3 s.
+        // Both identities must have PLAYER telemetry. The Store performs the final
+        // ODIN-player -> registered-web-user matching before crediting badges.
+        usort($friendlyEvents, static fn($a,$b)=>$a['t']<=>$b['t']);
+        $burstLast=[];$friendlyPairs=[];
+        foreach ($friendlyEvents as $incident) {
+            $att=$incident['attacker'];$victim=$incident['victim'];
+            if (!isset($players[$att],$players[$victim]) ||
+                $players[$att]['first']===null || $players[$victim]['first']===null) continue;
+            $pair=$att.':'.$victim;
+            if (!isset($burstLast[$pair]) || $incident['t']-$burstLast[$pair]>3) {
+                $friendlyPairs[$pair]=($friendlyPairs[$pair]??0)+1;
+            }
+            $burstLast[$pair]=$incident['t'];
+        }
         $out=[];
         foreach($players as $id=>$p){
             if($p['first']===null)continue;
@@ -270,6 +291,6 @@ final class OdinMetricExtractor
             $out[$id]=['names'=>array_keys($p['names']),'metrics'=>$p['metrics']];
         }
         $cap['global_samples']=$globalSampleCount;
-        return ['players'=>$out,'coverage'=>$cap,'closed'=>$closed,'duration'=>$duration];
+        return ['players'=>$out,'friendly_pairs'=>$friendlyPairs,'coverage'=>$cap,'closed'=>$closed,'duration'=>$duration];
     }
 }

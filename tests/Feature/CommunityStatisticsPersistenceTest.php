@@ -40,13 +40,13 @@ class CommunityStatisticsPersistenceTest extends TestCase
     public function test_default_insignias_are_created_and_editable(): void
     {
         $this->install();
-        self::assertSame(19,StatisticBadge::query()->count());
+        self::assertSame(20,StatisticBadge::query()->count());
         $badge=StatisticBadge::query()->where('slug','gravedad')->firstOrFail();
         $badge->update(['name'=>'Caída libre','image_path'=>'statistic-badges/mi-medalla.webp','is_active'=>false]);
         self::assertSame('Caída libre',$badge->fresh()->name);
         self::assertFalse($badge->fresh()->is_active);
         self::assertSame('fall',$badge->fresh()->metric);
-        self::assertSame(19,StatisticBadge::query()->count());
+        self::assertSame(20,StatisticBadge::query()->count());
     }
 
     public function test_authorized_revision_is_saved_once_and_survives_local_eviction(): void
@@ -220,7 +220,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame(0,$service->run(10,false)['processed']);
     }
 
-    public function test_instructor_badge_counts_distinct_finished_courses_by_orbat_role_not_editor(): void
+    public function test_instructor_badge_counts_distinct_current_instructor_slots_in_any_activity_type(): void
     {
         $this->install();
         DB::table('users')->insert([
@@ -269,8 +269,8 @@ class CommunityStatisticsPersistenceTest extends TestCase
             ['id'=>5,'event_id'=>11,'user_id'=>1,'slot_type_id'=>12], // Same activity, different event.
             ['id'=>6,'event_id'=>12,'user_id'=>3,'slot_type_id'=>99],
             ['id'=>7,'event_id'=>13,'user_id'=>2,'slot_type_id'=>12], // Cancelled course.
-            ['id'=>8,'event_id'=>14,'user_id'=>2,'slot_type_id'=>12], // Not finished.
-            ['id'=>9,'event_id'=>15,'user_id'=>2,'slot_type_id'=>12], // Not a course.
+            ['id'=>8,'event_id'=>14,'user_id'=>2,'slot_type_id'=>12], // Active activity counts.
+            ['id'=>9,'event_id'=>15,'user_id'=>2,'slot_type_id'=>12], // Operative type also counts.
             ['id'=>10,'event_id'=>16,'user_id'=>2,'slot_type_id'=>12], // Deleted event.
             ['id'=>11,'event_id'=>17,'user_id'=>2,'slot_type_id'=>12], // Future event.
             ['id'=>12,'event_id'=>10,'user_id'=>5,'slot_type_id'=>12],
@@ -291,7 +291,9 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertCount(2,$rows);
         self::assertSame(3.0,$rows[1]['total']);
         self::assertSame(3,$rows[1]['events']);
-        self::assertSame(1.0,$rows[2]['total']);
+        // Active trainings and operations also qualify when the member holds an Instructor slot.
+        self::assertSame(3.0,$rows[2]['total']);
+        self::assertSame(3,$rows[2]['events']);
         self::assertSame([], $metrics->playerRows('courses_taught',['period'=>'all','user'=>3]));
         self::assertSame([], $metrics->playerRows('courses_taught',['period'=>'1m','platform'=>999]));
         // Editor metrics remain independent and official operations still count by editor.
@@ -309,6 +311,26 @@ class CommunityStatisticsPersistenceTest extends TestCase
     }
 
 
+    public function test_late_description_backfill_updates_only_known_legacy_text(): void
+    {
+        $this->install();
+        DB::table('statistic_badges')->where('slug', 'inmortal')->update([
+            'description' => 'Mayor número de operativos seguidos registrados sin inconsciencias.',
+        ]);
+        DB::table('statistic_badges')->where('slug', 'cazador-helicopteros')->update([
+            'description' => 'Mayor número de helicópteros hostiles derribados con cohetes.',
+        ]);
+        DB::table('statistic_badges')->where('slug', 'veterano')->update([
+            'description' => 'Mi texto personalizado para el tiempo',
+        ]);
+
+        (require database_path('migrations/2026_12_21_235000_fix_badge_descriptions.php'))->up();
+
+        self::assertStringContainsString('operativos participados', (string) DB::table('statistic_badges')->where('slug', 'inmortal')->value('description'));
+        self::assertStringContainsString('aviones y cazas', (string) DB::table('statistic_badges')->where('slug', 'cazador-helicopteros')->value('description'));
+        self::assertSame('Mi texto personalizado para el tiempo', DB::table('statistic_badges')->where('slug', 'veterano')->value('description'));
+    }
+
     public function test_heli_badge_migration_adds_existing_install_default_without_overwriting_customization(): void
     {
         $this->install();
@@ -323,7 +345,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame('Cazador AA personalizado',$badge->fresh()->name);
         self::assertSame(1,$badge->fresh()->min_samples);
         self::assertFalse($badge->fresh()->is_active);
-        self::assertSame(19,StatisticBadge::query()->count());
+        self::assertSame(20,StatisticBadge::query()->count());
     }
 
 
@@ -344,6 +366,6 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame('statistic-badges/heli.png',$badge->image_path);
         self::assertNull($badge->holder_id);
         self::assertNull($badge->holder_value);
-        self::assertSame(19,StatisticBadge::query()->count());
+        self::assertSame(20,StatisticBadge::query()->count());
     }
 }

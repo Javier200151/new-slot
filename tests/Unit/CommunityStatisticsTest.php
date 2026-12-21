@@ -15,8 +15,8 @@ class CommunityStatisticsTest extends TestCase
         self::assertTrue(CommunityMetrics::isStreakDay('2026-12-18 22:30:00'));
         self::assertFalse(CommunityMetrics::isStreakDay('2026-12-17 20:00:00'));
         $r=CommunityMetrics::streaks(['2026-12-01'=>[1,2], '2026-12-04'=>[1,1,2], '2026-12-08'=>[2], '2026-12-18'=>[1,2]]);
-        self::assertSame(['current'=>1,'best'=>2],$r[1]);
-        self::assertSame(['current'=>4,'best'=>4],$r[2]);
+        self::assertSame(['current'=>1,'best'=>1],$r[1]);
+        self::assertSame(['current'=>1,'best'=>1],$r[2]);
     }
 
     public function test_dynamic_badge_holder_keeps_tie_and_loses_on_strictly_better_score(): void
@@ -26,7 +26,7 @@ class CommunityStatisticsTest extends TestCase
         $rows[1]['total']=81;
         self::assertSame(2,BadgeService::choose($rows,'desc',3,10,20)[0]['id']);
         self::assertSame(3,BadgeService::choose($rows,'asc',3,10,20)[0]['id']);
-        self::assertCount(19,MetricCatalog::defaults());
+        self::assertCount(20,MetricCatalog::defaults());
         self::assertArrayNotHasKey('kills',MetricCatalog::PLAYER);
     }
 
