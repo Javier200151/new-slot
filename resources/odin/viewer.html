@@ -491,11 +491,14 @@ function createRptParser(){
              typeof itemData[9]!=="string"||typeof itemData[10]!=="string"||
              !Number.isFinite(itemData[11]))throw Error();
           const [,id,klass,originalKind,pos,heading,,alive,faction,nativeType,label]=itemData;
-           const entityKind=["aircraft","ship"].includes(originalKind)?"vehicle":originalKind;
+          const entityKind=["aircraft","ship"].includes(originalKind)?"vehicle":originalKind;
+          // Flat global samples can omit the native vehicle category.
+          const inferredType=nativeType||(originalKind==="ship"?"Ship":
+            originalKind==="aircraft"?(/cessna|t.?41|plane|jet|fighter|fixed.?wing/i.test(klass+" "+label)?"Plane":"Helicopter"):"");
           // Faction (WEST/EAST/GUER) alone does not establish friend-or-foe.
           // Do not falsely classify GUER as hostile: that depends on mission alliances.
           const relation=faction==="CIV"?"civilian":"unknown";
-          itemData=[itemData[0],[[id,klass,entityKind,pos,alive,false,nativeType,label,relation,heading,-1]]];
+          itemData=[itemData[0],[[id,klass,entityKind,pos,alive,false,inferredType,label,relation,heading,-1]]];
         }
         if((kind==="GLOBAL"&&!Array.isArray(itemData[1]))||
            (kind!=="GLOBAL"&&!Number.isFinite(itemData[1])))throw Error();
@@ -1585,7 +1588,12 @@ function contactsAt(observers){
       }
     }
     const add=(contact,stamp,key)=>{
-      if(contact[2]==="ai"&&(!contactInView(contact,state)||contact[8]==="friendly"||contact[8]==="unknown"||contact[8]===undefined&&contact[5]===false))return;
+      // A CONTACTS row alone is not proof of visibility. Reject impossible
+      // distant contacts and require the observer's directional view cone.
+      // GLOBAL follows a separate independent playback channel.
+      const dx=contact[3][0]-state.pos[0],dy=contact[3][1]-state.pos[1];
+      if(Math.hypot(dx,dy)>850||!contactInView(contact,state))return;
+      if(contact[2]==="ai"&&(contact[8]==="friendly"||contact[8]==="unknown"||contact[8]===undefined&&contact[5]===false))return;
       const previous=contacts.get(key);
       if(previous&&stamp<=previous.stamp)return;
       let motion=null;
