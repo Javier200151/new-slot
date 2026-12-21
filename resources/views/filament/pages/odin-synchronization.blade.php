@@ -1,78 +1,99 @@
 <x-filament-panels::page>
     @php($state = $this->status())
     @if(!$state['enabled'])
-        <x-filament::section><p>El archivo remoto ODIN está deshabilitado. Actívalo en la configuración del servidor después de verificar la política de lanzamiento.</p></x-filament::section>
+        <x-filament::section>El archivo remoto ODIN está deshabilitado. Actívalo en la configuración del servidor después de verificar la política de lanzamiento.</x-filament::section>
     @else
-        <div wire:poll.15s class="space-y-6">
-            <x-filament::section>
-                <x-slot name="heading">Estado del dedicado</x-slot>
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div><p class="text-sm text-gray-500">Recolector de archivo</p><p class="font-semibold">{{ $state['connected'] ? 'Conectado' : 'Sin contacto reciente' }}</p></div>
-                    <div><p class="text-sm text-gray-500">Último inventario completo</p><p>{{ $state['settings']->last_sync_at ?? 'Pendiente' }}</p></div>
-                    <div><p class="text-sm text-gray-500">Caché histórica</p><p>{{ $state['cache_mib'] }} / {{ $state['settings']->cache_mib }} MiB</p></div>
-                    <div><p class="text-sm text-gray-500">Limpieza Linux</p><p>{{ $state['prune'] ? 'Habilitada' : 'Deshabilitada (solo simulación)' }}</p></div>
-                    <div><p class="text-sm text-gray-500">Copias verificadas</p><p class="text-xl font-semibold">{{ $state['verified'] }}</p></div>
-                    <div><p class="text-sm text-gray-500">Objetos solo en Windows</p><p class="text-xl font-semibold">{{ $state['remote'] }}</p></div>
-                    <div><p class="text-sm text-gray-500">Recuperaciones pendientes</p><p class="text-xl font-semibold">{{ $state['requested'] }}</p></div>
-                    <div><p class="text-sm text-gray-500">Copias por verificar</p><p class="text-xl font-semibold">{{ $state['waiting'] }}</p></div>
+        <div wire:poll.30s class="sqa-odin-panel">
+            <header class="sqa-odin-panel__hero">
+                <div>
+                    <p class="sqa-odin-panel__eyebrow">ARCHIVO ODIN · SINCRONIZACIÓN</p>
+                    <h2>Almacenamiento y sincronización</h2>
+                    <p>Salud del dedicado, copias verificadas y configuración de la caché en Linux.</p>
                 </div>
-                <div class="mt-4 flex flex-wrap gap-3"><x-filament::button wire:click="synchronize" wire:loading.attr="disabled">Comprobar grabaciones y cartografía del dedicado</x-filament::button><p class="text-sm text-gray-500 self-center">{{ $state['local_mib'] }} MiB de objetos registrados en Linux. Nunca se borran originales de Windows.</p></div>
-            </x-filament::section>
-            <x-filament::section>
-                <x-slot name="heading">Configuración de caché</x-slot>
-                <form wire:submit="saveSettings" class="space-y-4">
-                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        @foreach(['keepRecent'=>['Grabaciones recientes',1,50],'cacheHours'=>['Horas desde el último acceso',1,168],'cacheMib'=>['Cuota histórica (MiB)',256,10240],'syncMinutes'=>['Intervalo de inventario (minutos)',1,60]] as $field=>$meta)
-                            <label class="block"><span class="text-sm font-medium">{{ $meta[0] }}</span><x-filament::input.wrapper><x-filament::input type="number" wire:model="{{ $field }}" min="{{ $meta[1] }}" max="{{ $meta[2] }}" /></x-filament::input.wrapper>@error($field)<span class="text-sm text-danger-500">{{ $message }}</span>@enderror</label>
-                        @endforeach
+                <div class="sqa-odin-panel__hero-actions">
+                    <x-filament::button wire:click="synchronize" wire:loading.attr="disabled" icon="heroicon-o-arrow-path">Comprobar grabaciones y mapas</x-filament::button>
+                </div>
+            </header>
+            <div class="sqa-odin-panel__kpis">
+                @foreach([
+                    [$state['connected'] ? 'Conectado' : 'Sin contacto', 'Recolector Windows', $state['connected'] ? 'success' : 'danger'],
+                    [$state['verified'], 'Copias verificadas', 'success'],
+                    [$state['remote'], 'Solo en Windows', 'muted'],
+                    [$state['requested'], 'Recuperaciones pendientes', 'warning'],
+                    [$state['waiting'], 'Por verificar', 'muted'],
+                ] as [$value,$label,$tone])
+                    <div class="sqa-odin-panel__kpi sqa-odin-panel__kpi--{{ $tone }}">
+                        <span class="sqa-odin-panel__kpi-label">{{ $label }}</span>
+                        <strong>{{ $value }}</strong>
                     </div>
-                    <p class="text-sm text-gray-500">Las copias históricas conservan 24 horas por defecto. Se rechazan nuevas recuperaciones cuando falta espacio; no se eliminan archivos activos para forzar una descarga. Las copias manuales y publicaciones revisadas quedan protegidas.</p>
-                    <x-filament::button type="submit">Guardar configuración</x-filament::button>
-                </form>
-            </x-filament::section>
+                @endforeach
+            </div>
+            <div class="sqa-odin-panel__two-col">
+                <section class="sqa-odin-panel__card">
+                    <div class="sqa-odin-panel__card-head"><div><h3>Caché histórica</h3><p>Uso local y política de conservación.</p></div><x-filament::icon icon="heroicon-o-circle-stack" class="sqa-odin-panel__header-icon"/></div>
+                    <div class="sqa-odin-panel__cache-number"><strong>{{ $state['cache_mib'] }}</strong><span> / {{ $state['settings']->cache_mib }} MiB</span></div>
+                    <div class="sqa-odin-panel__progress" role="progressbar" aria-label="Uso de caché" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ min(100, max(0, round(100 * $state['cache_mib'] / max(1, $state['settings']->cache_mib)))) }}"><span style="width:{{ min(100, max(0, round(100 * $state['cache_mib'] / max(1, $state['settings']->cache_mib)))) }}%"></span></div>
+                    <p class="sqa-odin-panel__card-copy">Último inventario: <b>{{ $state['settings']->last_sync_at ?? 'Pendiente' }}</b><br>Objetos registrados en Linux: <b>{{ $state['local_mib'] }} MiB</b></p>
+                    <span class="sqa-odin-panel__status sqa-odin-panel__status--{{ $state['prune'] ? 'warning' : 'success' }}">Limpieza Linux: {{ $state['prune'] ? 'Habilitada' : 'Solo simulación' }}</span>
+                    <p class="sqa-odin-panel__hint">Nunca se eliminan archivos originales del servidor Windows.</p>
+                </section>
+                <section class="sqa-odin-panel__card">
+                    <div class="sqa-odin-panel__card-head"><div><h3>Configuración de caché</h3><p>Límites de almacenamiento y frecuencia.</p></div><x-filament::icon icon="heroicon-o-adjustments-horizontal" class="sqa-odin-panel__header-icon"/></div>
+                    <form wire:submit="saveSettings" class="sqa-odin-panel__form">
+                        @foreach(['keepRecent'=>['Grabaciones recientes',1,50],'cacheHours'=>['Horas desde último acceso',1,168],'cacheMib'=>['Cuota histórica (MiB)',256,10240],'syncMinutes'=>['Inventario cada (minutos)',1,60]] as $field=>$meta)
+                            <label><span>{{ $meta[0] }}</span><x-filament::input.wrapper><x-filament::input type="number" wire:model="{{ $field }}" min="{{ $meta[1] }}" max="{{ $meta[2] }}" /></x-filament::input.wrapper>@error($field)<small class="sqa-odin-panel__error">{{ $message }}</small>@enderror</label>
+                        @endforeach
+                        <p class="sqa-odin-panel__hint sqa-odin-panel__form-full">Las recuperaciones se rechazan si no hay espacio; las grabaciones activas, copias manuales y publicaciones revisadas quedan protegidas.</p>
+                        <div class="sqa-odin-panel__form-full"><x-filament::button type="submit" wire:loading.attr="disabled" icon="heroicon-o-check">Guardar configuración</x-filament::button></div>
+                    </form>
+                </section>
+            </div>
             @if($state['maps'])
-                <x-filament::section>
-                    <x-slot name="heading">Cartografía original en Windows</x-slot>
-                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                <section class="sqa-odin-panel__card">
+                    <div class="sqa-odin-panel__card-head"><div><h3>Cartografía original en Windows</h3><p>Capas y terrenos registrados sin duplicar texturas.</p></div><x-filament::icon icon="heroicon-o-map" class="sqa-odin-panel__header-icon"/></div>
+                    <div class="sqa-odin-panel__kpis sqa-odin-panel__kpis--inside">
                         @foreach(['terrains'=>'Terrenos','layers'=>'Texturas originales','cached'=>'Capas en caché Linux','cached_mib'=>'Caché cartográfica (MiB)','pending'=>'Descargas pendientes'] as $key=>$label)
-                            <div><p class="text-sm text-gray-500">{{ $label }}</p><p class="text-xl font-semibold">{{ $state['maps'][$key] }}</p></div>
+                            <div class="sqa-odin-panel__kpi sqa-odin-panel__kpi--muted"><span class="sqa-odin-panel__kpi-label">{{ $label }}</span><strong>{{ $state['maps'][$key] }}</strong></div>
                         @endforeach
-                        <div><p class="text-sm text-gray-500">Limpieza de mapas</p><p>{{ $state['maps']['prune'] ? 'Activada' : 'Desactivada' }}</p></div>
                     </div>
-                    <p class="mt-3 text-sm text-gray-500">Terrenos protegidos por las últimas grabaciones: {{ implode(', ', $state['maps']['recent_worlds']) ?: 'Ninguno' }}. Las texturas se comparten por identificador de terreno. Las copias anteriores y la cartografía personalizada están protegidas.</p>
-                    <div class="mt-3 max-h-96 overflow-auto space-y-3">
+                    <p class="sqa-odin-panel__hint">Terrenos protegidos: {{ implode(', ', $state['maps']['recent_worlds']) ?: 'Ninguno' }} · Limpieza cartográfica: {{ $state['maps']['prune'] ? 'Activada' : 'Desactivada' }}</p>
+                    <details class="sqa-odin-panel__details"><summary>Ver inventario de cartografía</summary><div class="sqa-odin-panel__scroll sqa-odin-panel__stack">
                         @forelse($state['maps']['inventory'] as $terrain)
-                            <div wire:key="terrain-{{ $terrain->world }}" class="border-b border-gray-200 pb-2 dark:border-gray-700">
-                                <p class="font-medium">{{ $terrain->world }} · {{ $terrain->available ? 'Inventariado' : 'No localizado' }}</p>
-                                <p class="text-xs text-gray-500">{{ json_decode($terrain->definition,true)['credit'] ?? '' }} · {{ $terrain->seen_at }}</p>
-                                @foreach($state['maps']['assets']->get($terrain->world,[]) as $layer)
-                                    <p class="text-sm break-words">{{ \App\Services\Odin\OdinMapAssets::LAYERS[$layer->type]['label'] ?? $layer->type }} · {{ round($layer->bytes/1048576,2) }} MiB · {{ $layer->cached_at ? 'Caché Linux' : ($layer->requested_at ? 'Pendiente' : 'Original Windows / posible copia local') }} @if($layer->error)<span class="text-danger-500">{{ $layer->error }}</span>@endif</p>
+                            <div wire:key="terrain-{{ $terrain->world }}" class="sqa-odin-panel__list-item"><strong>{{ $terrain->world }}</strong><span class="sqa-odin-panel__status sqa-odin-panel__status--{{ $terrain->available ? 'success' : 'warning' }}">{{ $terrain->available ? 'Inventariado' : 'No localizado' }}</span>
+                                <p class="sqa-odin-panel__hint">{{ json_decode($terrain->definition, true)['credit'] ?? '' }} · {{ $terrain->seen_at }}</p>
+                                @foreach($state['maps']['assets']->get($terrain->world, []) as $layer)
+                                    <p class="sqa-odin-panel__card-copy">{{ \App\Services\Odin\OdinMapAssets::LAYERS[$layer->type]['label'] ?? $layer->type }} · {{ round($layer->bytes/1048576, 2) }} MiB · {{ $layer->cached_at ? 'Caché Linux' : ($layer->requested_at ? 'Pendiente' : 'Original Windows') }} @if($layer->error)<span class="sqa-odin-panel__error">{{ $layer->error }}</span>@endif</p>
                                 @endforeach
                             </div>
-                        @empty<p>Todavía no se ha recibido un inventario de mapas.</p>@endforelse
-                    </div>
-                </x-filament::section>
+                        @empty<p class="sqa-odin-panel__empty">Todavía no hay inventario cartográfico.</p>@endforelse
+                    </div></details>
+                </section>
             @endif
-            <x-filament::section>
-                <x-slot name="heading">Inventario de sesiones en Windows</x-slot>
-                <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <section class="sqa-odin-panel__card">
+                <div class="sqa-odin-panel__card-head"><div><h3>Inventario de sesiones en Windows</h3><p>Estado de importación y recuperación de grabaciones.</p></div><span class="sqa-odin-panel__count">{{ $state['sessions']->count() }} recientes</span></div>
+                <div class="sqa-odin-panel__kpis sqa-odin-panel__kpis--inside">
                     @foreach(['imported'=>'Importadas','pending'=>'Pendientes','processing'=>'Procesando','blocked'=>'No autorizadas','error'=>'Errores','missing'=>'No localizadas'] as $key=>$label)
-                        <div><p class="text-sm text-gray-500">{{ $label }}</p><p class="text-xl font-semibold">{{ $state['counts'][$key] ?? 0 }}</p></div>
+                        <div class="sqa-odin-panel__kpi sqa-odin-panel__kpi--muted"><span class="sqa-odin-panel__kpi-label">{{ $label }}</span><strong>{{ $state['counts'][$key] ?? 0 }}</strong></div>
                     @endforeach
                 </div>
-                <div class="mt-4 space-y-3">
+                <div class="sqa-odin-panel__recordings">
                     @forelse($state['sessions'] as $session)
-                        <div wire:key="session-{{ $session->session_id }}" class="border-b border-gray-200 pb-3 dark:border-gray-700 flex flex-wrap justify-between gap-2">
-                            <div class="min-w-0"><p class="font-medium break-words">{{ $session->title }}</p><p class="text-xs text-gray-500 break-all">{{ $session->session_id }} · {{ round($session->bytes/1048576,2) }} MiB · {{ ['imported'=>'Importada','pending'=>'Pendiente','processing'=>'Procesando','blocked'=>'No autorizada','error'=>'Error','missing'=>'No localizada'][$session->status] ?? $session->status }}</p>@if($session->error)<p class="text-sm text-danger-500 break-words">{{ $session->error }}</p>@endif</div>
-                            @if($session->status==='error')<x-filament::button color="gray" size="sm" wire:click="retrySession('{{ $session->session_id }}')">Reintentar</x-filament::button>@endif
+                        <div wire:key="session-{{ $session->session_id }}" class="sqa-odin-panel__record">
+                            <div class="sqa-odin-panel__record-main"><strong class="sqa-odin-panel__record-title">{{ $session->title }}</strong><p class="sqa-odin-panel__record-date">{{ $session->session_id }} · {{ round($session->bytes/1048576, 2) }} MiB</p><span class="sqa-odin-panel__status sqa-odin-panel__status--{{ $session->status === 'imported' ? 'success' : ($session->status === 'error' ? 'danger' : 'muted') }}">{{ ['imported'=>'Importada','pending'=>'Pendiente','processing'=>'Procesando','blocked'=>'No autorizada','error'=>'Error','missing'=>'No localizada'][$session->status] ?? $session->status }}</span>@if($session->error)<p class="sqa-odin-panel__error">{{ $session->error }}</p>@endif</div>
+                            @if($session->status === 'error')<x-filament::button color="gray" size="sm" wire:click="retrySession('{{ $session->session_id }}')" wire:loading.attr="disabled">Reintentar</x-filament::button>@endif
                         </div>
-                    @empty<p>El dedicado todavía no ha enviado el inventario.</p>@endforelse
+                    @empty<p class="sqa-odin-panel__empty">El dedicado aún no ha enviado el inventario.</p>@endforelse
                 </div>
-            </x-filament::section>
+            </section>
             @if(count($state['errors']))
-                <x-filament::section><x-slot name="heading">Errores de copias y recuperaciones</x-slot>
-                    @foreach($state['errors'] as $object)<div wire:key="object-{{ $object->id }}" class="py-2 border-b border-gray-200 dark:border-gray-700 flex flex-wrap justify-between gap-2"><div class="min-w-0"><p class="text-sm break-all">{{ $object->kind }} · {{ $object->id }}</p><p class="text-sm text-danger-500">{{ $object->error }}</p></div><x-filament::button color="gray" size="sm" wire:click="retryObject('{{ $object->id }}')">Reintentar</x-filament::button></div>@endforeach
-                </x-filament::section>
+                <section class="sqa-odin-panel__card">
+                    <div class="sqa-odin-panel__card-head"><div><h3>Incidencias de copias</h3><p>Errores de verificación y recuperación.</p></div></div>
+                    <div class="sqa-odin-panel__stack">
+                        @foreach($state['errors'] as $object)
+                            <div wire:key="object-{{ $object->id }}" class="sqa-odin-panel__record"><div class="sqa-odin-panel__record-main"><strong>{{ $object->kind }}</strong><p class="sqa-odin-panel__record-date">{{ $object->id }}</p><p class="sqa-odin-panel__error">{{ $object->error }}</p></div><x-filament::button color="gray" size="sm" wire:click="retryObject('{{ $object->id }}')" wire:loading.attr="disabled">Reintentar</x-filament::button></div>
+                        @endforeach
+                    </div>
+                </section>
             @endif
         </div>
     @endif

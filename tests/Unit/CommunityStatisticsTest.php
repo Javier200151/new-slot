@@ -633,7 +633,7 @@ class CommunityStatisticsTest extends TestCase
         self::assertArrayNotHasKey('at_vehicle_destroyed',$m);
     }
 
-    public function test_global_plane_destroyed_by_anti_air_never_counts_as_helicopter(): void
+    public function test_global_plane_destroyed_in_flight_counts_towards_combined_aerial_badge(): void
     {
         $r=$this->extract([
             ['PLAYER',$this->sample(0,1,'Consciente')],
@@ -647,8 +647,42 @@ class CommunityStatisticsTest extends TestCase
         ]);
         $m=$r['players'][1]['metrics'];
         self::assertSame(1,$m['aa_launches']);
+        self::assertSame(1,$m['aa_hits']);
+        self::assertSame(1,$m['heli_destroyed']); // Existing badge now combines helis + planes.
+        self::assertSame(1,$m['plane_hits']);
+        self::assertSame(1,$m['plane_destroyed']);
+    }
+
+    public function test_grounded_plane_counts_for_at_not_aerial_and_landed_helicopter_does_not_count_aa(): void
+    {
+        $rocket=['atRocket','white','ground-plane',1,[],'launcher',[],false,false];
+        $stinger=['aaMissile','white','landed-heli',1,[],'launcher',[],false,false];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(0,1,'Consciente')],
+            ['GLOBAL',[1,'plane','CUP_I_CESSNA_T41_UNARMED_RACS','aircraft',[100,0,3],0,[0,0,0],true,'GUER','','',1]],
+            ['CONTACTS',[1.1,1,[['plane','CUP_I_CESSNA_T41_UNARMED_RACS','vehicle',[100,0,3],true,true,'Plane','','hostile']]]],
+            ['EVENT',[2,1,'launch','M72 HEDP',[],[],$rocket]],
+            ['EVENT',[2.2,1,'ordnance','M72 HEDP',[],[100,0,3],$rocket]],
+            ['EVENT',[2.2,1,'hit','impacto',[100,0,3],[],'ground-plane']],
+            ['GLOBAL',[2.4,'plane','CUP_I_CESSNA_T41_UNARMED_RACS','aircraft',[100,0,3],0,[0,0,0],false,'GUER','','',1]],
+            ['GLOBAL',[10,'heli','I_COGUEF_M900_WDL_01','aircraft',[300,0,3],0,[0,0,0],true,'GUER','','',1]],
+            ['CONTACTS',[10.1,1,[['heli','I_COGUEF_M900_WDL_01','vehicle',[300,0,3],true,true,'Helicopter','','hostile']]]],
+            ['EVENT',[11,1,'launch','FIM-92F Stinger',[],[],$stinger]],
+            ['EVENT',[11.2,1,'ordnance','FIM-92F Stinger',[],[300,0,3],$stinger]],
+            ['EVENT',[11.2,1,'hit','impacto',[300,0,3],[],'landed-heli']],
+            ['GLOBAL',[11.4,'heli','I_COGUEF_M900_WDL_01','aircraft',[300,0,3],0,[0,0,0],false,'GUER','','',1]],
+            ['PLAYER',$this->sample(15,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(1,$m['at_launches']);
+        self::assertSame(1,$m['at_hits']);
+        self::assertSame(1,$m['at_vehicle_hits']);
+        self::assertSame(1,$m['at_vehicle_destroyed']);
+        self::assertSame(1,$m['at_ground_aircraft_hits']);
+        self::assertSame(1,$m['at_ground_aircraft_destroyed']);
+        self::assertSame(1,$m['aa_launches']);
         self::assertSame(0,$m['aa_hits']??0);
-        self::assertArrayNotHasKey('heli_destroyed',$m);
+        self::assertSame(0,$m['heli_destroyed']??0);
     }
 
 }

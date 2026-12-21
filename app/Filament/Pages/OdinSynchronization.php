@@ -13,7 +13,7 @@ use UnitEnum;
 
 class OdinSynchronization extends Page
 {
-    protected static string|UnitEnum|null $navigationGroup='ODIN';
+    protected static string|UnitEnum|null $navigationGroup='ODIN y estadísticas';
     protected static string|BackedEnum|null $navigationIcon='heroicon-o-circle-stack';
     protected static ?string $navigationLabel='Sincronización ODIN';
     protected static ?string $title='ODIN — Almacenamiento y sincronización';

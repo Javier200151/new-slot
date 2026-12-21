@@ -33,6 +33,7 @@
     <link rel="stylesheet" href="{{ asset('css/events.css') }}?v={{ filemtime(public_path('css/events.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/event-jump-nav.css') }}?v={{ filemtime(public_path('css/event-jump-nav.css')) }}">
     <link rel="stylesheet" href="{{ asset('css/event-orbat-markings.css') }}?v={{ filemtime(public_path('css/event-orbat-markings.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/event-odin-badges.css') }}?v={{ filemtime(public_path('css/event-odin-badges.css')) }}">
 @endpush
 
 @push('scripts')
@@ -236,6 +237,9 @@
                             <a href="#addons">Addons</a>
                         @endif
 
+                        @if(count($eventOdinBadges))
+                            <a href="#estadisticas-operativo">Estadísticas</a>
+                        @endif
                         @if($showEventMultimedia)
                             <a href="#multimedia">
                                 Multimedia
@@ -400,6 +404,9 @@
             @endif
 
 
+
+
+            @include('events.partials.odin-badges')
 
 
             {{-- =========================================================

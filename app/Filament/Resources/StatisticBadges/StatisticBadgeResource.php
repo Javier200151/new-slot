@@ -31,7 +31,7 @@ use Illuminate\Database\Eloquent\Model;
 class StatisticBadgeResource extends Resource
 {
     protected static ?string $model=StatisticBadge::class;
-    protected static string|UnitEnum|null $navigationGroup='Sistema';
+    protected static string|UnitEnum|null $navigationGroup='ODIN y estadísticas';
     protected static ?int $navigationSort=5;
     protected static string|BackedEnum|null $navigationIcon=Heroicon::OutlinedTrophy;
     protected static ?string $navigationLabel='Insignias estadísticas';
