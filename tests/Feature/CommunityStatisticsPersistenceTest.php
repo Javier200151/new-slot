@@ -71,6 +71,10 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame(1,$service->run(1,false)['processed']);
         self::assertFalse($service->blocksEviction($rev));
         self::assertSame(0,$service->run(1,false)['processed']);
+        // Filament may explicitly force a single-recording recalc without duplicating contributions.
+        self::assertSame(1,$service->run(1,false,$record,true)['processed']);
+        self::assertSame(1,DB::table('odin_statistics_sessions')->count());
+        self::assertSame(1,DB::table('odin_statistics_players')->count());
         // Upgrading the extractor reprocesses a prior version exactly once.
         DB::table('odin_statistics_sessions')->update(['algorithm'=>1]);
         self::assertTrue($service->blocksEviction($rev));

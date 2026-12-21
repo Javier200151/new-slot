@@ -120,6 +120,7 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make('Usuarios'),
                 NavigationGroup::make('Procedimientos'),
                 NavigationGroup::make('Reclutamiento'),
+                NavigationGroup::make('ODIN'),
                 NavigationGroup::make('Sistema'),
             ])
             ->navigationItems([
