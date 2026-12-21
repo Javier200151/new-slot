@@ -12,7 +12,7 @@ test('web parser consumes fragmented UTF-8 stream with no full response.text cop
 test('historic selection polls 202 before decoding and retains the original recording UUID',async()=>{
   let calls=0,chosen,history=[];const status={set textContent(v){history.push(v);}};
   const entry={id:'1-2',webId:'record-uuid',contentUrl:'/odin/api/v1/partidas/record-uuid/contenido'};
-  const context={entries:[entry],openTask:0,$:()=>status,setTimeout:f=>f(),webResponse:async(url)=>{if(url===entry.contentUrl){calls++;return calls===1?{status:202,body:{cancel:async()=>{}}}:{status:200};}return{json:async()=>({player_slots:[]})};},parseWebRPT:async()=>({usable:[{id:'1-2',duration:10}],skipped:0}),choose:r=>{chosen=r;},draw:()=>{}};
+  const context={URL,location:{origin:'https://odin.example'},webContext:{canViewGlobal:false},entries:[entry],openTask:0,$:()=>status,setTimeout:f=>f(),webResponse:async(url)=>{if(new URL(url,'https://odin.example').pathname===entry.contentUrl){calls++;return calls===1?{status:202,body:{cancel:async()=>{}}}:{status:200};}return{json:async()=>({player_slots:[]})};},parseWebRPT:async()=>({usable:[{id:'1-2',duration:10}],skipped:0}),choose:r=>{chosen=r;},draw:()=>{}};
   vm.createContext(context);vm.runInContext(html.slice(html.indexOf('async function openEntry('),html.indexOf('function updateOperatives(')),context);
   await context.openEntry(0);assert.equal(calls,2);assert.ok(history.some(v=>v.includes('Cargando archivo')));assert.equal(chosen.shareEntry.webId,'record-uuid');
 });

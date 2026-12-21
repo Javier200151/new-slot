@@ -82,6 +82,39 @@ final class OdinRptParserTest extends TestCase
         self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
     }
 
+    public function test_global_counts_invalid_records_and_futuristic_odin_kinds_without_leaking_them_to_replay(): void
+    {
+        $id = '2026-12-21-11-19-36-440-483787-1';
+        $source = "ODIN START $id Altis 850 global1 size=20480\n".
+            "ODIN PLAYER $id [1,1,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n".
+            "ODIN GLOBAL $id [2,\"2:32\",\"B_HMG_01_high_F\",\"vehicle\",[1,2,3],180,[0,0,0],true,\"WEST\",\"\",\"M2\",1]\n".
+            "ODIN GLOBAL $id [3,\"2:32\",\"B_HMG_01_high_F\",\"unexpected_kind\",[1,2,3],180,[0,0,0],true,\"WEST\",\"\",\"M2\",1]\n".
+            "ODIN SENSOR_V2 $id [4,\"future-telemetry\"]\n";
+        $result = (new OdinRptParser)->parse($source);
+        self::assertSame(2, $result['global_seen']);
+        self::assertSame(1, $result['global_accepted']);
+        self::assertSame(1, $result['global_rejected']);
+        self::assertSame(1, $result['skipped']);
+        self::assertSame(['SENSOR_V2' => 1], $result['unknown_kinds']);
+        self::assertCount(1, $result['sessions']);
+        self::assertSame(1, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
+        self::assertStringNotContainsString('SENSOR_V2', $result['sessions'][0]['content']);
+    }
+
+    public function test_valid_flat_and_batched_global_have_no_rejections(): void
+    {
+        $id = '2026-12-21-11-19-36-440-483787-1';
+        $source = "ODIN START $id Altis 850 global1\n".
+            "ODIN PLAYER $id [0,1,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n".
+            "ODIN GLOBAL $id [1,\"2:312\",\"B_HMG_01_high_F\",\"vehicle\",[1,2,3],0,[0,0,0],true,\"WEST\",\"\",\"M2\",1]\n".
+            "ODIN GLOBAL $id [2,[[\"e1\",\"B_soldier_F\",\"ai\",[1,2,3],true,true,\"\",\"\",\"unknown\",0,-1]]]\n";
+        $r = (new OdinRptParser)->parse($source);
+        self::assertSame(2, $r['global_seen']);
+        self::assertSame(2, $r['global_accepted']);
+        self::assertSame(0, $r['global_rejected']);
+        self::assertSame(0, $r['skipped']);
+    }
+
     public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
     {
         $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');

@@ -15,7 +15,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$recordPattern = '\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE|GLOBAL) ([\d-]+) (.*)$'
+# Preserve *all* plausible ODIN telemetry kinds by session, including future addon versions.
+# Only ODIN messages are archived; unrelated server RPT lines stay outside the web import.
+$recordPattern = '\bODIN ([A-Z][A-Z0-9_]{0,31}) (\d+(?:-\d+)*) (.*)$' 
 $odinUtf8 = New-Object System.Text.UTF8Encoding($false)
 $odinStrictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
 $madridTimeZone = [TimeZoneInfo]::FindSystemTimeZoneById('Romance Standard Time')
