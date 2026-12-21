@@ -97,3 +97,22 @@ test('real flat GLOBAL entities are adapted to the indexed playback format',()=>
   assert.equal(contacts.get('2:312').data[3][0],9760.62);
   assert.equal(contacts.get('2:312').data[8],'unknown','faction alone does not establish hostility');
 });
+
+test('real flat GLOBAL aircraft and ship are rendered as vehicles, unknown kinds rejected',()=>{
+  const c=vm.createContext({});
+  vm.runInContext('const colors={ai:"#f00",vehicle:"#ff0",emptyVehicle:"#aaa"};\n'+
+    'function buildMarkerTracks(){return [];} function recoverRecordedImpacts(){} function countEnemiesSeen(){return 0;}',c);
+  vm.runInContext(section('function readArray(source)', 'function buildMarkerTracks(rows)'),c);
+  const id='2026-12-21-9-10-11-835-123188-1';
+  const sample=(kind,uid)=>`ODIN GLOBAL ${id} [1,"${uid}","B_Plane_CAS_01_F","${kind}",[100,200,3],180,[0,0,0],true,"WEST","","Aircraft",1]`;
+  const raw=[`ODIN START ${id} Altis 850 global1 size=30720`,
+    `ODIN PLAYER ${id} [0,1,"J","G",[0,0,0],[0,1,0],[]]`,
+    sample('aircraft','plane'),sample('ship','boat'),sample('unknown','reject')].join('\n');
+  const r=c.parseRPT(raw);
+  assert.equal(r.skipped,1);
+  assert.equal(r.usable.length,1);
+  const contacts=c.globalContactsAt(r.usable[0].globalPlayback,2);
+  assert.equal(contacts.size,2);
+  assert.equal(contacts.get('plane').data[2],'vehicle');
+  assert.equal(contacts.get('boat').data[2],'vehicle');
+});

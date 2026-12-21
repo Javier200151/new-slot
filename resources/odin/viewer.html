@@ -485,12 +485,13 @@ function createRptParser(){
           // Preserve the original RPT in Laravel; adapt only the viewer's internal shape.
           if(itemData.length!==12||typeof itemData[1]!=="string"||!itemData[1]||
              typeof itemData[2]!=="string"||
-             !["ai","vehicle","emptyVehicle","removed"].includes(itemData[3])||
+             !["ai","vehicle","emptyVehicle","aircraft","ship","removed"].includes(itemData[3])||
              !vector(itemData[4])||!Number.isFinite(itemData[5])||!vector(itemData[6])||
              typeof itemData[7]!=="boolean"||typeof itemData[8]!=="string"||
              typeof itemData[9]!=="string"||typeof itemData[10]!=="string"||
              !Number.isFinite(itemData[11]))throw Error();
-          const [,id,klass,entityKind,pos,heading,,alive,faction,nativeType,label]=itemData;
+          const [,id,klass,originalKind,pos,heading,,alive,faction,nativeType,label]=itemData;
+           const entityKind=["aircraft","ship"].includes(originalKind)?"vehicle":originalKind;
           // Faction (WEST/EAST/GUER) alone does not establish friend-or-foe.
           // Do not falsely classify GUER as hostile: that depends on mission alliances.
           const relation=faction==="CIV"?"civilian":"unknown";
