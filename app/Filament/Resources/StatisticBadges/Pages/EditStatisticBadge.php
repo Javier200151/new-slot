@@ -4,7 +4,6 @@ namespace App\Filament\Resources\StatisticBadges\Pages;
 use App\Filament\Resources\StatisticBadges\StatisticBadgeResource;
 use App\Services\Statistics\BadgeEvidenceService;
 use App\Services\Statistics\BadgeService;
-use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -22,20 +21,26 @@ class EditStatisticBadge extends EditRecord
             app(BadgeService::class)->syncMissingStudentHolder();
             $this->record->refresh();
         }
-        $this->auditUserId = (int) ($this->record->holder_id ?? 0);
+        $this->resetAuditSelection();
     }
 
     public function auditUsers(): array
     {
-        // Include zero-point members too; otherwise their absence cannot be audited.
-        return User::query()->whereNotNull('promo_id')->whereNull('deleted_at')
-            ->orderBy('nick')->pluck('nick','id')->map('strval')->all();
+        abort_unless(StatisticBadgeResource::canViewAny(), 403);
+        return app(BadgeEvidenceService::class)->auditUsers($this->record);
+    }
+
+    private function resetAuditSelection(): void
+    {
+        $users = $this->auditUsers();
+        $holder = $this->record->holder_id;
+        $this->auditUserId = $holder && isset($users[$holder]) ? (int) $holder : null;
     }
 
     public function auditReport(): array
     {
         abort_unless(StatisticBadgeResource::canViewAny(), 403);
-        if (!$this->auditUserId) return [];
+        if (!$this->auditUserId || !isset($this->auditUsers()[$this->auditUserId])) return [];
         return app(BadgeEvidenceService::class)->report($this->record, (int) $this->auditUserId);
     }
 
@@ -50,7 +55,7 @@ class EditStatisticBadge extends EditRecord
                     abort_unless(StatisticBadgeResource::canViewAny(), 403);
                     app(BadgeService::class)->refresh();
                     $this->record->refresh();
-                    if ($this->record->holder_id) $this->auditUserId = (int) $this->record->holder_id;
+                    $this->resetAuditSelection();
                     Notification::make()->title('Adjudicación revisada con los datos actuales')->success()->send();
                 }),
         ];
@@ -63,5 +68,6 @@ class EditStatisticBadge extends EditRecord
         }
         app(BadgeService::class)->refresh();
         $this->record->refresh();
+        if (!isset($this->auditUsers()[$this->auditUserId])) $this->resetAuditSelection();
     }
 }

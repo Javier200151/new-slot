@@ -29,6 +29,15 @@ final class BadgeEvidenceService extends PublicStatisticsService
             ->where('audit_part.user_id', $userId);
     }
 
+    /** Players with actual metric data, including meaningful zero-valued measurements. */
+    public function auditUsers(StatisticBadge $badge): array
+    {
+        return collect(app(CommunityMetrics::class)->playerRows($badge->metric, BadgeService::badgeFilters($badge)))
+            ->filter(fn ($row) => $row['total'] != 0 || $row['events'] > 0 || $row['samples'] > 0)
+            ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)
+            ->pluck('label', 'id')->all();
+    }
+
     /** @return array{label:string,total:float,events:int,entries:array,message:string,more:bool} */
     public function report(StatisticBadge $badge, int $userId): array
     {
