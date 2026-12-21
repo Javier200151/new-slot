@@ -55,6 +55,19 @@ final class OdinRptParserTest extends TestCase
         self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
     }
 
+    public function test_flat_global_records_from_live_addon_are_preserved_without_changing_players(): void
+    {
+        $id = '2026-12-21-9-10-11-835-123188-1';
+        $source = "ODIN START $id Altis 850 global1 size=30720\n".
+            "ODIN PLAYER $id [0,1,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n".
+            "ODIN GLOBAL $id [0.00100708,\"2:312\",\"I_COGUEF_Desertor_UGL_WDL_01\",\"ai\",[9760.62,5749.09,3.74031],114,[0,0,0],true,\"GUER\",\"\",\"Ropata Naitaku\",1]\n".
+            "ODIN GLOBAL $id [0.00100708,\"2:315\",\"I_COGUEF_Desertor_UGL_WDL_01\",\"ai\",[9759.27,5746.83,3.74024],105,[0,0,0],true,\"GUER\",\"\",\"Lagi Tuikabe\",1]\n";
+        $result = (new OdinRptParser)->parse($source);
+        self::assertSame(0, $result['skipped']);
+        self::assertSame(1, $result['sessions'][0]['player_samples']);
+        self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
+    }
+
     public function test_invalid_player_is_not_a_recording_and_prefix_must_be_exact(): void
     {
         $r = (new OdinRptParser)->parse('ODIN PLAYER 1-2 [1,2,"bad","group",[1],[1,2],[]]');
