@@ -76,5 +76,11 @@ final class OdinGlobalReplayAccessTest extends TestCase
         self::assertIsString($viewer);
         self::assertStringNotContainsString('id="sqa-publish"', $viewer);
         self::assertStringContainsString('id="sqa-mode"', $viewer);
+        self::assertStringContainsString('role="switch" aria-checked="false" data-mode="tactical"', $viewer);
+        self::assertStringContainsString('sqa-switch-fog', $viewer);
+        self::assertStringContainsString('sqa-switch-global', $viewer);
+        self::assertStringContainsString('const next=session.odinMode==="global"?"tactical":"global"', $viewer);
+        self::assertStringContainsString('async function openEntry(index,stamp=null,desiredMode="tactical")', $viewer);
+        self::assertStringContainsString('Este RPT no contiene muestras ODIN GLOBAL', $viewer);
     }
 }

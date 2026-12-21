@@ -179,6 +179,20 @@ dialog p{color:var(--muted);font-size:13px}
 .visibility-row button{flex:none;color:#f59e0b}
 #visibility-pagination{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px}
 @media(max-width:550px){#visibility-filters{grid-template-columns:1fr 1fr}#visibility-filters label:first-child{grid-column:1/-1}}
+
+/* Hotfix 042 — selector local de modo ODIN, sin persistencia de servidor */
+#sqa-mode.sqa-replay-switch{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:5px 10px;background:#111c25;border:1px solid #46515b;border-radius:10px;cursor:pointer;white-space:nowrap;transition:border-color .15s,background .15s}
+#sqa-mode.sqa-replay-switch[hidden]{display:none!important}
+#sqa-mode.sqa-replay-switch:disabled{opacity:.55;cursor:progress}
+#sqa-mode.sqa-replay-switch:focus-visible{outline:2px solid #f3a43a;outline-offset:3px}
+#sqa-mode .sqa-switch-text{font-size:11px;font-weight:600;color:#85949c;transition:color .15s}
+#sqa-mode[data-mode="tactical"] .sqa-switch-fog{color:#dcebf6}
+#sqa-mode[data-mode="global"] .sqa-switch-global{color:#ffc476}
+#sqa-mode .sqa-switch-track{position:relative;display:block;flex:0 0 42px;width:42px;height:23px;background:#324554;border:1px solid #536474;border-radius:999px;transition:background .15s}
+#sqa-mode[data-mode="global"] .sqa-switch-track{background:#a75c17;border-color:#ec9a37}
+#sqa-mode .sqa-switch-thumb{position:absolute;top:2px;left:2px;width:17px;height:17px;background:#eef5f9;border-radius:50%;box-shadow:0 1px 5px #0008;transition:transform .18s ease}
+#sqa-mode[data-mode="global"] .sqa-switch-thumb{transform:translateX(19px);background:#fff0d3}
+@media (max-width:720px){#sqa-mode.sqa-replay-switch{gap:5px;padding:5px 7px}#sqa-mode .sqa-switch-text{font-size:10px}#sqa-mode .sqa-switch-track{flex-basis:36px;width:36px}#sqa-mode[data-mode="global"] .sqa-switch-thumb{transform:translateX(13px)}}
 </style>
 <main>
   <div class="center">
@@ -189,7 +203,11 @@ dialog p{color:var(--muted);font-size:13px}
       <label class="file-picker">Abrir RPT<input id="file" type="file"></label>
       <span class="session-controls">
         <select id="sessions" aria-label="Elige operativo" disabled><option value="">Elige operativo</option></select>
-        <button id="sqa-mode" type="button" hidden disabled aria-label="Cambiar modo ODIN" title="Cambiar entre niebla de guerra y visión global">Niebla de guerra</button>
+        <button id="sqa-mode" class="sqa-replay-switch" type="button" role="switch" aria-checked="false" data-mode="tactical" hidden disabled aria-label="Visión global desactivada. Modo niebla de guerra" title="Alternar modo solo para esta sesión de visualización">
+          <span class="sqa-switch-text sqa-switch-fog">Niebla de guerra</span>
+          <span class="sqa-switch-track" aria-hidden="true"><span class="sqa-switch-thumb"></span></span>
+          <span class="sqa-switch-text sqa-switch-global">Visión global</span>
+        </button>
         <button id="sqa-visibility" class="icon-button" type="button" hidden disabled aria-label="Gestionar visibilidad de grabaciones" title="Gestionar visibilidad de grabaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button>
         <button id="share-replay" class="icon-button" type="button" aria-label="Compartir grabación" title="Compartir grabación" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><path d="M8 11l8-5M8 13l8 5"/><circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="5" r="2.5"/><circle cx="18.5" cy="19" r="2.5"/></svg></button>
       </span>
@@ -1321,10 +1339,17 @@ function countEnemiesSeen(item) {
 function updateReplayModeButton(){
   const button=$("sqa-mode");
   const available=!!(catalogPage&&webContext.canViewGlobal&&session?.shareEntry?.webId);
+  const global=available&&session?.odinMode==="global";
   button.hidden=!available;
   button.disabled=!available;
-  button.textContent=session?.odinMode==="global"?"Visión global · cambiar a niebla":"Niebla de guerra · cambiar a global";
-  button.setAttribute("aria-pressed",session?.odinMode==="global"?"true":"false");
+  button.dataset.mode=global?"global":"tactical";
+  button.setAttribute("aria-checked",global?"true":"false");
+  button.setAttribute("aria-label",global
+    ?"Visión global activada. Cambiar a niebla de guerra"
+    :"Niebla de guerra activada. Cambiar a visión global");
+  button.title=global
+    ?"Visión global solo en tu navegador. Volver a niebla de guerra"
+    :"Niebla de guerra. Activar visión global solo en tu navegador";
 }
 $("sqa-mode").onclick=()=>{
   if(!catalogPage||!webContext.canViewGlobal||!session?.shareEntry?.webId)return;
@@ -3295,7 +3320,10 @@ async function openEntry(index,stamp=null,desiredMode="tactical"){
     if(task!==openTask)return;
     choose(recording);
     if(Number.isFinite(stamp)){time=Math.max(0,Math.min(recording.duration,stamp));draw();}
-    $("status").textContent=skipped?skipped+" l\u00edneas omitidas":"";
+    const noGlobalSamples=desiredMode==="global"&&entry.webId&&!(recording.globalPlayback?.timeline?.length);
+    $("status").textContent=noGlobalSamples
+      ?"Este RPT no contiene muestras ODIN GLOBAL. La visión global no está disponible en esta grabación."
+      :(skipped?skipped+" l\u00edneas omitidas":"");
   }catch{
     if(task===openTask)$("status").textContent="No se pudo abrir esta sesión ODIN. Si es histórica, comprueba el dedicado e inténtalo de nuevo.";
   }
