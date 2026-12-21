@@ -1,5 +1,7 @@
 <x-filament-panels::page>
-    @php($state = $this->overview())
+    @php
+        $state = $this->overview();
+    @endphp
     @if(!$state['ready'])
         <x-filament::section>Ejecuta las migraciones de ODIN para habilitar este panel.</x-filament::section>
     @else
@@ -88,7 +90,9 @@
                                 <small>{{ $run->created_at }}</small>
                                 @if($run->result)<p class="sqa-odin-panel__result">{{ $run->result }}</p>@endif
                             </div>
-                        @empty<p class="sqa-odin-panel__empty">Todavía no se han solicitado tareas manuales.</p>@endforelse
+                        @empty
+                            <p class="sqa-odin-panel__empty">Todavía no se han solicitado tareas manuales.</p>
+                        @endforelse
                     </div>
                 </section>
                 <section class="sqa-odin-panel__card">
@@ -100,7 +104,9 @@
                                 <small class="sqa-odin-panel__result">{{ $error->id }}</small>
                                 <p class="sqa-odin-panel__error">{{ $error->messages }}</p>
                             </div>
-                        @empty<p class="sqa-odin-panel__empty">No hay importaciones recientes en error.</p>@endforelse
+                        @empty
+                            <p class="sqa-odin-panel__empty">No hay importaciones recientes en error.</p>
+                        @endforelse
                     </div>
                 </section>
             </div>

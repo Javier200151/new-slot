@@ -22,6 +22,21 @@ final class EventOdinBadgeProgress
             return [];
         }
 
+        // A recorded duration is credited to CURRENT ORBAT members even if no
+        // player identifier was resolved from ODIN telemetry.
+        $durations = DB::table('odin_statistics_sessions as s')
+            ->join('odin_recordings as r','r.id','=','s.recording_id')
+            ->join('odin_revisions as v',function ($join): void {
+                $join->on('v.id','=','s.revision_id')->on('v.id','=','r.current_revision_id')
+                    ->on('v.recording_id','=','r.id');
+            })
+            ->join('odin_imports as i','i.id','=','v.import_id')
+            ->where('s.event_id',$event->id)->where('r.operation_id',$event->id)
+            ->where('s.algorithm',OdinMetricExtractor::VERSION)
+            ->where('s.closed',true)->where('r.is_hidden',false)->where('r.policy_blocked',false)
+            ->where('v.status','ready')->where('i.status','lista')->where('v.player_samples','>',0)
+            ->pluck('s.duration_seconds','s.recording_id')->all();
+
         $records = DB::table('odin_statistics_sessions as s')
             ->join('odin_recordings as r', 'r.id', '=', 's.recording_id')
             ->join('odin_revisions as v', function ($join): void {
@@ -42,12 +57,8 @@ final class EventOdinBadgeProgress
             ->where('v.player_samples', '>', 0)
             ->whereNotNull('p.user_id')
             ->whereNull('u.deleted_at')
-            ->select('s.recording_id', 's.closed', 'p.user_id', 'p.metrics', 'u.nick', 'u.status_id')
+            ->select('s.recording_id', 's.closed', 's.duration_seconds', 'p.user_id', 'p.metrics', 'u.nick', 'u.status_id')
             ->get();
-
-        if ($records->isEmpty()) {
-            return [];
-        }
 
         // The user must have identifiable telemetry in THIS event to receive a personal row.
         // Being assigned to an ORBAT slot alone does not establish participation.
@@ -59,7 +70,7 @@ final class EventOdinBadgeProgress
             }
             $id = (int) $record->user_id;
             $people[$id] ??= ['id' => $id, 'nick' => (string) $record->nick,
-                'status_id' => (int) $record->status_id, 'metrics' => [],
+                'status_id' => (int) $record->status_id, 'metrics' => [], 'links' => ['friendly_in'=>[], 'friendly_out'=>[]],
                 'sessions' => [], 'complete' => true];
             $person = &$people[$id];
             $person['sessions'][$record->recording_id] = true;
@@ -67,6 +78,13 @@ final class EventOdinBadgeProgress
                 $person['complete'] = false;
             }
             foreach ($metrics as $key => $value) {
+                if (in_array($key,['friendly_in','friendly_out'],true) && is_array($value)) {
+                    foreach ($value as $otherId=>$amount) {
+                        if (ctype_digit((string)$otherId) && is_numeric($amount))
+                            $person['links'][$key][$otherId] = ($person['links'][$key][$otherId]??0)+(int)$amount;
+                    }
+                    continue;
+                }
                 if (!is_numeric($value)) {
                     continue;
                 }
@@ -78,11 +96,13 @@ final class EventOdinBadgeProgress
             }
             unset($person);
         }
-        if (!$people) {
-            return [];
-        }
-
         $groups = [];
+        $linkedIds = [];
+        foreach ($people as $person) foreach ($person['links'] as $links)
+            foreach (array_keys($links) as $uid) $linkedIds[]=(int)$uid;
+        $linkedNames = $linkedIds ? DB::table('users')->whereNull('deleted_at')
+            ->whereIn('id',array_unique($linkedIds))->pluck('nick','id')->all() : [];
+
         $badges = StatisticBadge::query()->where('is_active', true)
             ->where('show_public', true)
             ->whereIn('metric', array_keys(array_filter(MetricCatalog::PLAYER,
@@ -91,6 +111,18 @@ final class EventOdinBadgeProgress
 
         foreach ($badges as $badge) {
             if (!$this->matchesEventFilters($badge, $event)) {
+                continue;
+            }
+            if ($badge->metric === 'hours') {
+                $ids = app(CommunityMetrics::class)->currentMemberIdsForEvent((int)$event->id);
+                $members = DB::table('users')->whereIn('id',$ids)->whereNull('deleted_at')
+                    ->whereNotNull('promo_id')->orderBy('nick')->pluck('nick')->all();
+                $seconds = (int)round(array_sum($durations));
+                if ($members && $seconds>0) $groups[] = [
+                    'badge'=>$badge, 'label'=>'Tiempo aportado a todos los inscritos', 'unit'=>'',
+                    'top'=>[], 'self'=>null, 'participants'=>count($members),
+                    'common_duration'=>self::durationLabel($seconds), 'members'=>$members,
+                ];
                 continue;
             }
             $entries = [];
@@ -104,7 +136,7 @@ final class EventOdinBadgeProgress
                 }
                 $entries[] = [
                     'id' => $person['id'], 'nick' => $person['nick'], 'value' => round($value, 3),
-                    'detail' => self::detail($badge->metric, $person['metrics']),
+                    'detail' => self::detail($badge->metric, $person['metrics'] + ['friendly_in'=>$person['links']['friendly_in'], 'friendly_out'=>$person['links']['friendly_out'], '_names'=>$linkedNames]),
                 ];
             }
             // No update to this metric in this event: do not show a decorative/empty badge.
@@ -169,7 +201,7 @@ final class EventOdinBadgeProgress
             'unconscious_minutes', 'unconscious_avg_minutes' => 'unconscious_seconds',
             'unconscious_max_minutes' => 'unconscious_max_seconds',
             'at_accuracy' => 'at_resolved', 'aa_accuracy' => 'aa_resolved',
-            'no_unconscious', 'no_unconscious_pct' => 'unconscious',
+            'no_unconscious', 'no_unconscious_pct', 'no_unconscious_streak' => 'unconscious',
             'no_friendly' => 'friendly_hits',
             default => $metric,
         };
@@ -188,11 +220,16 @@ final class EventOdinBadgeProgress
             'unconscious_max_minutes' => $value / 60,
             'at_accuracy' => $value > 0 && isset($d['at_hits']) ? 100 * $d['at_hits'] / $value : null,
             'aa_accuracy' => $value > 0 && isset($d['aa_hits']) ? 100 * $d['aa_hits'] / $value : null,
-            'no_unconscious' => $complete ? ($value === 0.0 ? 1.0 : 0.0) : null,
+            'no_unconscious', 'no_unconscious_streak' => $complete ? ($value === 0.0 ? 1.0 : 0.0) : null,
             'no_unconscious_pct' => $complete ? ($value === 0.0 ? 100.0 : 0.0) : null,
             'no_friendly' => $complete ? ($value === 0.0 ? 1.0 : 0.0) : null,
             default => $value,
         };
+    }
+
+    public static function durationLabel(int $seconds): string
+    {
+        return sprintf('%02d:%02d:%02d', intdiv($seconds,3600), intdiv($seconds%3600,60), $seconds%60);
     }
 
     /** Only persisted derived counts are displayed; never expose global entity tracks. */
@@ -207,11 +244,19 @@ final class EventOdinBadgeProgress
                 ['aa_launches'=>'Lanzamientos AA','aa_resolved'=>'Evaluables','aa_hits'=>'Impactos estimados',
                     'aa_misses'=>'Sin impacto','heli_hits'=>'Aeronaves alcanzadas estimadas',
                     'heli_destroyed'=>'Derribos estimados','plane_destroyed'=>'Aviones/cazas derribados'],
-            'fall', 'explosion', 'unconscious', 'recoveries', 'no_unconscious', 'no_unconscious_pct' =>
+            'fall', 'explosion', 'unconscious', 'recoveries', 'no_unconscious', 'no_unconscious_pct', 'no_unconscious_streak' =>
                 ['unconscious'=>'Inconsciencias','fall'=>'Caídas estimadas', 'explosion'=>'Explosiones estimadas',
                     'recoveries'=>'Recuperaciones'],
             default => [$metric => MetricCatalog::PLAYER[$metric][0] ?? $metric],
         };
+        if (in_array($metric,['friendly_hits','friendly_received'],true)) {
+            $kind=$metric==='friendly_hits'?'friendly_out':'friendly_in';
+            $label=$metric==='friendly_hits'?'Víctimas':'Autores';
+            $names=$data['_names']??[];$parts=[];
+            foreach (($data[$kind]??[]) as $uid=>$count)
+                $parts[] = ($names[(int)$uid]??'Jugador #'.(int)$uid).' ('.(int)$count.')';
+            return $label.': '.($parts ? implode(' · ',$parts) : 'ninguno');
+        }
         $parts = [];
         foreach ($keys as $key => $label) {
             if (isset($data[$key])) {

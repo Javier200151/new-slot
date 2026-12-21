@@ -91,9 +91,20 @@
                 <div class="sqa-badge-ranking-row"><span>{{ $loop->iteration }}.</span>
                     @if($row['url'])<a href="{{ $row['url'] }}">{{ $row['label'] }}</a>@else<span>{{ $row['label'] }}</span>@endif
                     <strong>{{ rtrim(rtrim(number_format($row['total'],2,',','.'),'0'),',') }} {{ \App\Services\Statistics\MetricCatalog::PLAYER[$extraMetric][1] ?? '' }}</strong>
+                    @if($extraMetric === 'best_streak' && !empty($row['period_from']))
+                        <small class="sqa-stats__hint" style="margin-left: .5rem;">{{ \Carbon\CarbonImmutable::parse($row['period_from'])->format('d/m/Y') }} — {{ \Carbon\CarbonImmutable::parse($row['period_to'])->format('d/m/Y') }} @if($row['in_progress']) · En curso @endif</small>
+                    @elseif($extraMetric === 'unconscious_avg')
+                        <small class="sqa-stats__hint" style="margin-left: .5rem;">{{ $row['events'] }} grabaciones ODIN</small>
+                    @endif
                     @if($selectedBadge && ($row['id']??null)===$selectedBadge->holder_id) @include('statistics.badge-icon',['badge'=>$selectedBadge]) @endif
                 </div>
-            @empty<p class="sqa-stats__empty">No hay datos verificables con estos filtros.</p>@endforelse
+            @empty
+                @if($extraMetric === 'unconscious_avg')
+                    <p class="sqa-stats__empty">Ningún jugador alcanza aún el mínimo de 3 operativos con grabaciones ODIN válidas para calcular este promedio.</p>
+                @else
+                    <p class="sqa-stats__empty">No hay datos verificables con estos filtros.</p>
+                @endif
+            @endforelse
             <p class="sqa-stats__hint">Inscripciones según ORBAT, no asistencia certificada. Los cálculos de ODIN por proximidad son aproximados; los datos no registrados no cuentan como cero. Criterios de distancia y tiempo sujetos a validación.</p>
         @endif
     </section>

@@ -86,6 +86,27 @@ final class OdinStatisticsStore
             $ids=array_unique($ids);
             if(count($ids)===1){$match[$pid]=reset($ids);$counts[$match[$pid]]=($counts[$match[$pid]]??0)+1;}
         }
+        // A BOB point is credited ONLY when both ends resolve to two distinct,
+        // unambiguous human users registered to this event. Sides are irrelevant.
+        foreach ($result['players'] as &$player) {
+            if (array_key_exists('friendly_hits',$player['metrics'])) $player['metrics']['friendly_hits']=0;
+            if (array_key_exists('friendly_received',$player['metrics'])) $player['metrics']['friendly_received']=0;
+        }
+        unset($player);
+        foreach ($result['friendly_pairs'] ?? [] as $pair=>$episodes) {
+            [$shooter,$victim]=array_map('intval',explode(':',(string)$pair));
+            $aid=$match[$shooter]??null;$vid=$match[$victim]??null;
+            if (!$aid || !$vid || $aid===$vid || ($counts[$aid]??0)!==1 || ($counts[$vid]??0)!==1) continue;
+            $number=(int)$episodes;
+            if ($number<=0 || !isset($result['players'][$shooter],$result['players'][$victim])) continue;
+            $a=&$result['players'][$shooter]['metrics'];
+            $v=&$result['players'][$victim]['metrics'];
+            $a['friendly_hits']=($a['friendly_hits']??0)+$number;
+            $v['friendly_received']=($v['friendly_received']??0)+$number;
+            $a['friendly_out'][(string)$vid]=($a['friendly_out'][(string)$vid]??0)+$number;
+            $v['friendly_in'][(string)$aid]=($v['friendly_in'][(string)$aid]??0)+$number;
+            unset($a,$v);
+        }
         return DB::transaction(function()use($row,$result,$match,$counts){
             $fresh=DB::table('odin_recordings')->where('id',$row->recording_id)->lockForUpdate()->first();
             if(!$fresh||$fresh->current_revision_id!==$row->revision_id||(int)$fresh->operation_id!==(int)$row->event_id)return false;

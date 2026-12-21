@@ -53,25 +53,17 @@ class CommunityMetrics extends PublicStatisticsService
         return in_array(CarbonImmutable::parse($date, 'Europe/Madrid')->dayOfWeekIso, [2,5], true);
     }
 
-    /** Each celebrated official date is a single jornada. Missing a date breaks the run. */
+    /** Compatibility helper for old callers; one valid week needs two distinct dates. */
     public static function streaks(array $days): array
     {
-        ksort($days, SORT_STRING);
-        $result = [];
-        foreach ($days as $members) {
-            $present = array_fill_keys(array_unique($members), true);
-            foreach ($result as $id => &$run) {
-                if (!isset($present[$id])) $run['current'] = 0;
-            }
-            unset($run);
-            foreach ($present as $id => $_) {
-                $run = $result[$id] ?? ['current'=>0,'best'=>0];
-                ++$run['current'];
-                $run['best'] = max($run['best'],$run['current']);
-                $result[$id] = $run;
-            }
+        $events=[];$id=1;
+        foreach ($days as $date=>$users) {
+            $events[]=['id'=>$id++,'date'=>$date,'users'=>array_map('intval',$users)];
         }
-        return $result;
+        $rows=[];
+        foreach (BadgeWeekStreak::calculate($events) as $uid=>$r)
+            $rows[$uid]=['current'=>$r['current'],'best'=>$r['best']];
+        return $rows;
     }
 
     /** Source-aware rows: unavailable telemetry is absent, never zero-filled. */
@@ -91,19 +83,19 @@ class CommunityMetrics extends PublicStatisticsService
         foreach ($values as $id => $r) {
             if (!isset($members[$id]) || ($filters['user'] && $id !== $filters['user'])) continue;
             $rows[] = ['id'=>(int)$id,'label'=>$members[$id],'total'=>round((float)$r[0],4),'events'=>(int)$r[1],
-                'samples'=>(int)($r[2] ?? $r[1]),'url'=>route('users.show',['user'=>$members[$id]])];
+                'samples'=>(int)($r[2] ?? $r[1]),'url'=>route('users.show',['user'=>$members[$id]]),
+                'period_from'=>$r[3] ?? null,'period_to'=>$r[4] ?? null,'in_progress'=>(bool)($r[5] ?? false)];
         }
         return $rows;
     }
 
-    /** Check whether a self-registration falls in the inclusive 60-minute window. */
+    /** From 30 minutes before the event; valid even after the event finished. */
     public static function isLastMinuteSignup(string $eventDate, string $createdAt): bool
     {
         $start = CarbonImmutable::parse($eventDate, 'Europe/Madrid');
         $when = CarbonImmutable::parse($createdAt, config('app.timezone'))->setTimezone('Europe/Madrid');
 
-        return $when->greaterThanOrEqualTo($start->subMinutes(30))
-            && $when->lessThanOrEqualTo($start->addMinutes(30));
+        return $when->greaterThanOrEqualTo($start->subMinutes(30));
     }
 
     /** Keep the full addon catalogue, including names with no qualifying use. */
@@ -118,42 +110,44 @@ class CommunityMetrics extends PublicStatisticsService
 
     private function webValues(string $metric, array $filters): array
     {
-        $events = $this->completed($filters);
+        // ORBAT-derived badges follow the current event state, including events
+        // that have started but have not yet been marked FINALIZADO.
+        $webLiveMetrics = ['operations','courses_taught','students_slots','current_streak',
+            'best_streak','last_minute_signups','urgent_withdrawals','edited_missions'];
+        $events = in_array($metric,$webLiveMetrics,true) ? $this->events($filters) : $this->completed($filters);
         $ops = $this->operations(clone $events);
         if (in_array($metric,['current_streak','best_streak'],true)) {
-            $days = []; $eventDays = []; $counts=[];
+            $weeks = [];
             foreach ((clone $ops)->select('e.id','e.date')->orderBy('e.date')->get() as $event) {
-                if (!self::isStreakDay($event->date)) continue;
-                $day = CarbonImmutable::parse($event->date,'Europe/Madrid')->toDateString();
-                $days[$day] ??= []; $eventDays[$event->id] = $day;
+                $weeks[(int)$event->id] = ['id'=>(int)$event->id,'date'=>(string)$event->date,'users'=>[]];
             }
-            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $p) {
-                if (isset($eventDays[$p->id])) { $days[$eventDays[$p->id]][] = (int)$p->user_id; $counts[$p->user_id][$eventDays[$p->id]]=true; }
+            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $row) {
+                if (isset($weeks[(int)$row->id])) $weeks[(int)$row->id]['users'][] = (int)$row->user_id;
             }
             $rows = [];
-            foreach (self::streaks($days) as $id => $s) $rows[$id] = [$s[$metric==='current_streak'?'current':'best'],count($counts[$id]??[])];
+            foreach (BadgeWeekStreak::calculate(array_values($weeks)) as $uid=>$r) {
+                $rows[$uid] = [$r[$metric === 'current_streak' ? 'current' : 'best'], $r['events'], $r['events'],
+                    $r['from'], $r['to'], $r['active']];
+            }
             return $rows;
         }
         if ($metric === 'last_minute_signups') {
-            // An actual self-assignment, not an admin assignment or an ORBAT slot move.
-            // Count a player/event just once even if multiple valid records exist.
-            $q = (clone $ops)->join('event_slot_history as h', 'h.event_id', '=', 'e.id')
-                ->where('h.action', 'assigned')
-                ->whereNotNull('h.user_id')
-                ->whereNotNull('h.to_slot_key')
-                ->whereNull('h.from_slot_key')
-                ->whereColumn('h.changed_by_user_id', 'h.user_id')
-                ->select('e.id as event_id', 'e.date', 'h.user_id', 'h.created_at');
+            $active = [];
+            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $p)
+                $active[(int)$p->user_id][(int)$p->id] = true;
+            $q = (clone $ops)->join('event_slot_history as h','h.event_id','=','e.id')
+                ->where('h.action','assigned')->whereNotNull('h.user_id')->whereNotNull('h.to_slot_key')
+                ->whereNull('h.from_slot_key')->whereColumn('h.changed_by_user_id','h.user_id')
+                ->select('e.id as event_id','e.date','h.user_id','h.created_at');
             $counted = [];
             foreach ($q->cursor() as $row) {
-                if (self::isLastMinuteSignup((string) $row->date, (string) $row->created_at)) {
-                    $counted[(int) $row->user_id][(int) $row->event_id] = true;
-                }
+                if (isset($active[(int)$row->user_id][(int)$row->event_id]) &&
+                    self::isLastMinuteSignup((string)$row->date, (string)$row->created_at))
+                    $counted[(int)$row->user_id][(int)$row->event_id] = true;
             }
             $result = [];
-            foreach ($counted as $uid => $eventsForUser) {
-                $n = count($eventsForUser);
-                $result[$uid] = [$n, $n, $n];
+            foreach ($counted as $uid=>$eventsForUser) {
+                $n=count($eventsForUser);$result[$uid]=[$n,$n,$n];
             }
             return $result;
         }
@@ -163,19 +157,52 @@ class CommunityMetrics extends PublicStatisticsService
                 ->groupBy('a.editor_id')->get()->mapWithKeys(fn($r)=>[$r->uid=>[$r->total,$r->events]])->all();
         }
         if ($metric === 'courses_taught') {
-            // Cursos use instructors in the ORBAT, not the editor of the activity.
-            // Count each concluded event once per instructor, including historic assignments.
-            $counts = $this->participants($this->courses(clone $events))
+            // Any eligible activity with an Instructor slot counts, regardless of type.
+            // Use current ORBAT assignments (with the existing historical fallback).
+            $counts = $this->participants(clone $events)
                 ->join('slot_types as instructor_type','instructor_type.id','=','part.slot_type_id')
                 ->whereRaw("UPPER(TRIM(instructor_type.name)) = 'INSTRUCTOR'")
                 ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')
                 ->groupBy('part.user_id')->pluck('total','uid')->all();
             return array_map(fn($n)=>[$n,$n],$counts);
         }
-        $participations = $this->participants($metric==='courses_attended' ? $this->courses(clone $events) : clone $ops)
+        $participationSource = match ($metric) {
+            'courses_attended' => $this->courses(clone $events),
+            'students_slots', 'operations' => clone $events,
+            default => clone $ops,
+        };
+        $participations = $this->participants($participationSource)
             ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')->groupBy('part.user_id')->pluck('total','uid')->all();
+        if ($metric === 'students_slots') {
+            $counts = $this->participants(clone $events)
+                ->join('slot_types as student_type','student_type.id','=','part.slot_type_id')
+                ->whereRaw("UPPER(TRIM(student_type.name)) = 'ALUMNO'")
+                ->selectRaw('part.user_id AS uid, COUNT(DISTINCT e.id) AS total')
+                ->groupBy('part.user_id')->pluck('total','uid')->all();
+            return array_map(fn($n)=>[$n,$n],$counts);
+        }
         if (in_array($metric,['operations','courses_attended'],true)) {
             return array_map(fn($n)=>[$n,$n],$participations);
+        }
+        if ($metric === 'urgent_withdrawals') {
+            // Final absence is authoritative: a later re-enrolment removes the point.
+            $assigned = [];
+            foreach ($this->participants(clone $ops)->select('e.id','part.user_id')->distinct()->get() as $p)
+                $assigned[(int)$p->user_id][(int)$p->id] = true;
+            $q = (clone $ops)->join('event_slot_history as h','h.event_id','=','e.id')
+                ->where('h.action','unassigned')->whereNotNull('h.from_slot_key')->whereNotNull('h.user_id')
+                ->select('e.id as event_id','e.date','h.user_id','h.created_at')->cursor();
+            $counted = [];
+            foreach ($q as $r) {
+                if (isset($assigned[(int)$r->user_id][(int)$r->event_id])) continue;
+                $start = CarbonImmutable::parse($r->date, 'Europe/Madrid');
+                $when = CarbonImmutable::parse($r->created_at, config('app.timezone'))->setTimezone('Europe/Madrid');
+                if ($when->gte($start->subHours(2)))
+                    $counted[(int)$r->user_id][(int)$r->event_id] = true;
+            }
+            $rows=[];
+            foreach ($counted as $uid=>$items) {$n=count($items);$rows[$uid]=[$n,$n,$n];}
+            return $rows;
         }
         // Count one actual withdrawal per person/event; distinguish voluntary and administrative.
         if (!in_array($metric,['withdrawals','late_withdrawals','urgent_withdrawals','withdrawal_rate','slot_moves'],true)) return [];
@@ -212,6 +239,8 @@ class CommunityMetrics extends PublicStatisticsService
 
     private function odinValues(string $metric,array $filters): array
     {
+        if ($metric === 'hours') return $this->recordedOrbatHours($filters);
+        if ($metric === 'no_unconscious_streak') return $this->unconsciousRuns($filters);
         if (!Schema::hasTable('odin_statistics_players')) return [];
         $q = $this->odinSessions($this->operations($this->completed($filters)))
             ->join('odin_statistics_players as odin_player','odin_player.recording_id','=','s.recording_id')
@@ -264,7 +293,8 @@ class CommunityMetrics extends PublicStatisticsService
                 case 'hours_avg':$v/=3600*$n;break;
                 case 'walk_km':$v/=1000;break;
                 case 'walk_avg':$v/=1000*$n;break;
-                case 'unconscious_avg':case 'deaths_avg':case 'friendly_avg':case 'friendly_received_avg':case 'wounds_avg':$v/=$n;break;
+                case 'unconscious_avg':if ($n < 3) continue 2; $v/=$n;break;
+                case 'deaths_avg':case 'friendly_avg':case 'friendly_received_avg':case 'wounds_avg':$v/=$n;break;
                 case 'unconscious_minutes':$v/=60;break;
                 case 'unconscious_avg_minutes':if(empty($sum['unconscious']))continue 2;$v/=60*$sum['unconscious'];break;
                 case 'unconscious_max_minutes':$v=$max/60;break;
@@ -275,6 +305,66 @@ class CommunityMetrics extends PublicStatisticsService
                 case 'heli_destroyed':$samples=(int)$v;break;
             }
             $result[$id]=[$v,$n,$samples];
+        }
+        return $result;
+    }
+
+    public function currentMemberIdsForEvent(int $eventId): array
+    {
+        return $this->assignments()->where('event_id',$eventId)->distinct()->pluck('user_id')
+            ->map(static fn($id)=>(int)$id)->all();
+    }
+
+    /** ODIN supplies duration, while CURRENT ORBAT assignments define who receives the time. */
+    private function recordedOrbatHours(array $filters): array
+    {
+        if (!Schema::hasTable('odin_statistics_sessions')) return [];
+        $durations = $this->odinSessions($this->operations($this->events($filters)))
+            ->where('s.closed', true)
+            ->selectRaw('e.id AS event_id, SUM(s.duration_seconds) AS seconds')
+            ->groupBy('e.id')->pluck('seconds','event_id')->all();
+        if (!$durations) return [];
+        $result = [];
+        foreach ($this->participants($this->operations($this->events($filters)))
+            ->whereIn('e.id',array_keys($durations))
+            ->select('e.id AS event_id','part.user_id')->distinct()->cursor() as $p) {
+            $id=(int)$p->user_id;
+            $result[$id] ??= [0.0,0,0];
+            $result[$id][0] += (float)$durations[(int)$p->event_id]/3600;
+            ++$result[$id][1];++$result[$id][2];
+        }
+        return $result;
+    }
+
+    /** The streak advances only on the next recorded operation the player participates in. */
+    private function unconsciousRuns(array $filters): array
+    {
+        if (!Schema::hasTable('odin_statistics_players')) return [];
+        $q = $this->odinSessions($this->operations($this->completed($filters)))
+            ->join('odin_statistics_players as streak_player','streak_player.recording_id','=','s.recording_id')
+            ->whereNotNull('streak_player.user_id')
+            ->select('e.id AS event_id','e.date','s.closed','streak_player.user_id','streak_player.metrics')
+            ->orderBy('e.date')->orderBy('e.id');
+        $events=[];
+        foreach ($q->cursor() as $r) {
+            $m=json_decode($r->metrics,true);
+            if (!is_array($m) || !array_key_exists('unconscious',$m)) continue;
+            $uid=(int)$r->user_id;$eid=(int)$r->event_id;
+            $events[$uid][$eid] ??= ['date'=>(string)$r->date,'unconscious'=>0,'valid'=>true];
+            $events[$uid][$eid]['unconscious'] += (int)$m['unconscious'];
+            if (!$r->closed || empty($m['full_coverage'])) $events[$uid][$eid]['valid']=false;
+        }
+        $result=[];
+        foreach ($events as $uid=>$eventsForUser) {
+            uasort($eventsForUser,static fn ($a,$b)=>strcmp($a['date'],$b['date']));
+            $current=0;$best=0;$eligible=0;
+            foreach ($eventsForUser as $ev) {
+                if (!$ev['valid']) continue; // Missing proof cannot imply a clean run.
+                ++$eligible;
+                if ($ev['unconscious'] > 0) $current=0;
+                else $best=max($best,++$current);
+            }
+            if ($eligible) $result[$uid]=[$best,$eligible,$eligible];
         }
         return $result;
     }

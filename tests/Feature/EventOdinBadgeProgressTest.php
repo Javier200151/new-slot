@@ -16,6 +16,8 @@ final class EventOdinBadgeProgressTest extends TestCase
     {
         DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, nick TEXT, deleted_at TEXT NULL, status_id INTEGER NULL, promo_id INTEGER NULL)');
         DB::statement('CREATE TABLE activities (id INTEGER PRIMARY KEY, platform_id INTEGER NULL, activity_type_id INTEGER NULL, map_id INTEGER NULL, campaign_id INTEGER NULL, deleted_at TEXT NULL)');
+        DB::statement('CREATE TABLE event_slots (id INTEGER PRIMARY KEY, event_id INTEGER, user_id INTEGER, slot_type_id INTEGER)');
+        DB::statement('CREATE TABLE event_slot_history (id INTEGER PRIMARY KEY, event_id INTEGER, user_id INTEGER, action TEXT, from_slot_key TEXT NULL, to_slot_key TEXT NULL, to_slot_type_id INTEGER NULL, created_at TEXT NULL)');
         DB::statement('CREATE TABLE events (id INTEGER PRIMARY KEY, activity_id INTEGER, event_status_id INTEGER, date TEXT, deleted_at TEXT NULL)');
         DB::statement('CREATE TABLE odin_recordings (id TEXT PRIMARY KEY, operation_id INTEGER, current_revision_id TEXT, is_hidden INTEGER, policy_blocked INTEGER)');
         DB::statement('CREATE TABLE odin_revisions (id TEXT PRIMARY KEY, recording_id TEXT, import_id TEXT, status TEXT, player_samples INTEGER)');
@@ -124,6 +126,24 @@ final class EventOdinBadgeProgressTest extends TestCase
         self::assertNotFalse($stats);
         self::assertNotFalse($media);
         self::assertLessThan($media, $stats);
+    }
+
+    public function test_leon_credits_full_duration_to_orbat_member_without_player_telemetry(): void
+    {
+        $this->install();
+        DB::table('users')->where('id',5)->update(['promo_id'=>1]);
+        DB::table('event_slots')->insert(['id'=>1,'event_id'=>7,'user_id'=>5,'slot_type_id'=>1]);
+        $event=Event::query()->with('activity')->findOrFail(7);
+        $groups=app(EventOdinBadgeProgress::class)->forEvent($event,User::find(5));
+        $leon=collect($groups)->first(fn ($group)=>$group['badge']->metric==='hours');
+        self::assertNotNull($leon);
+        self::assertSame('00:10:00',$leon['common_duration']);
+        self::assertSame(['Jugador 5'],$leon['members']);
+        self::assertSame([],$leon['top']);
+        self::assertNull($leon['self']);
+        DB::table('event_slots')->where('id',1)->delete();
+        $groups=app(EventOdinBadgeProgress::class)->forEvent($event,User::find(5));
+        self::assertNull(collect($groups)->first(fn ($group)=>$group['badge']->metric==='hours'));
     }
 
 }

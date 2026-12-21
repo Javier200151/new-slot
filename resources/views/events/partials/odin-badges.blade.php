@@ -28,6 +28,10 @@
                     </summary>
                     <div class="sqa-odin-results__content">
                         <p class="sqa-odin-results__description">{{ $badge->description }}</p>
+                        @if(!empty($group['common_duration']))
+                            <p class="sqa-odin-results__subtitle"><strong>Tiempo sumado a todos: {{ $group['common_duration'] }}</strong></p>
+                            <p class="sqa-odin-results__note">Miembros actualmente apuntados ({{ $group['participants'] }}): {{ implode(' · ', $group['members']) }}. Si cambian las inscripciones, se actualiza el acumulado.</p>
+                        @else
                         <p class="sqa-odin-results__subtitle">Top 3 de esta actividad · {{ $badge->direction === 'asc' ? 'Menor valor' : 'Mayor valor' }}</p>
                         <ol class="sqa-odin-results__ranking">
                             @foreach($group['top'] as $entry)
@@ -52,6 +56,7 @@
                             </div>
                         @endif
                         <p class="sqa-odin-results__note">Progreso del operativo, no adjudicación de la insignia histórica. Los valores estimados no acreditan un impacto o causa por sí solos.</p>
+                        @endif
                     </div>
                 </details>
             @endforeach
