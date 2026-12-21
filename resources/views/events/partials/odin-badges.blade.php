@@ -40,6 +40,7 @@
                                     <div class="sqa-odin-results__person">
                                         <strong>{{ $entry['nick'] }}</strong>
                                         <small>{{ $entry['detail'] }}</small>
+                                        @include('events.partials.odin-badge-moments', ['moments' => $entry['moments'] ?? []])
                                     </div>
                                     <span class="sqa-odin-results__value">{{ number_format($entry['value'], 2, ',', '.') }}{{ $group['unit'] ? ' '.$group['unit'] : '' }}</span>
                                 </li>
@@ -51,6 +52,7 @@
                                 <div class="sqa-odin-results__person">
                                     <strong>Tu resultado</strong>
                                     <small>{{ $group['self']['detail'] }}</small>
+                                    @include('events.partials.odin-badge-moments', ['moments' => $group['self']['moments'] ?? []])
                                 </div>
                                 <span class="sqa-odin-results__value">{{ number_format($group['self']['value'], 2, ',', '.') }}{{ $group['unit'] ? ' '.$group['unit'] : '' }}</span>
                             </div>

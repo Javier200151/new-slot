@@ -110,6 +110,28 @@ final class EventOdinBadgeProgressTest extends TestCase
         self::assertNull(EventOdinBadgeProgress::metricValue('at_accuracy', ['at_resolved'=>0,'at_hits'=>0],1,true));
         self::assertNull(EventOdinBadgeProgress::metricValue('no_unconscious',['unconscious'=>0],1,false));
     }
+    public function test_historical_average_is_not_displayed_in_single_event(): void
+    {
+        $this->install();
+        $groups = app(EventOdinBadgeProgress::class)->forEvent(Event::with('activity')->findOrFail(7), null);
+        self::assertFalse(collect($groups)->contains(fn ($g) => $g['badge']->metric === 'unconscious_avg'));
+    }
+
+    public function test_replay_moments_use_pre_roll_and_do_not_expose_raw_details(): void
+    {
+        $moments = EventOdinBadgeProgress::moments('heli_destroyed', [[
+            'recording' => 'recording-id', 'duration' => 600,
+            'stored' => ['items' => ['heli_destroyed' => [
+                ['t' => 5, 'detail' => 'private'], ['t' => 80], ['t' => 601],
+            ]]],
+        ]]);
+        self::assertCount(2, $moments);
+        self::assertSame('00:01:20', $moments[1]['time']);
+        self::assertSame(0, $moments[0]['start']);
+        self::assertSame(70.0, $moments[1]['start']);
+        self::assertArrayNotHasKey('detail', $moments[0]);
+    }
+
     public function test_odin_controls_and_statistic_badges_share_the_new_navigation_group(): void
     {
         self::assertSame('ODIN y estadísticas', \App\Filament\Pages\OdinControl::getNavigationGroup());

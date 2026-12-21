@@ -5,6 +5,7 @@ namespace App\Services\Statistics;
 use App\Models\Event;
 use App\Models\StatisticBadge;
 use App\Models\User;
+use App\Services\Odin\OdinCatalog;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -37,7 +38,7 @@ final class EventOdinBadgeProgress
             ->where('v.status','ready')->where('i.status','lista')->where('v.player_samples','>',0)
             ->pluck('s.duration_seconds','s.recording_id')->all();
 
-        $records = DB::table('odin_statistics_sessions as s')
+        $recordQuery = DB::table('odin_statistics_sessions as s')
             ->join('odin_recordings as r', 'r.id', '=', 's.recording_id')
             ->join('odin_revisions as v', function ($join): void {
                 $join->on('v.id', '=', 's.revision_id')
@@ -57,8 +58,13 @@ final class EventOdinBadgeProgress
             ->where('v.player_samples', '>', 0)
             ->whereNotNull('p.user_id')
             ->whereNull('u.deleted_at')
-            ->select('s.recording_id', 's.closed', 's.duration_seconds', 'p.user_id', 'p.metrics', 'u.nick', 'u.status_id')
-            ->get();
+            ->select('s.recording_id', 's.closed', 's.duration_seconds', 'p.user_id', 'p.metrics', 'u.nick', 'u.status_id');
+        $accessible = [];
+        if (Schema::hasColumn('odin_statistics_players', 'evidence') && Schema::hasTable('pages') && OdinCatalog::canView($viewer)) {
+            $accessible = app(OdinCatalog::class)->query($viewer)->where('r.operation_id', $event->id)->pluck('r.id')->flip()->all();
+            $recordQuery->addSelect('p.evidence');
+        }
+        $records = $recordQuery->get();
 
         // The user must have identifiable telemetry in THIS event to receive a personal row.
         // Being assigned to an ORBAT slot alone does not establish participation.
@@ -71,9 +77,13 @@ final class EventOdinBadgeProgress
             $id = (int) $record->user_id;
             $people[$id] ??= ['id' => $id, 'nick' => (string) $record->nick,
                 'status_id' => (int) $record->status_id, 'metrics' => [], 'links' => ['friendly_in'=>[], 'friendly_out'=>[]],
-                'sessions' => [], 'complete' => true];
+                'sessions' => [], 'complete' => true, 'evidence' => []];
             $person = &$people[$id];
             $person['sessions'][$record->recording_id] = true;
+            if (isset($accessible[$record->recording_id])) {
+                $person['evidence'][] = ['recording' => $record->recording_id, 'duration' => (float) $record->duration_seconds,
+                    'stored' => json_decode((string) ($record->evidence ?? ''), true)];
+            }
             if (!(bool) $record->closed || empty($metrics['full_coverage'])) {
                 $person['complete'] = false;
             }
@@ -110,7 +120,7 @@ final class EventOdinBadgeProgress
             ->orderBy('display_order')->orderBy('id')->get();
 
         foreach ($badges as $badge) {
-            if (!$this->matchesEventFilters($badge, $event)) {
+            if ($badge->metric === 'unconscious_avg' || !$this->matchesEventFilters($badge, $event)) {
                 continue;
             }
             if ($badge->metric === 'hours') {
@@ -136,6 +146,7 @@ final class EventOdinBadgeProgress
                 }
                 $entries[] = [
                     'id' => $person['id'], 'nick' => $person['nick'], 'value' => round($value, 3),
+                    'moments' => self::moments($badge->metric, $person['evidence']),
                     'detail' => self::detail($badge->metric, $person['metrics'] + ['friendly_in'=>$person['links']['friendly_in'], 'friendly_out'=>$person['links']['friendly_out'], '_names'=>$linkedNames]),
                 ];
             }
@@ -167,6 +178,33 @@ final class EventOdinBadgeProgress
             ];
         }
         return $groups;
+    }
+
+    /** Public replay links contain only timestamps and generic metric labels, never GLOBAL details. */
+    public static function moments(string $metric, array $sessions): array
+    {
+        $keys = match ($metric) {
+            'at_accuracy' => ['at_hits'], 'aa_accuracy' => ['aa_hits'],
+            'walk_km', 'walk_avg', 'hours', 'hours_avg' => [],
+            'unconscious_minutes', 'unconscious_avg_minutes', 'unconscious_max_minutes' => ['unconscious'],
+            default => [$metric],
+        };
+        $out = [];
+        foreach ($sessions as $session) {
+            foreach ($keys as $key) {
+                foreach (($session['stored']['items'][$key] ?? []) as $item) {
+                    if (!is_numeric($item['t'] ?? null)) continue;
+                    $t = (float) $item['t'];
+                    if (!is_finite($t) || $t < 0 || $t > $session['duration']) continue;
+                    $out[] = ['time' => self::durationLabel((int) floor($t)),
+                        'seconds' => $t, 'recording' => $session['recording'],
+                        'start' => max(0, $t - 10),
+                        'label' => in_array($key, ['heli_destroyed','at_hits','aa_hits','at_vehicle_destroyed','at_ship_destroyed','heli_hits','at_vehicle_hits','at_ship_hits'], true)
+                            ? 'Lanzamiento asociado (estimado)' : 'Acción registrada'];
+                }
+            }
+        }
+        return $out;
     }
 
     private function matchesEventFilters(StatisticBadge $badge, Event $event): bool

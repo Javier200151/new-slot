@@ -215,6 +215,15 @@
                     <time datetime="{{ $event->date->toIso8601String() }}">{{ $formattedEventDate }}</time>
 
                     <nav class="event-detail__section-nav" aria-label="Secciones del evento">
+                        @if(count($eventOdinBadges))
+                            <a href="#estadisticas-operativo">Estadísticas</a>
+                        @endif
+                        @if($showEventMultimedia)
+                            <a href="#multimedia">
+                                Multimedia
+                            </a>
+                        @endif
+
                         {{-- <a href="#datos-evento">Datos</a> --}}
                         @if(filled($eventBriefingExtra) || $descriptionSections->isNotEmpty())
                             <a href="#briefing">Briefing</a>
@@ -235,15 +244,6 @@
                         @endif
                         @if($addons->isNotEmpty() || filled($addonPackageUrl))
                             <a href="#addons">Addons</a>
-                        @endif
-
-                        @if(count($eventOdinBadges))
-                            <a href="#estadisticas-operativo">Estadísticas</a>
-                        @endif
-                        @if($showEventMultimedia)
-                            <a href="#multimedia">
-                                Multimedia
-                            </a>
                         @endif
 
                         <a href="#comentarios">Comentarios</a>
