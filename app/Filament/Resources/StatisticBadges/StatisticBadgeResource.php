@@ -22,6 +22,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -67,6 +68,9 @@ class StatisticBadgeResource extends Resource
                 Toggle::make('is_active')->label('Activa')->default(true),
                 Toggle::make('show_public')->label('Visible públicamente')->default(true),
             ])->columns(2),
+            Section::make('Auditoría de puntuación')->description('Consulta por jugador: actividades, pruebas ODIN y minuto aproximado, sin revelar GLOBAL públicamente.')
+                ->schema([View::make('filament.resources.statistic-badges.audit')])->columnSpanFull()
+                ->visible(fn ($livewire): bool => $livewire instanceof \App\Filament\Resources\StatisticBadges\Pages\EditStatisticBadge),
         ]);
     }
 

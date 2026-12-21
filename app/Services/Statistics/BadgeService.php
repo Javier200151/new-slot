@@ -75,6 +75,24 @@ final class BadgeService
         return $count;
     }
 
+    /** Repair an existing Student/Alumno badge whose criterion changed but holder_id was not recalculated. */
+    public function syncMissingStudentHolder(): void
+    {
+        if (!Schema::hasTable('statistic_badges')) return;
+        $badge = StatisticBadge::query()->where('metric','students_slots')
+            ->where('is_active',true)->whereNull('holder_id')->first();
+        if (!$badge) return;
+        Cache::lock('statistics:student-award-sync', 30)->get(function () use ($badge): void {
+            $fresh = StatisticBadge::query()->whereKey($badge->id)->first();
+            if (!$fresh || !$fresh->is_active || $fresh->holder_id !== null || $fresh->metric !== 'students_slots') return;
+            $winner = $this->ranking($fresh)[0] ?? null;
+            if (!$winner || (float)$winner['total']<=0) return;
+            StatisticBadge::query()->whereKey($fresh->id)->whereNull('holder_id')
+                ->where('metric','students_slots')
+                ->update(['holder_id'=>(int)$winner['id'], 'holder_value'=>(float)$winner['total'], 'updated_at'=>now()]);
+        });
+    }
+
     public function forProfile(User $subject,?User $viewer): iterable
     {
         $setting=StatisticsSetting::current();
@@ -88,6 +106,7 @@ final class BadgeService
     public function visible(?User $viewer): iterable
     {
         if(!Schema::hasTable('statistic_badges'))return [];
+        $this->syncMissingStudentHolder();
         return StatisticBadge::query()->with('holder')->where('is_active',true)
             ->when(!$viewer?->hasRole('admin'),fn($q)=>$q->where('show_public',true))
             ->orderBy('display_order')->orderBy('id')->get();

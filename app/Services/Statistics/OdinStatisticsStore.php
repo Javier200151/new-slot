@@ -105,6 +105,10 @@ final class OdinStatisticsStore
             $v['friendly_received']=($v['friendly_received']??0)+$number;
             $a['friendly_out'][(string)$vid]=($a['friendly_out'][(string)$vid]??0)+$number;
             $v['friendly_in'][(string)$aid]=($v['friendly_in'][(string)$aid]??0)+$number;
+            foreach (($result['friendly_pair_times'][$pair] ?? []) as $time) {
+                $result['players'][$shooter]['evidence']['friendly_hits'][] = ['t'=>$time,'value'=>1,'detail'=>'Ráfaga con impacto sobre otro jugador humano','related_user'=>$vid];
+                $result['players'][$victim]['evidence']['friendly_received'][] = ['t'=>$time,'value'=>1,'detail'=>'Ráfaga recibida de otro jugador humano','related_user'=>$aid];
+            }
             unset($a,$v);
         }
         return DB::transaction(function()use($row,$result,$match,$counts){
@@ -120,8 +124,15 @@ final class OdinStatisticsStore
             DB::table('odin_statistics_players')->where('recording_id',$row->recording_id)->delete();
             foreach($result['players'] as $pid=>$p){
                 $uid=$match[$pid]??null;
-                DB::table('odin_statistics_players')->insert(['recording_id'=>$row->recording_id,'player_id'=>$pid,
-                    'user_id'=>$uid && $counts[$uid]===1?$uid:null,'metrics'=>json_encode($p['metrics'],JSON_THROW_ON_ERROR)]);
+                $playerRow = ['recording_id'=>$row->recording_id,'player_id'=>$pid,
+                    'user_id'=>$uid && $counts[$uid]===1?$uid:null,'metrics'=>json_encode($p['metrics'],JSON_THROW_ON_ERROR)];
+                // Older isolated test schemas may not yet include the optional audit column.
+                // Production gets the column via migration before any new extraction is published.
+                if (Schema::hasColumn('odin_statistics_players','evidence')) {
+                    $playerRow['evidence'] = json_encode(['items'=>$p['evidence']??[],
+                        'truncated'=>$p['evidence_truncated']??[]],JSON_THROW_ON_ERROR);
+                }
+                DB::table('odin_statistics_players')->insert($playerRow);
             }
             return true;
         },3);
