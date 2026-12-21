@@ -44,6 +44,16 @@ final class StatisticBadge051EvidenceTest extends TestCase
         ]);
     }
 
+    public function test_audit_selector_only_lists_players_with_data_for_saved_metric_and_filters(): void
+    {
+        $this->install();
+        $badge = StatisticBadge::query()->where('slug', 'aprendiz')->firstOrFail();
+        $service = app(BadgeEvidenceService::class);
+        self::assertSame([1 => 'Miliciano'], $service->auditUsers($badge));
+        $badge->filter_activity_type = 999;
+        self::assertSame([], $service->auditUsers($badge));
+    }
+
     public function test_student_award_is_assigned_from_current_orbat_and_its_activity_is_auditable(): void
     {
         $this->install();

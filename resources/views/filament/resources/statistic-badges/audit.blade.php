@@ -7,7 +7,10 @@
         .sqa-badge-audit .audit-field { flex: 1 1 270px; max-width: 430px; }
         .sqa-badge-audit .audit-field label { display: block; font-size: .82rem; font-weight: 650; margin-bottom: 7px; }
         .sqa-badge-audit .audit-field select { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--sqa-audit-line); background: var(--sqa-audit-surface); border-radius: 9px; color: inherit; font: inherit; }
-        .sqa-badge-audit .audit-field option { color: #14191f; }
+        .sqa-badge-audit .audit-field select { color-scheme: light; }
+        .sqa-badge-audit .audit-field option { color: #14191f; background-color: #ffffff; }
+        .dark .sqa-badge-audit .audit-field select { color-scheme: dark; }
+        .dark .sqa-badge-audit .audit-field option { color: #f3f4f6; background-color: #202124; }
         .sqa-badge-audit .audit-hint { max-width: 380px; font-size: .77rem; color: var(--sqa-audit-muted); margin: 0 0 3px; line-height: 1.5; }
         .sqa-badge-audit .audit-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin-bottom: 18px; }
         .sqa-badge-audit .audit-kpi { border: 1px solid var(--sqa-audit-line); background: var(--sqa-audit-surface); border-radius: 12px; padding: 13px 15px; min-width: 0; }
@@ -54,9 +57,10 @@
     <div class="audit-toolbar">
         <div class="audit-field">
             <label for="badge-audit-user">Jugador para revisar</label>
-            <select id="badge-audit-user" wire:model.live.number="auditUserId">
-                <option value="">Selecciona un jugador</option>
-                @foreach($this->auditUsers() as $userId => $nick)
+            @php($auditUsers = $this->auditUsers())
+            <select id="badge-audit-user" wire:model.live.number="auditUserId" @disabled(empty($auditUsers))>
+                <option value="">{{ empty($auditUsers) ? 'No hay jugadores con datos' : 'Selecciona un jugador' }}</option>
+                @foreach($auditUsers as $userId => $nick)
                     <option value="{{ $userId }}">{{ $nick }}</option>
                 @endforeach
             </select>
