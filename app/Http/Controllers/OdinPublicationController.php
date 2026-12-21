@@ -75,7 +75,7 @@ final class OdinPublicationController extends Controller
     {
         $row = $this->publicRecording($token);
         return OdinViewer::render(['public' => true, 'title' => $row->title,
-            'odinMode' => \App\Services\Odin\OdinReplayMode::normalize($row->odin_mode ?? null)]);
+            'odinMode' => 'tactical']);
     }
 
     public function publicContent(string $token)
@@ -87,7 +87,7 @@ final class OdinPublicationController extends Controller
         return response()->stream(function () use ($disk, $path, $row): void {
             $stream = \App\Services\Odin\OdinRptFile::open($disk->path($path));
             if (! is_resource($stream)) { return; }
-            try { \App\Services\Odin\OdinReplayMode::stream($stream, $row->odin_mode ?? null); }
+            try { \App\Services\Odin\OdinReplayMode::stream($stream, 'tactical'); }
             finally { fclose($stream); }
         }, 200, [
             'Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store',

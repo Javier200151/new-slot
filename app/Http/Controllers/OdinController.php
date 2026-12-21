@@ -18,13 +18,15 @@ final class OdinController extends Controller
                 'canImport' => OdinCatalog::permitted($request->user(), 'import'),
                 'canManageVisibility' => OdinCatalog::permitted($request->user(), 'manage-visibility'),
                 'serverId' => config('odin.server'),
-                'canPublish' => config('odin.publication_enabled') && OdinCatalog::permitted($request->user(), 'import'),
+                'canPublish' => false,
+                'canViewGlobal' => OdinCatalog::permitted($request->user(), 'view-global'),
                 'csrf' => csrf_token(),
             ]);
         }
         return response()->view('odin.index', [
             'canImport' => OdinCatalog::permitted($request->user(), 'import'),
-            'canPublish' => OdinCatalog::permitted($request->user(), 'import'),
+            'canPublish' => false,
+            'canViewGlobal' => OdinCatalog::permitted($request->user(), 'view-global'),
         ])->header('Cache-Control', 'no-store');
     }
 
@@ -36,7 +38,7 @@ final class OdinController extends Controller
         if (isset($data['operativo_id'])) { $query->where('r.operation_id', $data['operativo_id']); }
         $page = $query->orderByDesc('v.started_at')->orderBy('r.id')->simplePaginate(25)->withQueryString();
         return response()->json([
-            'data' => $page->getCollection()->map(OdinCatalog::metadata(...))->values(),
+            'data' => $page->getCollection()->map(fn ($row) => OdinCatalog::metadata($row))->values(),
             'next_page_url' => $page->nextPageUrl(),
         ])->header('Cache-Control', 'no-store');
     }
@@ -52,11 +54,16 @@ final class OdinController extends Controller
     public function content(Request $request, OdinCatalog $catalog, string $uuid)
     {
         $row = $this->find($request, $catalog, $uuid);
+        // Global is a permissioned view, never an activity configuration or client-controlled flag.
+        $mode = $request->query('mode') === 'global' ? 'global' : 'tactical';
+        if ($mode === 'global') {
+            abort_unless(OdinCatalog::permitted($request->user(), 'view-global'), 403);
+        }
         [$stream, $pending] = app(\App\Services\Odin\OdinArchive::class)->openRevision($row->revision_id);
         if ($pending) { return response()->json(['estado'=>'cargando','mensaje'=>'Cargando archivo desde el dedicado…'],202)->header('Cache-Control','no-store')->header('Retry-After','5'); }
         abort_unless(is_resource($stream),404);
-        return response()->stream(function () use ($stream, $row): void {
-            try { \App\Services\Odin\OdinReplayMode::stream($stream, $row->odin_mode ?? 'tactical'); }
+        return response()->stream(function () use ($stream, $mode): void {
+            try { \App\Services\Odin\OdinReplayMode::stream($stream, $mode); }
             finally { fclose($stream); }
         }, 200, ['Content-Type' => 'text/plain; charset=utf-8', 'Cache-Control' => 'no-store', 'X-Content-Type-Options' => 'nosniff']);
     }

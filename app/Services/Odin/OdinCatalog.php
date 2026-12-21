@@ -83,7 +83,7 @@ final class OdinCatalog
             'closed' => (bool) $row->closed,
             'visibility' => ($row->is_hidden ?? false) ? 'hidden' : 'page',
             'content_format' => 'odin-rpt-v1',
-            'odin_mode' => OdinReplayMode::normalize($row->odin_mode ?? null),
+            'odin_mode' => 'tactical', // All browser sessions start with fog of war.
             'content_url' => route('odin.recordings.content', ['uuid' => $row->id], false),
         ];
     }

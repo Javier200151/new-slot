@@ -65,7 +65,7 @@ class OdinFoundationTest extends TestCase
         self::assertArrayNotHasKey('revision_id', $meta);
         self::assertSame('tactical', $meta['odin_mode'], 'Historical recordings default to Tactical');
         $row->odin_mode = 'global';
-        self::assertSame('global', OdinCatalog::metadata($row)['odin_mode']);
+        self::assertSame('tactical', OdinCatalog::metadata($row)['odin_mode']);
         $row->odin_mode = 'unknown';
         self::assertSame('tactical', OdinCatalog::metadata($row)['odin_mode']);
     }

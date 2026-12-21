@@ -103,7 +103,7 @@ final class OdinPublicAccessTest extends TestCase
         $this->installOdinPage();
         config(['odin.publication_enabled' => false]);
         $actions = collect(config('newslot-permissions.groups'))->pluck('resources.odin.actions')->filter()->first();
-        $this->assertSame(['import', 'manage-visibility'], array_keys($actions));
+        $this->assertSame(['import', 'manage-visibility', 'view-global'], array_keys($actions));
         foreach ([[false, false], [false, true], [true, false]] as $index => [$admin, $import]) {
             $user = Mockery::mock(User::class)->makePartial();
             $user->id = 123 + $index;
@@ -111,6 +111,7 @@ final class OdinPublicAccessTest extends TestCase
             $user->shouldReceive('hasRole')->with('admin')->andReturn($admin);
             $user->shouldReceive('can')->with('odin.import')->andReturn($import);
             $user->shouldReceive('can')->with('odin.manage-visibility')->andReturn(false);
+            $user->shouldReceive('can')->with('odin.view-global')->andReturn(false);
             $this->actingAs($user);
             $allowed = $admin || $import;
             $this->get('/odin')->assertOk()->assertSee('"canImport":'.($allowed ? 'true' : 'false'), false);

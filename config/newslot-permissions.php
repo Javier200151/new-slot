@@ -314,6 +314,7 @@ return [
                     'actions' => [
                         'import' => 'Importar grabaciones',
                         'manage-visibility' => 'Gestionar visibilidad de grabaciones',
+                        'view-global' => 'Ver grabaciones ODIN sin niebla de guerra',
                     ],
                 ],
                 'game-servers' => [
