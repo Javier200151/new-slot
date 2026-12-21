@@ -139,10 +139,14 @@ final class BadgeEvidenceService extends PublicStatisticsService
                 if ($metric === 'urgent_withdrawals' && isset($set[$eventId])) continue;
                 $start = CarbonImmutable::parse($row->date, 'Europe/Madrid');
                 $when = CarbonImmutable::parse($row->movement_at, config('app.timezone'))->setTimezone('Europe/Madrid');
-                if ($when->lt($start->subMinutes($metric === 'last_minute_signups' ? 30 : 120))) continue;
+                if ($metric === 'last_minute_signups') {
+                    if ($when->lt($start->subMinutes(30))) continue;
+                } elseif (!CommunityMetrics::isUrgentWithdrawal((string) $row->date, (string) $row->movement_at)) {
+                    continue;
+                }
                 $reason = $metric === 'last_minute_signups'
                     ? 'Inscripción realizada por el propio jugador desde 30 minutos antes del inicio.'
-                    : 'Desapunte registrado desde 2 horas antes del inicio o posteriormente. No está actualmente inscrito.';
+                    : 'Desapunte entre 2 horas antes y 24 horas después del inicio. No está actualmente inscrito.';
                 $result[$eventId] ??= self::eventRow($row,'HISTORIAL ORBAT',1,$reason,[
                     ['t'=>null,'detail'=>'Movimiento: '.$row->action.' · '.$when->format('d/m/Y H:i:s')
                         .' (Madrid) · realizado por '.($row->actor_name ?? 'usuario no identificado')],

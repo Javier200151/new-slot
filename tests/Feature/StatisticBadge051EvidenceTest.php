@@ -82,13 +82,49 @@ final class StatisticBadge051EvidenceTest extends TestCase
         self::assertStringContainsString('19:35:00',$report['entries'][0]['proof'][0]['detail']);
     }
 
+    public function test_migrated_withdrawals_over_24_hours_are_excluded_from_ranking_and_audit(): void
+    {
+        $this->install();
+        DB::table('activity_types')->insert(['id'=>2,'name'=>'OPERACION','oficial'=>true]);
+        DB::table('activities')->insert([
+            ['id'=>2,'name'=>'Operativo antiguo','activity_type_id'=>2],
+            ['id'=>3,'name'=>'Operativo valido','activity_type_id'=>2],
+            ['id'=>4,'name'=>'Operativo mas de 24 horas','activity_type_id'=>2],
+            ['id'=>5,'name'=>'Operativo antes de la ventana','activity_type_id'=>2],
+        ]);
+        DB::table('events')->insert([
+            ['id'=>2,'activity_id'=>2,'event_status_id'=>1,'date'=>'2025-09-23 20:00:00'],
+            ['id'=>3,'activity_id'=>3,'event_status_id'=>1,'date'=>'2026-09-23 20:00:00'],
+            ['id'=>4,'activity_id'=>4,'event_status_id'=>1,'date'=>'2026-09-23 20:00:00'],
+            ['id'=>5,'activity_id'=>5,'event_status_id'=>1,'date'=>'2026-09-23 20:00:00'],
+        ]);
+        DB::table('event_slot_history')->insert([
+            // Old migration: withdrawn almost one year after the event. Never scores.
+            ['id'=>1,'event_id'=>2,'user_id'=>2,'action'=>'unassigned','from_slot_key'=>'s1','to_slot_key'=>null,'changed_by_user_id'=>1,'created_at'=>'2026-09-04 09:24:03'],
+            // Upper boundary is inclusive; administrator unassignments also score.
+            ['id'=>2,'event_id'=>3,'user_id'=>2,'action'=>'unassigned','from_slot_key'=>'s2','to_slot_key'=>null,'changed_by_user_id'=>1,'created_at'=>'2026-09-24 20:00:00'],
+            ['id'=>3,'event_id'=>4,'user_id'=>2,'action'=>'unassigned','from_slot_key'=>'s3','to_slot_key'=>null,'changed_by_user_id'=>1,'created_at'=>'2026-09-24 20:00:01'],
+            ['id'=>4,'event_id'=>5,'user_id'=>2,'action'=>'unassigned','from_slot_key'=>'s4','to_slot_key'=>null,'changed_by_user_id'=>1,'created_at'=>'2026-09-23 17:59:59'],
+        ]);
+        $badge=StatisticBadge::query()->where('slug','ultimo')->firstOrFail();
+        $report=app(BadgeEvidenceService::class)->report($badge,2);
+        self::assertSame(1.0,$report['total']);
+        self::assertCount(1,$report['entries']);
+        self::assertSame('Operativo valido',$report['entries'][0]['activity']);
+        self::assertStringContainsString('24 horas',$report['entries'][0]['reason']);
+        self::assertStringContainsString('Miliciano',$report['entries'][0]['proof'][0]['detail']);
+    }
+
     public function test_evidence_column_is_optional_and_no_public_view_is_changed(): void
     {
         $this->install();
         self::assertTrue(Schema::hasColumn('odin_statistics_players','evidence'));
         self::assertStringContainsString('Auditoría de puntuación',file_get_contents(app_path('Filament/Resources/StatisticBadges/StatisticBadgeResource.php')));
-        self::assertStringContainsString('wire:model.live.number="auditUserId"',
-            file_get_contents(resource_path('views/filament/resources/statistic-badges/audit.blade.php')));
+        $view = file_get_contents(resource_path('views/filament/resources/statistic-badges/audit.blade.php'));
+        self::assertStringContainsString('wire:model.live.number="auditUserId"', $view);
+        self::assertStringContainsString('audit-summary', $view);
+        self::assertStringContainsString('audit-records', $view);
+        self::assertStringContainsString('audit-proof-list', $view);
     }
 
     public function test_unconscious_recovery_and_fragmentation_events_keep_real_minutes(): void
