@@ -32,12 +32,14 @@ final class OdinStatisticsStore
             ->where('revision_id',$revision)->where('algorithm',OdinMetricExtractor::VERSION)->where('event_id',$candidate->event_id)->exists();
     }
 
-    public function run(int $limit=3,bool $restore=true): array
+    public function run(int $limit=3,bool $restore=true,?string $recordingId=null,bool $force=false): array
     {
         if(!config('odin.enabled')||!Schema::hasTable('odin_statistics_sessions'))return ['processed'=>0,'requested'=>0,'failed'=>0];
-        $rows=$this->candidates()->whereNotExists(fn($q)=>$q->selectRaw('1')->from('odin_statistics_sessions as s')
-            ->whereColumn('s.recording_id','r.id')->whereColumn('s.revision_id','v.id')->whereColumn('s.event_id','r.operation_id')->where('s.algorithm',OdinMetricExtractor::VERSION))
-            ->orderByDesc('v.started_at')->limit(100)->get();
+        $query=$this->candidates();
+        if($recordingId!==null)$query->where('r.id',$recordingId);
+        if(!$force)$query->whereNotExists(fn($q)=>$q->selectRaw('1')->from('odin_statistics_sessions as s')
+            ->whereColumn('s.recording_id','r.id')->whereColumn('s.revision_id','v.id')->whereColumn('s.event_id','r.operation_id')->where('s.algorithm',OdinMetricExtractor::VERSION));
+        $rows=$query->orderByDesc('v.started_at')->limit($recordingId===null?100:1)->get();
         $out=['processed'=>0,'requested'=>0,'failed'=>0];$attempted=0;
         foreach($rows as $row){
             if($attempted>=$limit)break;
