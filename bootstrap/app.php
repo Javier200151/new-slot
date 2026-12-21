@@ -41,6 +41,8 @@ return Application::configure(
             $middleware->append(
                 AuditRequestContext::class
             );
+            // Una sola felicitación por sesión de navegador, en cualquier página HTML.
+            $middleware->appendToGroup('web', \App\Http\Middleware\ShowBirthdayCelebration::class);
             // Server-to-server token exchange is not a CSRF browser form.
             $middleware->validateCsrfTokens(except: ['oauth/token']);
         }
