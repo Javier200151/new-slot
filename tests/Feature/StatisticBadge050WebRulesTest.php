@@ -58,13 +58,16 @@ final class StatisticBadge050WebRulesTest extends TestCase
         self::assertSame(1.0,$service->playerRows('students_slots',['period'=>'all'])[0]['total']);
         self::assertSame(1.0,$service->playerRows('courses_taught',['period'=>'all'])[0]['total']);
 
-        // The player himself signed up within the last 30 minutes.
+        // Both self-signups and administrative assignments within the window count.
         DB::table('event_slot_history')->insert([
             ['id'=>1,'event_id'=>1,'user_id'=>1,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'slot1','changed_by_user_id'=>1,'created_at'=>'2026-12-01 19:45:00'],
-            ['id'=>2,'event_id'=>2,'user_id'=>1,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'slot2','changed_by_user_id'=>1,'created_at'=>'2026-12-05 10:00:00'],
+            ['id'=>2,'event_id'=>2,'user_id'=>1,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'slot2','changed_by_user_id'=>2,'created_at'=>'2026-12-05 10:00:00'],
+            ['id'=>4,'event_id'=>4,'user_id'=>2,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'slot4','changed_by_user_id'=>2,'created_at'=>'2026-12-20 20:00:00'],
             ['id'=>3,'event_id'=>1,'user_id'=>3,'action'=>'unassigned','from_slot_key'=>'slot3','to_slot_key'=>null,'changed_by_user_id'=>2,'created_at'=>'2026-12-01 19:00:00'],
         ]);
-        self::assertSame(2.0,$service->playerRows('last_minute_signups',['period'=>'all'])[0]['total']);
+        $signups=$service->playerRows('last_minute_signups',['period'=>'all']);
+        self::assertCount(1,$signups);
+        self::assertSame(2.0,$signups[0]['total']);
         self::assertSame(1.0,$service->playerRows('urgent_withdrawals',['period'=>'all'])[0]['total']);
 
         // Admin re-enrols player3 in the same event, clearing the cancellation.

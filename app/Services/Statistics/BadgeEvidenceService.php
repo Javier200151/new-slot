@@ -139,22 +139,21 @@ final class BadgeEvidenceService extends PublicStatisticsService
                 ]))->orderBy('e.date')->orderBy('audit_history.created_at');
             $q = $metric === 'last_minute_signups'
                 ? $q->where('audit_history.action','assigned')->whereNull('audit_history.from_slot_key')
-                    ->whereNotNull('audit_history.to_slot_key')->whereColumn('audit_history.changed_by_user_id','audit_history.user_id')
+                    ->whereNotNull('audit_history.to_slot_key')
                 : $q->where('audit_history.action','unassigned')->whereNotNull('audit_history.from_slot_key');
             $result = [];
             foreach ($q->cursor() as $row) {
                 $eventId = (int) $row->event_id;
                 if ($metric === 'last_minute_signups' && !isset($set[$eventId])) continue;
                 if ($metric === 'urgent_withdrawals' && isset($set[$eventId])) continue;
-                $start = CarbonImmutable::parse($row->date, 'Europe/Madrid');
                 $when = CarbonImmutable::parse($row->movement_at, config('app.timezone'))->setTimezone('Europe/Madrid');
                 if ($metric === 'last_minute_signups') {
-                    if ($when->lt($start->subMinutes(30))) continue;
+                    if (!CommunityMetrics::isLastMinuteSignup((string) $row->date, (string) $row->movement_at)) continue;
                 } elseif (!CommunityMetrics::isUrgentWithdrawal((string) $row->date, (string) $row->movement_at)) {
                     continue;
                 }
                 $reason = $metric === 'last_minute_signups'
-                    ? 'Inscripción realizada por el propio jugador desde 30 minutos antes del inicio.'
+                    ? 'Inscripción realizada por el jugador o por un tercero entre 30 minutos antes y 24 horas después del inicio.'
                     : 'Desapunte entre 2 horas antes y 24 horas después del inicio. No está actualmente inscrito.';
                 $result[$eventId] ??= self::eventRow($row,'HISTORIAL ORBAT',1,$reason,[
                     ['t'=>null,'detail'=>'Movimiento: '.$row->action.' · '.$when->format('d/m/Y H:i:s')

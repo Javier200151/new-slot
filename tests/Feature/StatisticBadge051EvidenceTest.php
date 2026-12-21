@@ -125,6 +125,32 @@ final class StatisticBadge051EvidenceTest extends TestCase
         self::assertStringContainsString('Miliciano',$report['entries'][0]['proof'][0]['detail']);
     }
 
+    public function test_migrated_signups_are_excluded_from_ranking_and_audit(): void
+    {
+        $this->install();
+        DB::table('activity_types')->insert(['id'=>2,'name'=>'OPERACION','oficial'=>true]);
+        DB::table('activities')->insert(['id'=>2,'name'=>'Operativo','activity_type_id'=>2]);
+        DB::table('events')->insert([
+            ['id'=>2,'activity_id'=>2,'event_status_id'=>1,'date'=>'2026-12-02 20:00:00'],
+            ['id'=>3,'activity_id'=>2,'event_status_id'=>1,'date'=>'2024-04-27 23:00:00'],
+        ]);
+        DB::table('event_slots')->insert([
+            ['id'=>3,'event_id'=>2,'user_id'=>1,'slot_type_id'=>2],
+            ['id'=>4,'event_id'=>3,'user_id'=>1,'slot_type_id'=>2],
+        ]);
+        DB::table('event_slot_history')->insert([
+            ['id'=>1,'event_id'=>2,'user_id'=>1,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'s1','changed_by_user_id'=>2,'created_at'=>'2026-12-03 20:00:00'],
+            ['id'=>2,'event_id'=>3,'user_id'=>1,'action'=>'assigned','from_slot_key'=>null,'to_slot_key'=>'s1','changed_by_user_id'=>2,'created_at'=>'2026-09-14 01:04:56'],
+        ]);
+        $badge=StatisticBadge::query()->where('slug','ultimo')->firstOrFail();
+        $badge->metric='last_minute_signups';
+        $report=app(BadgeEvidenceService::class)->report($badge,1);
+        self::assertSame(1.0,$report['total']);
+        self::assertCount(1,$report['entries']);
+        self::assertSame(2,(int)$report['entries'][0]['event_id']);
+        self::assertStringContainsString('Instructor',$report['entries'][0]['proof'][0]['detail']);
+    }
+
     public function test_evidence_column_is_optional_and_no_public_view_is_changed(): void
     {
         $this->install();

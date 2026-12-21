@@ -58,7 +58,7 @@ final class EventOdinBadgeProgress
             ->where('v.player_samples', '>', 0)
             ->whereNotNull('p.user_id')
             ->whereNull('u.deleted_at')
-            ->select('s.recording_id', 's.closed', 's.duration_seconds', 'p.user_id', 'p.metrics', 'u.nick', 'u.status_id');
+            ->select('s.recording_id', 's.closed', 's.duration_seconds', 'p.user_id', 'p.player_id', 'p.metrics', 'u.nick', 'u.status_id');
         $accessible = [];
         if (Schema::hasColumn('odin_statistics_players', 'evidence') && Schema::hasTable('pages') && OdinCatalog::canView($viewer)) {
             $accessible = app(OdinCatalog::class)->query($viewer)->where('r.operation_id', $event->id)->pluck('r.id')->flip()->all();
@@ -82,7 +82,7 @@ final class EventOdinBadgeProgress
             $person['sessions'][$record->recording_id] = true;
             if (isset($accessible[$record->recording_id])) {
                 $person['evidence'][] = ['recording' => $record->recording_id, 'duration' => (float) $record->duration_seconds,
-                    'stored' => json_decode((string) ($record->evidence ?? ''), true)];
+                    'player' => (int) $record->player_id, 'stored' => json_decode((string) ($record->evidence ?? ''), true)];
             }
             if (!(bool) $record->closed || empty($metrics['full_coverage'])) {
                 $person['complete'] = false;
@@ -198,7 +198,7 @@ final class EventOdinBadgeProgress
                     if (!is_finite($t) || $t < 0 || $t > $session['duration']) continue;
                     $out[] = ['time' => self::durationLabel((int) floor($t)),
                         'seconds' => $t, 'recording' => $session['recording'],
-                        'start' => max(0, $t - 10),
+                        'start' => max(0, $t - 10), 'player' => $session['player'] ?? null,
                         'label' => in_array($key, ['heli_destroyed','at_hits','aa_hits','at_vehicle_destroyed','at_ship_destroyed','heli_hits','at_vehicle_hits','at_ship_hits'], true)
                             ? 'Lanzamiento asociado (estimado)' : 'Acción registrada'];
                 }

@@ -89,13 +89,14 @@ class CommunityMetrics extends PublicStatisticsService
         return $rows;
     }
 
-    /** From 30 minutes before the event; valid even after the event finished. */
+    /** From 30 minutes before start through 24 hours after start, inclusive. */
     public static function isLastMinuteSignup(string $eventDate, string $createdAt): bool
     {
         $start = CarbonImmutable::parse($eventDate, 'Europe/Madrid');
         $when = CarbonImmutable::parse($createdAt, config('app.timezone'))->setTimezone('Europe/Madrid');
 
-        return $when->greaterThanOrEqualTo($start->subMinutes(30));
+        return $when->greaterThanOrEqualTo($start->subMinutes(30))
+            && $when->lessThanOrEqualTo($start->addHours(24));
     }
 
     /**
@@ -151,7 +152,7 @@ class CommunityMetrics extends PublicStatisticsService
                 $active[(int)$p->user_id][(int)$p->id] = true;
             $q = (clone $ops)->join('event_slot_history as h','h.event_id','=','e.id')
                 ->where('h.action','assigned')->whereNotNull('h.user_id')->whereNotNull('h.to_slot_key')
-                ->whereNull('h.from_slot_key')->whereColumn('h.changed_by_user_id','h.user_id')
+                ->whereNull('h.from_slot_key')
                 ->select('e.id as event_id','e.date','h.user_id','h.created_at');
             $counted = [];
             foreach ($q->cursor() as $row) {

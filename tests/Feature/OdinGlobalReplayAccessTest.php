@@ -74,13 +74,13 @@ final class OdinGlobalReplayAccessTest extends TestCase
     {
         $viewer = file_get_contents(resource_path('odin/viewer.html'));
         self::assertIsString($viewer);
-        self::assertStringNotContainsString('id="sqa-publish"', $viewer);
-        self::assertStringContainsString('id="sqa-mode"', $viewer);
-        self::assertStringContainsString('role="switch" aria-checked="false" data-mode="tactical"', $viewer);
-        self::assertStringContainsString('sqa-switch-fog', $viewer);
-        self::assertStringContainsString('sqa-switch-global', $viewer);
-        self::assertStringContainsString('const next=session.odinMode==="global"?"tactical":"global"', $viewer);
-        self::assertStringContainsString('async function openEntry(index,stamp=null,desiredMode="tactical")', $viewer);
-        self::assertStringContainsString('Este RPT no contiene muestras ODIN GLOBAL', $viewer);
+        self::assertFalse(str_contains($viewer, 'id="sqa-publish"'), 'id="sqa-publish"');
+        self::assertTrue(str_contains($viewer, 'id="sqa-mode"'), 'id="sqa-mode"');
+        self::assertTrue(str_contains($viewer, 'role="switch" aria-checked="false" data-mode="tactical"'), 'role="switch" aria-checked="false" data-mode="tactical"');
+        self::assertTrue(str_contains($viewer, 'sqa-switch-fog'), 'sqa-switch-fog');
+        self::assertTrue(str_contains($viewer, 'sqa-switch-global'), 'sqa-switch-global');
+        self::assertTrue(str_contains($viewer, 'const next=session.odinMode==="global"?"tactical":"global"'), 'const next=session.odinMode==="global"?"tactical":"global"');
+        self::assertTrue(str_contains($viewer, 'async function openEntry(index,stamp=null,desiredMode="tactical",playerId=null)'), 'async function openEntry(index,stamp=null,desiredMode="tactical",playerId=null)');
+        self::assertTrue(str_contains($viewer, 'Este RPT no contiene muestras ODIN GLOBAL'), 'Este RPT no contiene muestras ODIN GLOBAL');
     }
 }
