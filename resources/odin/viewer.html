@@ -3354,7 +3354,9 @@ async function openEntry(index,stamp=null,desiredMode="tactical",playerId=null){
     choose(recording);
     if(Number.isFinite(stamp))time=Math.max(0,Math.min(recording.duration,stamp));
     if(playerId!==null&&/^\d+$/.test(String(playerId))&&recording.players.has(Number(playerId))){selected=Number(playerId);following=true;}
+    if(desiredMode==="tactical"&&Number.isFinite(stamp)&&playerId!==null&&selected===Number(playerId))focusLinkedPlayer();
     draw();
+    if(desiredMode==="tactical"&&Number.isFinite(stamp)&&playerId!==null&&selected===Number(playerId))revealLinkedPlayer();
     const noGlobalSamples=desiredMode==="global"&&entry.webId&&!(recording.globalPlayback?.timeline?.length);
     $("status").textContent=noGlobalSamples
       ?"Este RPT no contiene muestras ODIN GLOBAL. La visión global no está disponible en esta grabación."
@@ -3600,6 +3602,20 @@ function mapResolution(layer){
 function maximumZoom(){
   const base=baseMapScale(),pixelsPerMeter=mapResolution(mapLayer);
   return Number.isFinite(pixelsPerMeter)?Math.max(1,7.5*pixelsPerMeter/base):Math.max(12,3/base);
+}
+// One-shot tactical framing: approximately 800 metres on the shorter axis.
+function focusLinkedPlayer(){
+  const base=baseMapScale();
+  if(!Number.isFinite(base)||base<=0)return;
+  const target=Math.min(canvas.clientWidth,canvas.clientHeight)/800/base;
+  if(Number.isFinite(target)&&target>0)zoom=Math.max(.1,Math.min(maximumZoom(),target));
+}
+function revealLinkedPlayer(){
+  const list=$("players");
+  const button=Array.from(list.querySelectorAll("button")).find(item=>item.dataset.id===String(selected));
+  if(!button)return;
+  const viewport=list.getBoundingClientRect(),row=button.getBoundingClientRect();
+  list.scrollTop+=(row.top+row.height/2)-(viewport.top+viewport.height/2);
 }
 function changeZoom(factor,offsetX=0,offsetY=0){
   const before=mapScale();
