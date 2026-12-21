@@ -254,7 +254,7 @@ class CommunityMetrics extends PublicStatisticsService
                 'unconscious_avg'=>'unconscious','deaths_avg'=>'deaths','friendly_avg'=>'friendly_hits',
                 'friendly_received_avg'=>'friendly_received','wounds_avg'=>'wounds',
                 'unconscious_minutes','unconscious_avg_minutes'=>'unconscious_seconds',
-                'unconscious_max_minutes'=>'unconscious_max_seconds','at_accuracy'=>'at_resolved',
+                'unconscious_max_minutes'=>'unconscious_max_seconds','at_accuracy'=>'at_resolved','aa_accuracy'=>'aa_resolved',
                 'no_unconscious','no_unconscious_pct'=>'unconscious','no_friendly'=>'friendly_hits',default=>$metric,
             };
             if (!isset($covered[$key])) continue;
@@ -271,6 +271,7 @@ class CommunityMetrics extends PublicStatisticsService
                 case 'no_unconscious':case 'no_unconscious_pct':if(!$eligible)continue 2;$n=$eligible;$v=$metric==='no_unconscious'?$clean:100*$clean/$eligible;break;
                 case 'no_friendly':if(!$friendlyEligible)continue 2;$v=$noFriendly;$n=$friendlyEligible;break;
                 case 'at_accuracy':$samples=(int)$v;if(!$samples || !isset($sum['at_hits']))continue 2;$v=100*$sum['at_hits']/$samples;break;
+                case 'aa_accuracy':$samples=(int)$v;if(!$samples || !isset($sum['aa_hits']))continue 2;$v=100*$sum['aa_hits']/$samples;break;
                 case 'heli_destroyed':$samples=(int)$v;break;
             }
             $result[$id]=[$v,$n,$samples];
