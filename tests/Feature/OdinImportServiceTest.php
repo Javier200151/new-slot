@@ -11,6 +11,55 @@ use Tests\TestCase;
 
 final class OdinImportServiceTest extends TestCase
 {
+    public function test_invalid_global_does_not_publish_partial_replay_and_unknown_kind_is_reported(): void
+    {
+        $previous = config('database.default');
+        config(['database.connections.odin_import_test' => [
+            'driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => true,
+        ]]);
+        DB::setDefaultConnection('odin_import_test');
+        Storage::fake('odin');
+        try {
+            (require database_path('migrations/2026_12_05_220000_create_odin_foundation.php'))->up();
+            $session = '2026-12-21-11-19-36-440-483787-1';
+            $base = "ODIN START $session Tanoa 850 global1\n".
+                "ODIN PLAYER $session [1,1,\"P\",\"G\",[1,2,3],[0,1,0],[]]\n";
+            $bad = $base."ODIN GLOBAL $session [2,\"entity\",\"class\",\"untrusted\",[1,2,3],0,[0,0,0],true,\"WEST\",\"\",\"M2\",1]\n";
+            $import = static function (string $contents): string {
+                $id = (string) Str::uuid();
+                DB::table('odin_imports')->insert([
+                    'id' => $id, 'server_id' => 'operativos', 'sha256' => hash('sha256', $contents),
+                    'uploaded_by' => 1, 'status' => 'pendiente', 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                Storage::disk('odin')->put('imports/'.$id.'.rpt', $contents);
+                (new OdinImportService)->process($id, new OdinRptParser);
+                return $id;
+            };
+            $first = $import($bad);
+            self::assertSame('error', DB::table('odin_imports')->where('id', $first)->value('status'));
+            self::assertSame(0, DB::table('odin_revisions')->count());
+            self::assertSame(0, DB::table('odin_recordings')->count());
+            self::assertSame($bad, Storage::disk('odin')->get('imports/'.$first.'.rpt'));
+            self::assertStringContainsString('ODIN GLOBAL', DB::table('odin_imports')->where('id', $first)->value('messages'));
+
+            $good = $base."ODIN GLOBAL $session [2,\"entity\",\"B_HMG_01_high_F\",\"vehicle\",[1,2,3],0,[0,0,0],true,\"WEST\",\"\",\"M2\",1]\n".
+                "ODIN SENSOR_V2 $session [3,\"private\"]\n";
+            $second = $import($good);
+            self::assertSame('lista', DB::table('odin_imports')->where('id', $second)->value('status'));
+            self::assertSame(1, DB::table('odin_revisions')->count());
+            $messages = json_decode(DB::table('odin_imports')->where('id', $second)->value('messages'), true);
+            self::assertStringContainsString('SENSOR_V2=1', implode(' ', $messages['warnings']));
+            $revision = DB::table('odin_recordings')->value('current_revision_id');
+            $canonical = Storage::disk('odin')->get('revisions/'.$revision.'.rpt');
+            self::assertStringContainsString('ODIN GLOBAL', gzdecode($canonical) ?: $canonical);
+            self::assertStringNotContainsString('SENSOR_V2', gzdecode($canonical) ?: $canonical);
+            self::assertSame($good, Storage::disk('odin')->get('imports/'.$second.'.rpt'));
+        } finally {
+            DB::setDefaultConnection($previous);
+            DB::purge('odin_import_test');
+        }
+    }
+
     public function test_import_retries_extensions_and_divergences_preserve_recording_uuid(): void
     {
         $previous = config('database.default');

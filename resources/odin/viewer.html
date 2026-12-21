@@ -2412,10 +2412,17 @@ const lightVehiclePatterns=[
   ["offroad",/hmmwv|humvee|hummer|m10(?:25|43|45|46|97)|land[ _-]?rover|jeep|uaz|suv|van(?:_| |$)/i]
 ];
 
+// Emplaced weapons sometimes arrive as generic "vehicle" without StaticWeapon native type.
+// Match the unit's class (not vehicle loadouts such as a Humvee carrying an M2).
+const staticWeaponClassPattern=/(?:^|[_\W])(?:ametralladora|hmg|gmg|mortar|mortero|staticweapon|staticmg|staticgun|m2staticmg|dshkm?|kord|tripod|mk[_-]?19|ags[_-]?\d+|lanzagranadas|antiaerea|antitanque)(?=$|[_\W])/i;
+const staticWeaponLabelPattern=/\b(?:ametralladora\s+pesada|mortero|lanzagranadas\s+automatico|arma\s+estatica|static\s+(?:weapon|machine\s*gun))\b/i;
+
 function vehicleShape(className, nativeType, displayName=""){
   const type=typeof nativeType==="string"?nativeType.toLowerCase():"";
   const detected=Object.hasOwn(nativeVehicleShapes,type)?nativeVehicleShapes[type]:null;
   const name=className+" "+displayName;
+  if(detected==="static"||(!detected&&(staticWeaponClassPattern.test(className)||
+     staticWeaponLabelPattern.test(displayName))))return "static";
   // Mods can list MRAPs under trucks or wheeled APCs.
   if((!detected||detected==="truck"||detected==="apc")&&mrapPattern.test(name))return "mrap";
   if(/chinook|ch[ _-]?47|huron|heli_transport_03/i.test(name))return "tandemHelicopter";

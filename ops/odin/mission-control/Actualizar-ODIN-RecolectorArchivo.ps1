@@ -12,9 +12,9 @@ if($task.Principal.UserId -notin @('SYSTEM','NT AUTHORITY\SYSTEM','S-1-5-18') -o
 $acl=Get-Acl -LiteralPath $store
 if(!$acl.AreAccessRulesProtected -or @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])|Where-Object{$_.AccessControlType -eq 'Allow' -and $_.IdentityReference.Value -notin @('S-1-5-18','S-1-5-32-544')}).Count){throw 'Carpeta ODIN-Web no segura.'}
 foreach($p in @($store,$target,$source,(Join-Path $store 'inicio-importacion.utc'),(Join-Path $store 'import-token.dpapi'),(Join-Path $store 'recoger-web.ps1'))){if(!(Test-Path -LiteralPath $p) -or ((Get-Item -LiteralPath $p).Attributes -band [IO.FileAttributes]::ReparsePoint)){throw 'Ruta ODIN no segura.'}}
-$previous='BC409AA6D193354C6F5FAFB9631678B104EBF6D37C2E9AC8EA4AD4A6AB300AEE'
+$knownPrevious=@('BC409AA6D193354C6F5FAFB9631678B104EBF6D37C2E9AC8EA4AD4A6AB300AEE','A8ECA01494905DEB0A4759DEC413C9D6318B7441A63DF682BBA31D9AB93B59D')
 $newHash=(Get-FileHash -LiteralPath $source).Hash
-if((Get-FileHash -LiteralPath $target).Hash -notin @($previous,$newHash)){throw 'Version instalada no reconocida. No se modificara.'}
+if((Get-FileHash -LiteralPath $target).Hash -notin @($knownPrevious+@($newHash))){throw 'Version instalada no reconocida. No se modificara.'}
 $tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)
 if($errors.Count){throw 'El nuevo recolector tiene errores de sintaxis.'}
 $backup=Join-Path $store ('backup-archivo-'+[guid]::NewGuid().ToString('N'));[void](New-Item -ItemType Directory -Path $backup)

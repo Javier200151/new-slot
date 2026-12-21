@@ -11,6 +11,7 @@ final class OdinRptParser
 {
     public const MAX_BYTES = 1024 * 1024 * 1024;
     public const INLINE_MAX_BYTES = 128 * 1024 * 1024;
+    private const KNOWN_KINDS = ['START', 'PLAYER', 'END', 'DETAIL', 'EVENT', 'CONTACTS', 'MEDICAL', 'VEHICLE', 'GLOBAL'];
 
     public function parse(string $source, string $fallback = 'Evento ODIN'): array
     {
@@ -32,6 +33,10 @@ final class OdinRptParser
         $missionName = null;
         $missionFile = null;
         $skipped = 0;
+        $globalSeen = 0;
+        $globalAccepted = 0;
+        $globalRejected = 0;
+        $unknownKinds = [];
         $bytes = 0;
         while (($raw = fgets($stream, 1024 * 1024 + 2)) !== false) {
             $bytes += strlen($raw);
@@ -45,6 +50,7 @@ final class OdinRptParser
                     if ($bytes > $maxBytes) { throw new InvalidArgumentException('El RPT supera el límite descomprimido.'); }
                 } while (! str_ends_with($rest, "\n") && ! feof($stream));
                 ++$skipped;
+                if (str_contains($raw, 'ODIN GLOBAL ')) { ++$globalSeen; ++$globalRejected; }
                 continue;
             }
             if (! preg_match('//u', $raw)) { $raw = mb_convert_encoding($raw, 'UTF-8', 'Windows-1252'); }
@@ -58,7 +64,7 @@ final class OdinRptParser
             } else {
                 $message = $line;
             }
-            if (! preg_match('/\bODIN (START|PLAYER|END|DETAIL|EVENT|CONTACTS|MEDICAL|VEHICLE|GLOBAL) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
+            if (! preg_match('/\bODIN ([A-Z][A-Z0-9_]{0,31}) ([0-9]+(?:-[0-9]+)*) (.*)$/D', $message, $m)) {
                 continue;
             }
             [, $kind, $id, $payload] = $m;
@@ -67,8 +73,17 @@ final class OdinRptParser
             }
             if (strlen($id) > 190 || strlen($line) > 1024 * 1024) {
                 ++$skipped;
+                if ($kind === 'GLOBAL') { ++$globalSeen; ++$globalRejected; }
                 continue;
             }
+            if (! in_array($kind, self::KNOWN_KINDS, true)) {
+                // The original private RPT archive retains the complete telemetry.
+                // Do not publish unknown lines in a tactical or GLOBAL replay.
+                $key = isset($unknownKinds[$kind]) || count($unknownKinds) < 64 ? $kind : 'OTHER';
+                $unknownKinds[$key] = ($unknownKinds[$key] ?? 0) + 1;
+                continue;
+            }
+            if ($kind === 'GLOBAL') { ++$globalSeen; }
             if (! isset($sessions[$id])) {
                 if (count($sessions) >= 64) {
                     throw new InvalidArgumentException('Demasiadas sesiones en un RPT.');
@@ -129,10 +144,12 @@ final class OdinRptParser
                     $s['duration_seconds'] = max($s['duration_seconds'], (float) $data[0]);
                 } catch (InvalidArgumentException) {
                     ++$skipped;
+                    if ($kind === 'GLOBAL') { ++$globalRejected; }
                     unset($s);
                     continue;
                 }
             }
+            if ($kind === 'GLOBAL') { ++$globalAccepted; }
             // Canonical wrapper strips all unrelated RPT material (including paths/IPs).
             $canonical = '"ODIN '.$kind.' '.$id.' '.str_replace('"', '""', $payload)."\"\n";
             if ($s['buffer'] !== null) { $s['buffer']->append($canonical); }
@@ -145,7 +162,14 @@ final class OdinRptParser
             else { $session['buffer']->finish(); unset($session['content']); }
         }
         unset($session);
-        return ['sessions' => $valid, 'skipped' => $skipped];
+        return [
+            'sessions' => $valid,
+            'skipped' => $skipped,
+            'global_seen' => $globalSeen,
+            'global_accepted' => $globalAccepted,
+            'global_rejected' => $globalRejected,
+            'unknown_kinds' => $unknownKinds,
+        ];
     }
 
     public static function startedAt(string $id): ?string

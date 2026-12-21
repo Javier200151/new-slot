@@ -26,9 +26,21 @@ final class OdinImportService
                     $import->expected_session_id ?? null,
                     min(OdinRptParser::MAX_BYTES, (int) config('odin.max_expanded_rpt_kib', 131072) * 1024), $disk->path('work'));
             } finally { fclose($stream); }
+            // Never report "lista" with GLOBAL silently missing from a revision.
+            // Keep the original private RPT intact for a corrected parser/retry.
+            if (($result['global_rejected'] ?? 0) > 0
+                || ($result['global_seen'] ?? 0) !== ($result['global_accepted'] ?? 0)) {
+                throw new \InvalidArgumentException('ODIN GLOBAL: '.($result['global_rejected'] ?? 0).
+                    ' registros rechazados; RPT original conservado. Corregir el parser antes de reprocesar.');
+            }
             if (! $result['sessions']) { throw new \InvalidArgumentException('El RPT no contiene muestras PLAYER válidas.'); }
             $messages = ['recordings' => [], 'warnings' => []];
             if ($result['skipped']) { $messages['warnings'][] = $result['skipped'].' registros inválidos omitidos.'; }
+            if (! empty($result['unknown_kinds'])) {
+                $parts = [];
+                foreach ($result['unknown_kinds'] as $kind => $count) { $parts[] = $kind.'='.$count; }
+                $messages['warnings'][] = 'Tipos ODIN no interpretados (conservados en el RPT original): '.implode(', ', $parts).'.';
+            }
             // Validate every trusted session before publishing any revision.
             $launches = [];
             foreach ($result['sessions'] as $s) {

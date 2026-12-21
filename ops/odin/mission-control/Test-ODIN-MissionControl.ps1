@@ -26,11 +26,29 @@ try {
     foreach ($dir in (Join-Path $main 'nested'),(Join-Path $root 'hc1'),(Join-Path $root 'hc2'),(Join-Path $root 'hc3'),(Join-Path $root 'Academia')) {
         Set-Content -LiteralPath (Join-Path $dir 'arma3server_excluded.rpt') -Value (New-TestSession $new) -Encoding UTF8
     }
+    # Collector must not discard new ODIN record kinds just because Laravel does not yet know them.
+    Add-Content -LiteralPath (Join-Path $main 'arma3server_test.rpt') -Value @(
+        'ODIN GLOBAL 2026-12-08-12-0-0-0-1-1 [4,"e1","B_HMG_01_high_F","vehicle",[1,2,3],0,[0,0,0],true,"WEST","","M2",1]',
+        'ODIN SENSOR_V2 2026-12-08-12-0-0-0-1-1 [5,"future"]'
+    ) -Encoding UTF8
     $cutoff = '2026-12-08T11:00:00.0000000Z'
     $result = @(& $collector -RptRoot $main -PerfilFijo operativos -Listar -InicioImportacionUtc $cutoff)
     if ($result.Count -ne 1 -or $result[0].Perfil -ne 'operativos' -or $result[0].Sesion -ne $new -or $result[0].Rpt -ne 'arma3server_test.rpt') {
         throw 'Fallo en ruta, perfil, exclusion de subcarpetas o corte historico.'
     }
+    $archive = Join-Path $root 'archive'
+    [void](& $collector -RptRoot $main -PerfilFijo operativos -ArchivarEn $archive -InicioImportacionUtc $cutoff -MinutosInactividad 1)
+    $compressed = @(Get-ChildItem -LiteralPath $archive -File -Filter '*.rpt.gz')
+    if ($compressed.Count -ne 1) { throw 'El recolector no genero el archivo de la sesion seleccionada.' }
+    $fs = [IO.File]::OpenRead($compressed[0].FullName)
+    $gz = [IO.Compression.GZipStream]::new($fs,[IO.Compression.CompressionMode]::Decompress)
+    $reader = [IO.StreamReader]::new($gz,[Text.Encoding]::UTF8)
+    try { $contents = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    if (!$contents.Contains('ODIN GLOBAL '+$new+' ') -or !$contents.Contains('ODIN SENSOR_V2 '+$new+' ') -or
+        $contents.Contains('ODIN PLAYER '+$old+' ')) {
+        throw 'El archivo no conserva GLOBAL y tipos futuros, o ha mezclado sesiones.'
+    }
     Write-Output 'OK: sintaxis PowerShell, perfil operativos, solo RPT directos, exclusion HC/academias y corte UTC.'
+    Write-Output 'OK: archivo conserva GLOBAL y tipos ODIN futuros, sin mezclar sesiones.'
     Write-Output 'Prueba local sin red, sin credenciales y sin importaciones.'
 } finally { if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force } }
