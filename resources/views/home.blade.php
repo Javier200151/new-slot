@@ -34,14 +34,6 @@
     class="landing-body"
     data-open-auth-modal="{{ $authModal }}"
 >
-    @if(session('birthday_celebration'))
-        <div class="birthday-celebration" data-birthday-celebration>
-            <div class="birthday-message">
-                <strong>🎂 Feliz cumpleaños, {{ session('birthday_celebration')['nick'] ?? auth()->user()?->nick }}</strong>
-                <span>Squad Alpha te desea un gran día.</span>
-            </div>
-        </div>
-    @endif
     @include('partials.public-header')
 
     <main>

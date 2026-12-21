@@ -48,11 +48,6 @@ class PublicLoginController extends Controller
         $birthdayService = app(BirthdayNotificationService::class);
         $birthdayService->notifyToday();
 
-        if ($birthdayService->isBirthdayToday($request->user())) {
-            $request->session()->flash('birthday_celebration', [
-                'nick' => $request->user()->nick,
-            ]);
-        }
 
         return redirect()->intended('/');
     }

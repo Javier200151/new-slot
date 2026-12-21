@@ -1,0 +1,69 @@
+/* Compatible con paginas publicas, visor ODIN y panel Filament. */
+.birthday-celebration { --header-height: 70px; --primary: #f59e0b; --primary-light: #fbbf24; }
+.birthday-celebration[hidden] { display: none !important; }
+/* =========================================================
+   CUMPLEAÑOS
+========================================================= */
+
+.birthday-celebration {
+    position: fixed;
+    z-index: 400;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.birthday-message {
+    position: fixed;
+    z-index: 402;
+    top: calc(var(--header-height) + 24px);
+    left: 50%;
+    min-width: min(420px, calc(100vw - 30px));
+    padding: 18px 22px;
+    border: 1px solid rgba(245, 158, 11, 0.6);
+    border-radius: 12px;
+    color: #fff;
+    background: rgba(7, 10, 15, 0.96);
+    box-shadow: 0 18px 55px rgba(245, 158, 11, 0.24);
+    text-align: center;
+    transform: translateX(-50%);
+    animation: birthday-message-in 420ms ease both;
+}
+
+.birthday-message strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--primary-light);
+    font-size: 1.05rem;
+}
+
+.birthday-balloon {
+    position: absolute;
+    bottom: -90px;
+    width: 28px;
+    height: 36px;
+    border-radius: 50% 50% 46% 46%;
+    background: var(--primary);
+    box-shadow: inset -6px -7px 0 rgba(0, 0, 0, 0.12);
+    animation: birthday-balloon-rise var(--duration, 5s) ease-in forwards;
+}
+
+.birthday-balloon::after {
+    content: "";
+    position: absolute;
+    top: 35px;
+    left: 50%;
+    width: 1px;
+    height: 55px;
+    background: rgba(255,255,255,.38);
+}
+
+@keyframes birthday-balloon-rise {
+    to { transform: translateY(calc(-100vh - 150px)) rotate(10deg); }
+}
+
+@keyframes birthday-message-in {
+    from { opacity: 0; transform: translate(-50%, -15px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
