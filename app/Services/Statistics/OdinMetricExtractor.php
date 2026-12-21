@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 8;
+    public const VERSION = 9;
 
     private static function point(mixed $v): bool
     {
@@ -22,6 +22,8 @@ final class OdinMetricExtractor
     {
         $helicopters=new OdinHelicopterAttribution;
         $antitank=new OdinAtAttribution;
+        $globalTargets=new OdinGlobalTargetAttribution;
+        $hasGlobalTelemetry=false;$globalSampleCount=0;
         $players=[];$contacts=[];$blasts=[];$friendly=[];$pending=[];$shots=[];$cap=[];$duration=0;$closed=false;$maxTime=0;$bytes=0;
         $finish=function(float $until)use(&$pending,&$players,&$blasts,&$friendly):void{
             foreach($pending as $key=>$p){
@@ -44,17 +46,26 @@ final class OdinMetricExtractor
             if(!str_ends_with($raw,"\n")&&!feof($stream))throw new InvalidArgumentException('ODIN: línea excesiva.');
             $line=trim($raw);
             if(preg_match('/"(ODIN .*)"$/D',$line,$wrapped))$line=str_replace('""','"',$wrapped[1]);
-            if(!preg_match('/\bODIN (START|PLAYER|CONTACTS|EVENT|END) [0-9]+(?:-[0-9]+)* (.*)$/D',$line,$match))continue;
+            if(!preg_match('/\bODIN (START|PLAYER|CONTACTS|EVENT|GLOBAL|END) [0-9]+(?:-[0-9]+)* (.*)$/D',$line,$match))continue;
             [, $kind,$payload]=$match;
             if($kind==='START'){
-                foreach(['bob1','combat3','ordnance2','medical2'] as $c)$cap[$c]=str_contains(' '.$payload.' ',' '.$c.' ');
+                foreach(['bob1','combat3','ordnance2','medical2','global1'] as $c)$cap[$c]=str_contains(' '.$payload.' ',' '.$c.' ');
                 continue;
             }
             if($kind==='END'){$closed=true;$duration=max($duration,(float)strtok($payload,' '));continue;}
             try{$a=OdinPayload::decode($payload);}catch(InvalidArgumentException){continue;}
-            if(!is_numeric($a[0]??null)||!is_numeric($a[1]??null))continue;
-            $t=(float)$a[0];$id=(int)$a[1];
-            if($t<0 || !is_finite($t) || $id<=0)continue;
+            if(!is_numeric($a[0]??null))continue;
+            $t=(float)$a[0];
+            if($t<0 || !is_finite($t))continue;
+            $globalTargets->advance($t);
+            if($kind==='GLOBAL'){
+                $hasGlobalTelemetry=true;++$globalSampleCount;
+                $globalTargets->sample($a);
+                continue;
+            }
+            if(!is_numeric($a[1]??null))continue;
+            $id=(int)$a[1];
+            if($id<=0)continue;
             $duration=max($duration,$t);
             $helicopters->advance($t);
             $antitank->advance($t);
@@ -69,6 +80,7 @@ final class OdinMetricExtractor
                     if(is_array($c)){
                         $helicopters->contact($t,$id,$c);
                         $antitank->contact($t,$c);
+                        $globalTargets->contact($t,$c);
                     }
                     if(!is_array($c)||!in_array($c[2]??null,['vehicle','emptyVehicle'],true)||($c[8]??null)!=='hostile'||!self::point($c[3]??null)||($c[4]??false)!==true)continue;
                     $contacts[$id.':'.($c[0]??'')]=['id'=>$id,'t'=>$t,'pos'=>$c[3]];
@@ -127,6 +139,9 @@ final class OdinMetricExtractor
                 continue;
             }
             $type=$a[2]??'';$meta=$a[6]??null;
+            if($type==='hit' && is_string($meta) && $meta!=='' && self::point($a[4]??null)){
+                $globalTargets->collision($t,$id,$meta,$a[4]);
+            }
             if($type==='death'){
                 ++$m['deaths'];
                 if(isset($m['friendly_deaths'])&&is_array($meta)&&($meta[0]??null)==='friendly')++$m['friendly_deaths'];
@@ -150,6 +165,10 @@ final class OdinMetricExtractor
             if($type==='ordnance'&&in_array($category,['atRocket','atMissile','aaMissile','rocket','missile'],true)
                 && self::point($a[5]??null)&&is_string($shot)&&$shot!==''&&($owner===$id||$owner===0)&&($cap['ordnance2']??false))
                 $helicopters->impact($t,$owner,$shot,$a[5]);
+            if($type==='ordnance' && self::point($a[5]??null) && is_string($shot)
+                && $shot!=='' && ($owner===$id || $owner===0)) {
+                $globalTargets->impact($t,$id,$shot,(string)$category,(string)($a[3]??''),$a[5]);
+            }
             if($owner!==$id||!is_string($shot)||$shot===''||!isset($m['at_launches']))continue;
             $key=$id.':'.$shot;
             $s=&$shots[$key];$s??=['id'=>$id,'category'=>$category,'weapon'=>(string)($a[3]??''),'launch'=>false,'resolved'=>false,'hit'=>false];
@@ -168,6 +187,8 @@ final class OdinMetricExtractor
         unset($p,$m,$s);
         $finish(INF);
         $atResults=$antitank->finish();
+        $globalResults=$globalTargets->finish();
+        $creditedHelicopters=[];
         foreach($shots as $key=>$s){
             if(isset($s['victim'])){
                 if(isset($players[$s['victim']]['metrics']['friendly_received']))++$players[$s['victim']]['metrics']['friendly_received'];
@@ -175,18 +196,56 @@ final class OdinMetricExtractor
             }
             if(!$s['launch']||!isset($players[$s['id']]))continue;
             $m=&$players[$s['id']]['metrics'];
-            if(in_array($s['category'],['atRocket','atMissile'],true)
-                && !OdinAtAttribution::isAntiAir($s['weapon'])){
+            $mode=OdinGlobalTargetAttribution::mode($s['category'],$s['weapon']);
+            $globalResult=$globalResults[$key]??null;
+            if($mode==='at'){
                 ++$m['at_launches'];
-                if($atResults[$key]['resolved']??false)++$m['at_resolved'];
-                if($atResults[$key]['hit']??false)++$m['at_hits'];
+                // GLOBAL is private input for aggregate statistics: the collision
+                // event, projectile identity and same-entity state corroborate a hit.
+                // Contact-only estimates remain for recordings without GLOBAL.
+                if(($globalResult['resolved']??false)===true){
+                    ++$m['at_resolved'];
+                    if($globalResult['hit']??false){
+                        ++$m['at_hits'];
+                        $kind=$globalResult['kind'];
+                        $hitMetric=$kind==='ship'?'at_ship_hits':'at_vehicle_hits';
+                        $m[$hitMetric]=($m[$hitMetric]??0)+1;
+                        if($globalResult['destroyed']??false){
+                            $killMetric=$kind==='ship'?'at_ship_destroyed':'at_vehicle_destroyed';
+                            $m[$killMetric]=($m[$killMetric]??0)+1;
+                        }
+                    }else $m['at_misses']=($m['at_misses']??0)+1;
+                }elseif(!$hasGlobalTelemetry){
+                    if($atResults[$key]['resolved']??false)++$m['at_resolved'];
+                    if($atResults[$key]['hit']??false)++$m['at_hits'];
+                }
+            }elseif($mode==='aa'){
+                $m['aa_launches']=($m['aa_launches']??0)+1;
+                if(($globalResult['resolved']??false)===true){
+                    $m['aa_resolved']=($m['aa_resolved']??0)+1;
+                    if($globalResult['hit']??false) {
+                        $m['aa_hits']=($m['aa_hits']??0)+1;
+                        $m['heli_hits']=($m['heli_hits']??0)+1;
+                        if(($globalResult['destroyed']??false) && ($globalResult['hostile']??false)){
+                            $heli=$globalResult['target'];
+                            if(!isset($creditedHelicopters[$heli])) {
+                                $creditedHelicopters[$heli]=true;
+                                $m['heli_destroyed']=($m['heli_destroyed']??0)+1;
+                            }
+                        }
+                    }else $m['aa_misses']=($m['aa_misses']??0)+1;
+                }
             }
             if($s['category']==='smoke')++$m['smoke'];
             if($s['category']==='frag')++$m['frag'];
             unset($m);
         }
         unset($p,$m,$s);
-        foreach($helicopters->finish() as $match){
+        // CONTACTS-only helicopter logic remains available for legacy recordings.
+        // Never credit the same helicopter twice when GLOBAL corroborated it.
+        foreach($helicopters->finish() as $helicopterId=>$match){
+            if($hasGlobalTelemetry)continue; // No contacts-only fallback over complete GLOBAL recordings.
+            if(isset($creditedHelicopters[$helicopterId]))continue;
             $owner=$match['owner'];
             if(!isset($players[$owner]))continue;
             foreach($match['shots'] as $key){
@@ -202,6 +261,7 @@ final class OdinMetricExtractor
             $p['metrics']['full_coverage']=(int)($closed&&$p['complete']&&$p['first']<=15&&$duration-$p['last']<=15&&$p['unconscious']!==null);
             $out[$id]=['names'=>array_keys($p['names']),'metrics'=>$p['metrics']];
         }
+        $cap['global_samples']=$globalSampleCount;
         return ['players'=>$out,'coverage'=>$cap,'closed'=>$closed,'duration'=>$duration];
     }
 }

@@ -508,4 +508,147 @@ class CommunityStatisticsTest extends TestCase
         self::assertSame(2,$r['players'][1]['metrics']['explosion']);
         self::assertSame(1,$r['players'][1]['metrics']['friendly_unconscious']);
     }
+
+
+    /**
+     * Real 21/12/2026 pattern, reduced to canonical telemetry: projectile ID,
+     * projectile collision, GLOBAL alive/dead edge and independently classified targets.
+     * Neither a nearby vehicle nor a projectile expiry is automatically a hit.
+     */
+    public function test_private_global_supports_ship_land_and_helicopter_metrics_without_leaking_positions(): void
+    {
+        $g=fn(float $t,string $id,string $class,string $kind,array $pos,bool $alive)=>
+            ['GLOBAL',[$t,$id,$class,$kind,$pos,0,[0,0,0],$alive,'GUER','','',1]];
+        $c=fn(string $id,string $class,string $kind,array $pos,string $subtype)=>
+            ['CONTACTS',[0,1,[[$id,$class,'vehicle',$pos,true,true,$subtype,'','hostile']]]];
+        $launch=fn(float $t,string $shot,string $weapon,string $category)=>
+            ['EVENT',[$t,1,'launch',$weapon,[0,0,0],[0,0,0],[$category,'white',$shot,1,[],'launcher',[],false,false]]];
+        $end=fn(float $t,string $shot,string $weapon,string $category,array $pos)=>
+            ['EVENT',[$t,1,'ordnance',$weapon,[0,0,0],$pos,[$category,'white',$shot,1,[],'launcher',[],false,false]]];
+        $hit=fn(float $t,string $shot,array $pos)=>
+            ['EVENT',[$t,1,'hit','Impacto de proyectil',$pos,[],$shot]];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(0,1,'Consciente')],
+            $g(1.0,'boat','I_COGUEF_RHIB_WDL_01','ship',[100,0,0],true),
+            ['CONTACTS',[1.1,1,[['boat','I_COGUEF_RHIB_WDL_01','vehicle',[100,0,0],true,true,'Ship','','hostile']]]],
+            $launch(2,'4-31','M72 HEDP','atRocket'),
+            $end(2.2,'4-31','M72 HEDP','atRocket',[103,0,0]),
+            $hit(2.2,'4-31',[103,0,0]),
+            $g(2.3,'boat','I_COGUEF_RHIB_WDL_01','ship',[100,0,0],false),
+            $g(10,'car','I_COGUEF_MB_4WD_ametralladora_ligera_WDL_01','vehicle',[300,0,0],true),
+            ['CONTACTS',[10.1,1,[['car','I_COGUEF_MB_4WD_ametralladora_ligera_WDL_01','vehicle',[300,0,0],true,true,'Car','','hostile']]]],
+            $launch(11,'4-50','M72 HEDP','atRocket'),
+            $end(11.2,'4-50','M72 HEDP','atRocket',[302,0,0]),
+            $hit(11.2,'4-50',[302,0,0]),
+            $g(11.3,'car','I_COGUEF_MB_4WD_ametralladora_ligera_WDL_01','vehicle',[300,0,0],true),
+            $g(20,'heli','I_COGUEF_M900_WDL_01','aircraft',[500,0,100],true),
+            ['CONTACTS',[20.1,1,[['heli','I_COGUEF_M900_WDL_01','vehicle',[500,0,100],true,true,'Helicopter','','hostile']]]],
+            $launch(21,'4-32','FIM-92F Stinger','aaMissile'),
+            $end(21.2,'4-32','FIM-92F Stinger','aaMissile',[504,0,100]),
+            $hit(21.2,'4-32',[504,0,100]),
+            $g(21.3,'heli','I_COGUEF_M900_WDL_01','aircraft',[500,0,100],false),
+            $launch(31,'4-49','M72 HEDP','atRocket'),
+            $end(31.2,'4-49','M72 HEDP','atRocket',[900,0,20]),
+            $g(31.3,'car','I_COGUEF_MB_4WD_ametralladora_ligera_WDL_01','vehicle',[300,0,0],true),
+            ['PLAYER',$this->sample(35,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(3,$m['at_launches']);
+        self::assertSame(3,$m['at_resolved']);
+        self::assertSame(2,$m['at_hits']);
+        self::assertSame(1,$m['at_misses']);
+        self::assertSame(1,$m['at_ship_hits']);
+        self::assertSame(1,$m['at_ship_destroyed']);
+        self::assertSame(1,$m['at_vehicle_hits']);
+        self::assertArrayNotHasKey('at_vehicle_destroyed',$m);
+        self::assertSame(1,$m['aa_launches']);
+        self::assertSame(1,$m['aa_hits']);
+        self::assertSame(1,$m['heli_hits']);
+        self::assertSame(1,$m['heli_destroyed']);
+        foreach($m as $value)self::assertTrue(is_numeric($value));
+    }
+
+    public function test_private_global_near_expiry_without_exact_hit_event_never_rewards_at_badge(): void
+    {
+        $r=$this->extract([
+            ['PLAYER',$this->sample(0,1,'Consciente')],
+            ['GLOBAL',[1,'car','enemy-car','vehicle',[100,0,0],0,[0,0,0],true,'GUER','','',1]],
+            ['CONTACTS',[1.1,1,[['car','enemy-car','vehicle',[100,0,0],true,true,'Car','','hostile']]]],
+            ['EVENT',[2,1,'launch','M136 HEAT',[],[],['atRocket','white','s1',1,[],'launcher',[],false,false]]],
+            ['EVENT',[2.2,1,'ordnance','M136 HEAT',[],[100,0,0],['atRocket','white','s1',1,[],'launcher',[],false,false]]],
+            ['GLOBAL',[2.4,'car','enemy-car','vehicle',[100,0,0],0,[0,0,0],false,'GUER','','',1]],
+            ['PLAYER',$this->sample(8,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(1,$m['at_launches']);
+        self::assertSame(0,$m['at_hits']);
+        self::assertSame(1,$m['at_misses']);
+        self::assertArrayNotHasKey('at_vehicle_destroyed',$m);
+    }
+
+    public function test_fall_explosion_and_death_are_separate_concepts(): void
+    {
+        $r=$this->extract([
+            ['PLAYER',$this->sample(1,1,'Consciente',[0,0,10])],
+            ['PLAYER',$this->sample(3,1,'Inconsciente',[0,0,0])],
+            ['PLAYER',$this->sample(5,1,'Consciente',[0,0,0])],
+            ['PLAYER',$this->sample(7,1,'Consciente',[20,0,10])],
+            ['PLAYER',$this->sample(9,1,'Inconsciente',[20,0,0])],
+            ['PLAYER',$this->sample(11,1,'Consciente',[20,0,0])],
+            ['EVENT',[12,1,'received','Impacto recibido',[20,0,0],[],'']],
+            ['PLAYER',$this->sample(13,1,'Inconsciente',[20,0,0])],
+            ['PLAYER',$this->sample(15,1,'Consciente',[20,0,0])],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(3,$m['unconscious']);
+        self::assertSame(3,$m['recoveries']);
+        self::assertSame(2,$m['fall']);
+        self::assertSame(0,$m['explosion']);
+        self::assertSame(0,$m['deaths']);
+    }
+
+
+
+    public function test_private_global_rejects_ambiguous_vehicles_and_explicitly_friendly_targets(): void
+    {
+        $launch=fn($time,$shot)=>['EVENT',[$time,1,'launch','M72 HEDP',[],[],['atRocket','white',$shot,1,[],'launcher',[],false,false]]];
+        $end=fn($time,$shot,$pos)=>['EVENT',[$time,1,'ordnance','M72 HEDP',[],$pos,['atRocket','white',$shot,1,[],'launcher',[],false,false]]];
+        $hit=fn($time,$shot,$pos)=>['EVENT',[$time,1,'hit','impacto',$pos,[],$shot]];
+        $global=fn($t,$id,$pos,$alive)=>['GLOBAL',[$t,$id,'M113','vehicle',$pos,0,[0,0,0],$alive,'GUER','','',1]];
+        $r=$this->extract([
+            ['PLAYER',$this->sample(0,1,'Consciente')],
+            $global(1,'a',[100,0,0],true),
+            $global(1,'b',[104,0,0],true),
+            $launch(2,'ambiguous'),$end(2.2,'ambiguous',[102,0,0]),$hit(2.2,'ambiguous',[102,0,0]),
+            $global(2.4,'a',[100,0,0],false),$global(2.4,'b',[104,0,0],false),
+            $global(10,'friendly',[200,0,0],true),
+            ['CONTACTS',[10.1,1,[['friendly','M113','vehicle',[200,0,0],true,false,'Car','','friendly']]]],
+            $launch(11,'ally'),$end(11.2,'ally',[200,0,0]),$hit(11.2,'ally',[200,0,0]),
+            $global(11.4,'friendly',[200,0,0],false),
+            ['PLAYER',$this->sample(17,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(2,$m['at_launches']);
+        self::assertSame(0,$m['at_hits']);
+        self::assertArrayNotHasKey('at_vehicle_destroyed',$m);
+    }
+
+    public function test_global_plane_destroyed_by_anti_air_never_counts_as_helicopter(): void
+    {
+        $r=$this->extract([
+            ['PLAYER',$this->sample(0,1,'Consciente')],
+            ['GLOBAL',[1,'plane','CUP_I_CESSNA_T41_UNARMED_RACS','aircraft',[100,0,50],0,[0,0,0],true,'GUER','','',1]],
+            ['CONTACTS',[1.1,1,[['plane','CUP_I_CESSNA_T41_UNARMED_RACS','vehicle',[100,0,50],true,true,'Plane','','hostile']]]],
+            ['EVENT',[2,1,'launch','FIM-92F Stinger',[],[],['aaMissile','white','stinger',1,[],'launcher',[],false,false]]],
+            ['EVENT',[2.2,1,'ordnance','FIM-92F Stinger',[],[100,0,50],['aaMissile','white','stinger',1,[],'launcher',[],false,false]]],
+            ['EVENT',[2.2,1,'hit','impacto',[100,0,50],[],'stinger']],
+            ['GLOBAL',[2.4,'plane','CUP_I_CESSNA_T41_UNARMED_RACS','aircraft',[100,0,50],0,[0,0,0],false,'GUER','','',1]],
+            ['PLAYER',$this->sample(8,1,'Consciente')],
+        ]);
+        $m=$r['players'][1]['metrics'];
+        self::assertSame(1,$m['aa_launches']);
+        self::assertSame(0,$m['aa_hits']??0);
+        self::assertArrayNotHasKey('heli_destroyed',$m);
+    }
+
 }
