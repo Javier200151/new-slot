@@ -98,6 +98,20 @@ class CommunityMetrics extends PublicStatisticsService
         return $when->greaterThanOrEqualTo($start->subMinutes(30));
     }
 
+    /**
+     * An ORBAT withdrawal counts only from 2h before start until 24h after start.
+     * This cap prevents later migrations and historical cleanups from creating points.
+     * Event dates are Madrid local time; movement timestamps use the app/DB timezone.
+     */
+    public static function isUrgentWithdrawal(string $eventDate, string $movementAt): bool
+    {
+        $start = CarbonImmutable::parse($eventDate, 'Europe/Madrid');
+        $when = CarbonImmutable::parse($movementAt, config('app.timezone'))->setTimezone('Europe/Madrid');
+
+        return $when->greaterThanOrEqualTo($start->subHours(2))
+            && $when->lessThanOrEqualTo($start->addHours(24));
+    }
+
     /** Keep the full addon catalogue, including names with no qualifying use. */
     public static function addonCountsIncludingUnused(array $names, array $counts): array
     {
@@ -195,9 +209,7 @@ class CommunityMetrics extends PublicStatisticsService
             $counted = [];
             foreach ($q as $r) {
                 if (isset($assigned[(int)$r->user_id][(int)$r->event_id])) continue;
-                $start = CarbonImmutable::parse($r->date, 'Europe/Madrid');
-                $when = CarbonImmutable::parse($r->created_at, config('app.timezone'))->setTimezone('Europe/Madrid');
-                if ($when->gte($start->subHours(2)))
+                if (self::isUrgentWithdrawal((string) $r->date, (string) $r->created_at))
                     $counted[(int)$r->user_id][(int)$r->event_id] = true;
             }
             $rows=[];

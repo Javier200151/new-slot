@@ -9,7 +9,7 @@ final class MetricCatalog
         'operations' => ['Actividades semanales inscritas', '', 'web'],
         'withdrawals' => ['Desapuntes voluntarios', '', 'web'],
         'late_withdrawals' => ['Desapuntes el mismo día', '', 'web'],
-        'urgent_withdrawals' => ['Desapuntes de última hora y posteriores', '', 'web'],
+        'urgent_withdrawals' => ['Desapuntes desde -2 h hasta +24 h', '', 'web'],
         'withdrawal_rate' => ['Porcentaje de desapuntes', '%', 'web'],
         'slot_moves' => ['Cambios de slot', '', 'web'],
         'last_minute_signups' => ['Inscripciones desde 30 min antes del inicio', '', 'web'],
@@ -111,7 +111,7 @@ final class MetricCatalog
             ['instructor','El sargento de hierro','courses_taught','Mayor número de actividades en las que ocupa un slot Instructor.',0,0,'▤'],
             ['aprendiz','El eterno padawan','students_slots','Mayor número de actividades en las que ocupa un slot Alumno.',0,0,'◆'],
             ['constante','El día de la marmota','best_streak','Récord de semanas consecutivas con pleno en dos operativos, admitiendo sustituciones.',0,0,'♨'],
-            ['ultimo','Misión: Cancelada','urgent_withdrawals','Mayor número de bajas del ORBAT a última hora o después del operativo.',0,0,'◴'],
+            ['ultimo','Misión: Cancelada','urgent_withdrawals','Mayor número de operativos en los que fue desapuntado entre 2 horas antes y 24 horas después del inicio, incluso por administradores. Si vuelve a apuntarse, no cuenta.',0,0,'◴'],
             ['brazo-beisbolista','Brazo de beisbolista','frag','Mayor número histórico de granadas de fragmentación de mano lanzadas.',0,0,'⚾'],
             ['cazador-helicopteros','Black Hawk derribado','heli_destroyed','Mayor número estimado de aeronaves hostiles derribadas en vuelo con misiles o cohetes, tras observar su destrucción.',0,0,'⊕'],
         ];
