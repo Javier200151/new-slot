@@ -30,7 +30,7 @@ final class StatisticBadgeRules050Test extends TestCase
         self::assertFalse($streaks[2]['active']);
     }
 
-    public function test_signups_any_time_after_window_and_badge_catalogue(): void
+    public function test_signups_within_window_and_badge_catalogue(): void
     {
         self::assertTrue(CommunityMetrics::isLastMinuteSignup('2026-12-22 20:00:00','2026-12-23 09:00:00'));
         self::assertFalse(CommunityMetrics::isLastMinuteSignup('2026-12-22 20:00:00','2026-12-22 19:29:59'));

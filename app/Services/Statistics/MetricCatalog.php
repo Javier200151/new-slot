@@ -12,7 +12,7 @@ final class MetricCatalog
         'urgent_withdrawals' => ['Desapuntes desde -2 h hasta +24 h', '', 'web'],
         'withdrawal_rate' => ['Porcentaje de desapuntes', '%', 'web'],
         'slot_moves' => ['Cambios de slot', '', 'web'],
-        'last_minute_signups' => ['Inscripciones desde 30 min antes del inicio', '', 'web'],
+        'last_minute_signups' => ['Inscripciones desde 30 min antes hasta 24 h después del inicio', '', 'web'],
         'current_streak' => ['Racha actual de semanas con pleno', '', 'web'],
         'best_streak' => ['Récord de semanas consecutivas con pleno', '', 'web'],
         'edited_missions' => ['Misiones distintas editadas', '', 'web'],

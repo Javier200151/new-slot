@@ -19,12 +19,19 @@ class StatisticBadgeLastMinuteSignupTest extends TestCase
         $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-22 20:30:01'));
         $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-23 09:00:00'));
 
+        $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-23 20:00:00'));
+        $this->assertFalse(CommunityMetrics::isLastMinuteSignup($event, '2026-12-23 20:00:01'));
+        $this->assertFalse(CommunityMetrics::isLastMinuteSignup($event, '2026-09-14 01:04:56'));
+        $this->assertFalse(CommunityMetrics::isLastMinuteSignup($event, '2027-01-14 01:04:56'));
+
         // DB timestamps in UTC must still be compared against the local event time.
         config()->set('app.timezone', 'UTC');
         // 20:00 Madrid = 19:00 UTC in December; cutoff is 19:30 Madrid = 18:30 UTC.
         $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-22 18:30:00'));
         $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-22 19:30:01'));
         $this->assertFalse(CommunityMetrics::isLastMinuteSignup($event, '2026-12-22 18:29:59'));
+        $this->assertTrue(CommunityMetrics::isLastMinuteSignup($event, '2026-12-23 19:00:00'));
+        $this->assertFalse(CommunityMetrics::isLastMinuteSignup($event, '2026-12-23 19:00:01'));
     }
 
     public function test_new_metric_is_officially_available_for_badges(): void
