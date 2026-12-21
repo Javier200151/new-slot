@@ -144,6 +144,8 @@ final class OdinArchive
     }
     public function canRestore(object $row): bool
     {
+        // Hidden recordings must not be rehydrated into the local RPT cache.
+        if (DB::table('odin_recordings')->where('id', $row->recording_id)->where('is_hidden', true)->exists()) return false;
         if(!self::room((int)$row->bytes)) return false;
         if(in_array($row->recording_id,$this->recent(),true)) return true;
         $usage=$this->cacheBytes();
@@ -161,10 +163,68 @@ final class OdinArchive
         $rows=DB::table('odin_archive_objects as a')->join('odin_recordings as r','r.current_revision_id','=','a.source_id')->where('a.kind','revision')->whereIn('r.id',$recent)->whereNotNull('a.evicted_at')->whereNotNull('a.verified_at')->whereNull('a.requested_at')->get(['a.*']);
         foreach($rows as $row){$this->request($row);}
     }
+    /**
+     * Hidden recordings have no place in the local RPT cache, even when younger
+     * than cache_hours. Deletion is allowed only after an exact Windows backup
+     * has been verified; manual or untracked files are never deleted.
+     *
+     * $recordingId limits the immediate cleanup after an administrator hides one
+     * recording. Periodic maintenance also retries pending hidden recordings.
+     */
+    public function pruneHidden(bool $apply = false, ?string $recordingId = null): array
+    {
+        if (!self::enabled() || !config('odin.require_web_policy')) return [];
+
+        $query = DB::table('odin_archive_objects as a')
+            ->join('odin_recordings as r', 'r.id', '=', 'a.recording_id')
+            ->where('r.server_id', config('odin.server'))
+            ->where('r.is_hidden', true)
+            ->whereNotNull('a.verified_at')
+            ->whereNull('a.evicted_at')
+            ->where('a.bytes', '<=', (int)config('odin.max_rpt_kib', 65536) * 1024)
+            ->orderBy('a.created_at');
+        if ($recordingId !== null) $query->where('r.id', $recordingId);
+
+        $removed = [];
+        foreach ($query->limit(100)->get(['a.*']) as $row) {
+            $eligible = self::lock($row->id)->block(5, function () use ($row, $apply) {
+                $fresh = DB::table('odin_archive_objects as a')
+                    ->join('odin_recordings as r', 'r.id', '=', 'a.recording_id')
+                    ->where('a.id', $row->id)->where('r.is_hidden', true)
+                    ->where('r.server_id', config('odin.server'))
+                    ->select('a.*')->first();
+                if (!$fresh || !$fresh->verified_at || $fresh->evicted_at) return false;
+                if ($fresh->kind === 'import') {
+                    if (!DB::table('odin_imports')->where('id', $fresh->source_id)
+                        ->where('status', 'lista')->whereNull('uploaded_by')->exists()) return false;
+                    if (DB::table('odin_revisions as v')->where('v.import_id', $fresh->source_id)
+                        ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('odin_archive_objects as a')
+                            ->where('a.kind', 'revision')->whereColumn('a.source_id', 'v.id')
+                            ->whereNotNull('a.verified_at'))->exists()) return false;
+                }
+                $path = self::disk()->path(self::relative($fresh));
+                if (!is_file($path) || is_link($path) || filesize($path) !== (int)$fresh->bytes
+                    || !hash_equals($fresh->sha256, hash_file('sha256', $path))) return false;
+                if ($fresh->kind === 'revision' && app(\App\Services\Statistics\OdinStatisticsStore::class)
+                    ->blocksEviction($fresh->source_id)) return false;
+                if ($apply && config('odin.archive_prune_enabled')) {
+                    if (!unlink($path)) return false;
+                    DB::table('odin_archive_objects')->where('id', $fresh->id)
+                        ->update(['evicted_at' => now(), 'requested_at' => null, 'updated_at' => now()]);
+                }
+                return true;
+            });
+            if ($eligible) $removed[] = ['id' => $row->id, 'kind' => $row->kind, 'bytes' => (int)$row->bytes];
+        }
+        return $removed;
+    }
+
     /** Dry run unless explicitly enabled; never touch any Windows file. */
     public function prune(bool $apply=false): array
     {
         if(!self::enabled() || !config('odin.require_web_policy')) return [];
+        // Hidden RPTs are pruned immediately after backup verification; no age grace period.
+        $hiddenRemoved = $this->pruneHidden($apply);
         $settings=self::settings();
         $protected=$this->recent();
         $cutoff=now()->subHours((int)$settings->cache_hours);
@@ -191,6 +251,6 @@ final class OdinArchive
             });
             if($eligible) $removed[]=['id'=>$row->id,'kind'=>$row->kind,'bytes'=>(int)$row->bytes];
         }
-        return $removed;
+        return array_merge($hiddenRemoved, $removed);
     }
 }

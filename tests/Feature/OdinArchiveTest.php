@@ -83,6 +83,44 @@ final class OdinArchiveTest extends TestCase
         self::assertCount(0,$archive->prune(true));
         DB::table('odin_recordings')->where('id',$old->id)->update(['policy_blocked'=>true]);$this->get($url)->assertNotFound();
     }
+    public function test_hidden_recording_does_not_consume_recent_slots_and_is_evicted_after_verified_backup(): void
+    {
+        $this->install();
+        $launch = $this->launch();
+        [, , $old] = $this->upload($launch, 0);
+        [, , $hidden] = $this->upload($launch, 1);
+        [, , $new] = $this->upload($launch, 2);
+        $archive = app(OdinArchive::class);
+        self::assertSame(6, $archive->discover());
+        // Create the server-specific archive settings row before changing its limit.
+        OdinArchive::settings();
+        DB::table('odin_archive_settings')->update(['keep_recent' => 2]);
+        self::assertSame([$new->id, $hidden->id], $archive->recent());
+
+        $object = DB::table('odin_archive_objects')->where('kind', 'revision')
+            ->where('source_id', $hidden->current_revision_id)->first();
+        $path = OdinArchive::relative($object);
+        Storage::disk('odin')->assertExists($path);
+        DB::table('odin_recordings')->where('id', $hidden->id)->update(['is_hidden' => true]);
+
+        // Hiding the middle recording promotes the older visible recording.
+        self::assertSame([$new->id, $old->id], $archive->recent());
+        self::assertFalse($archive->canRestore($object));
+        self::assertSame([], $archive->pruneHidden(true, $hidden->id));
+        Storage::disk('odin')->assertExists($path); // No verified backup: never destroy data.
+
+        $this->postJson(self::API.'/objetos/'.$object->id.'/confirmar',
+            ['sha256' => $object->sha256, 'bytes' => $object->bytes], $this->headers())->assertNoContent();
+        config(['odin.archive_prune_enabled' => true]);
+        $removed = $archive->pruneHidden(true, $hidden->id);
+        self::assertCount(1, $removed);
+        self::assertSame($object->id, $removed[0]['id']);
+        Storage::disk('odin')->assertMissing($path);
+        self::assertNotNull(DB::table('odin_archive_objects')->where('id', $object->id)->value('evicted_at'));
+        self::assertFalse($archive->request(DB::table('odin_archive_objects')->where('id', $object->id)->first()));
+        self::assertSame([], $archive->pruneHidden(true, $hidden->id));
+    }
+
     public function test_strict_upload_refuses_untagged_or_explicitly_disabled_before_persisting(): void
     {
         $this->install();$id='2026-12-11-21-0-0-500-1234-1';
