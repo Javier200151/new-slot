@@ -54,7 +54,8 @@ test('Global indexed playback handles long recordings without scanning old entit
 test('Tactical content is a server-side filter and the UI has no privilege-escalating mode switch',()=>{
   assert.match(html,/const isGlobal=session\.odinMode==="global"/);
   assert.match(html,/contacts=isGlobal\?globalContactsAt\(session\.globalPlayback,time\):contactsAt\(aware\)/);
-  assert.match(html,/recording\.odinMode=entry\.webId\?entry\.odinMode/);
+  assert.match(html,/recording\.odinMode=entry\.webId/);
+  assert.match(html,/webContext\.canViewGlobal/);
   assert.doesNotMatch(html,/session\.odinMode\s*=\s*new URLSearchParams/);
 });
 test('RPT parser recognizes GLOBAL snapshots without changing the PLAYER/CONTACTS channel',()=>{
@@ -74,4 +75,25 @@ test('RPT parser recognizes GLOBAL snapshots without changing the PLAYER/CONTACT
   assert.equal(result.skipped,0);
   assert.equal(result.usable[0].globalPlayback.enemies,1);
   assert.equal(result.usable[0].players.size,1);
+});
+test('real flat GLOBAL entities are adapted to the indexed playback format',()=>{
+  const c=vm.createContext({});
+  vm.runInContext('const colors={ai:"#f00",vehicle:"#ff0",emptyVehicle:"#aaa"};\n'+
+    'function buildMarkerTracks(){return [];} function recoverRecordedImpacts(){} function countEnemiesSeen(){return 0;}',c);
+  vm.runInContext(section('function readArray(source)', 'function buildMarkerTracks(rows)'),c);
+  const id='2026-12-21-9-10-11-835-123188-1';
+  const raw=[
+    `ODIN START ${id} cur_mp 850 global1 size=20480`,
+    `ODIN PLAYER ${id} [0,1,"J","G",[0,0,0],[0,1,0],[]]`,
+    `ODIN GLOBAL ${id} [0.00100708,"2:312","I_COGUEF_Desertor_UGL_WDL_01","ai",[9760.62,5749.09,3.74031],114,[0,0,0],true,"GUER","","Ropata Naitaku",1]`,
+    `ODIN GLOBAL ${id} [0.00100708,"2:315","I_COGUEF_Desertor_UGL_WDL_01","ai",[9759.27,5746.83,3.74024],105,[0,0,0],true,"GUER","","Lagi Tuikabe",1]`
+  ].join('\n');
+  const result=c.parseRPT(raw);
+  assert.equal(result.skipped,0);
+  assert.equal(result.usable.length,1);
+  assert.equal(result.usable[0].globalPlayback.timeline.length,1);
+  const contacts=c.globalContactsAt(result.usable[0].globalPlayback,1);
+  assert.equal(contacts.size,2);
+  assert.equal(contacts.get('2:312').data[3][0],9760.62);
+  assert.equal(contacts.get('2:312').data[8],'unknown','faction alone does not establish hostility');
 });

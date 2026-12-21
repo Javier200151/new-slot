@@ -478,10 +478,26 @@ function createRptParser(){
     }
     if(Object.hasOwn(batches,kind)){
       try{
-        const itemData=readArray(payload);
-        if(!Array.isArray(itemData)||!Number.isFinite(itemData[0])||
-            (kind!=="GLOBAL"&&!Number.isFinite(itemData[1]))||
-            (kind==="GLOBAL"&&!Array.isArray(itemData[1]))) throw Error();
+        let itemData=readArray(payload);
+        if(!Array.isArray(itemData)||!Number.isFinite(itemData[0])||itemData[0]<0)throw Error();
+        if(kind==="GLOBAL"&&!Array.isArray(itemData[1])){
+          // Original field telemetry: one entity per line instead of [stamp,[rows]].
+          // Preserve the original RPT in Laravel; adapt only the viewer's internal shape.
+          if(itemData.length!==12||typeof itemData[1]!=="string"||!itemData[1]||
+             typeof itemData[2]!=="string"||
+             !["ai","vehicle","emptyVehicle","removed"].includes(itemData[3])||
+             !vector(itemData[4])||!Number.isFinite(itemData[5])||!vector(itemData[6])||
+             typeof itemData[7]!=="boolean"||typeof itemData[8]!=="string"||
+             typeof itemData[9]!=="string"||typeof itemData[10]!=="string"||
+             !Number.isFinite(itemData[11]))throw Error();
+          const [,id,klass,entityKind,pos,heading,,alive,faction,nativeType,label]=itemData;
+          // Faction (WEST/EAST/GUER) alone does not establish friend-or-foe.
+          // Do not falsely classify GUER as hostile: that depends on mission alliances.
+          const relation=faction==="CIV"?"civilian":"unknown";
+          itemData=[itemData[0],[[id,klass,entityKind,pos,alive,false,nativeType,label,relation,heading,-1]]];
+        }
+        if((kind==="GLOBAL"&&!Array.isArray(itemData[1]))||
+           (kind!=="GLOBAL"&&!Number.isFinite(itemData[1])))throw Error();
         const destination=kind==="EVENT"&&itemData[2]==="mapMarker"?"markerRows":batches[kind];
         item[destination].push(itemData);
         item.duration=Math.max(item.duration,itemData[0]);

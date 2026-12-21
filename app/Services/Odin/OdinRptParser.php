@@ -115,7 +115,7 @@ final class OdinRptParser
                     $data = self::value($payload, $offset);
                     if (trim(substr($payload, $offset)) !== '' || ! is_array($data)
                         || ! self::validTime($data[0] ?? null)
-                        || ($kind === 'GLOBAL' ? ! is_array($data[1] ?? null) : ! self::number($data[1] ?? null))) {
+                        || ($kind === 'GLOBAL' ? ! self::validGlobalSample($data) : ! self::number($data[1] ?? null))) {
                         throw new InvalidArgumentException('Muestra inválida');
                     }
                     if ($kind === 'PLAYER') {
@@ -155,6 +155,22 @@ final class OdinRptParser
         [$y, $m, $d, $h, $i, $s] = array_map('intval', array_slice($parts, 0, 6));
         if ($y < 1970 || $y > 2100 || ! checkdate($m, $d, $y) || $h > 23 || $i > 59 || $s > 59) { return null; }
         return (new DateTimeImmutable(sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $m, $d, $h, $i, $s), new DateTimeZone('UTC')))->format('Y-m-d H:i:s');
+    }
+
+    /** Both the newer batched format and the flat per-entity format seen in live ODIN RPTs. */
+    private static function validGlobalSample(array $data): bool
+    {
+        if (is_array($data[1] ?? null)) { return true; }
+        // [time, id, class, kind, position, heading, velocity, alive, faction, type, label, sideCode]
+        return count($data) === 12
+            && is_string($data[1]) && $data[1] !== ''
+            && is_string($data[2])
+            && is_string($data[3]) && in_array($data[3], ['ai', 'vehicle', 'emptyVehicle', 'removed'], true)
+            && self::vector($data[4])
+            && self::number($data[5]) && self::vector($data[6])
+            && is_bool($data[7])
+            && is_string($data[8]) && is_string($data[9]) && is_string($data[10])
+            && self::number($data[11]);
     }
 
     private static function number(mixed $v): bool
