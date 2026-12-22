@@ -30,3 +30,50 @@
 .sqa-badge-catalog .sqa-badge-link{gap:.65rem;min-height:5rem;box-sizing:border-box}
 .sqa-badge-catalog .sqa-badge-icon{width:4rem;height:4rem;font-size:2.5rem!important;box-sizing:border-box}
 @media(max-width:460px){.sqa-badge-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}.sqa-badge-catalog .sqa-badge-link{flex-direction:column;text-align:center;justify-content:center}.sqa-badge-catalog .sqa-badge-link>span{max-width:100%}}
+
+/* 059: insignias y explorador tienen contenedores, estados y anclas independientes. */
+.sqa-stats-medals,.sqa-stats-explorer{border:1px solid rgba(148,163,184,.24);border-radius:1rem;padding:clamp(.85rem,2vw,1.3rem);background:#0d1420;margin:0 0 1.6rem;min-width:0}
+.sqa-stats-medals__head,.sqa-stats-explorer__heading{margin-bottom:1rem}
+.sqa-stats-medals__head h2,.sqa-stats-explorer__heading h2{color:#f3f5f8;font-size:1.35rem;margin:.25rem 0}
+.sqa-stats-medals__head p,.sqa-stats-explorer__heading p{color:#b4bfce;margin:.3rem 0}
+.sqa-stats-medals__ranking{margin-top:1rem;padding:1rem;border:1px solid #394251;border-radius:.75rem;scroll-margin-top:100px}
+.sqa-stats-medals__ranking h3{margin:0 0 .4rem;color:#f5bd65}
+.sqa-stats-medals__ranking>p{margin:.35rem 0 .7rem}
+.sqa-badge-catalog .sqa-badge-link.is-selected{border-color:#eaa342;background:#332619}
+.sqa-stats-medals__separator{text-align:center;color:#eaa342;padding:.5rem}
+.sqa-badge-ranking-row__rank{width:3.2rem;flex:none;color:#b1bfce;font-variant-numeric:tabular-nums}
+.sqa-badge-ranking-row.is-me{border:1px solid #eaa342;background:#2c241d;border-radius:.55rem;padding:.65rem;margin-top:.25rem}
+.sqa-badge-ranking-row.is-me small{color:#f8bf68}
+.sqa-stats-explorer .sqa-stats-new{margin-bottom:1rem}
+#sqa-explorer-metrics,#sqa-stats-explorer{scroll-margin-top:90px}
+.sqa-stats-quick-groups a.sqa-stats-quick--featured{background:#403017;border-color:#dfa54d;color:#ffda8b;font-weight:650}
+@media(max-width:600px){.sqa-stats-medals,.sqa-stats-explorer{padding:.75rem}.sqa-badge-ranking-row__rank{width:2.1rem}}
+
+/* Explorador avanzado: zona independiente de las insignias. */
+.sqa-advanced{margin:2rem 0;padding:clamp(1rem,2.4vw,2rem);background:#121d24;border:1px solid #35454d;border-radius:16px;color:#e3ecea}
+.sqa-advanced__heading{margin-bottom:1.4rem}
+.sqa-advanced__heading h2{margin:.4rem 0}
+.sqa-advanced__heading p,.sqa-advanced__results-head p{color:#b4c6c9;font-size:.92rem}
+.sqa-advanced__form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;padding:1.2rem;background:#0c181f;border:1px solid #293e49;border-radius:12px}
+.sqa-advanced__wide{grid-column:1/-1}
+.sqa-advanced__field{display:grid;gap:.35rem;min-width:0}
+.sqa-advanced__field label,.sqa-advanced__toolbar label{font-size:.84rem;font-weight:600;color:#c3d6d9}
+.sqa-advanced select,.sqa-advanced input{width:100%;min-height:38px;padding:.5rem;border:1px solid #41606a;border-radius:6px;background:#1a2934;color:#edf2f2}
+.sqa-advanced__subheading{margin-top:.3rem;border-bottom:1px solid #2c414a;padding-bottom:.4rem}
+.sqa-advanced__actions{display:flex;align-items:center;gap:1rem}
+.sqa-advanced button,.sqa-advanced__actions a{cursor:pointer;padding:.55rem .85rem;border:1px solid #d5a150;border-radius:6px;background:#2c241a;color:#f8d59e;font-weight:600;text-decoration:none}
+.sqa-advanced button:hover,.sqa-advanced__actions a:hover{background:#513820}
+.sqa-advanced__results{margin-top:1.3rem;background:#0c181f;padding:1.2rem;border:1px solid #293e49;border-radius:12px}
+.sqa-advanced__results-head{display:flex;justify-content:space-between;align-items:start;gap:1rem}
+.sqa-advanced__toolbar{display:flex;flex-wrap:wrap;gap:.7rem;align-items:center;padding:1rem 0;border-bottom:1px solid #2c414a}
+.sqa-advanced__toolbar select{width:auto;min-width:180px}
+.sqa-advanced__canvas{width:100%;margin-top:1rem;overflow:hidden}
+.sqa-advanced__canvas canvas{display:block;width:100%;max-width:100%;height:auto;background:#10212c;border-radius:8px}
+.sqa-advanced__table{overflow-x:auto;margin-top:1rem}
+.sqa-advanced__table table{width:100%;border-collapse:collapse}
+.sqa-advanced__table th,.sqa-advanced__table td{text-align:left;padding:.6rem;border-bottom:1px solid #2d404a}
+.sqa-advanced__table th:last-child,.sqa-advanced__table td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.sqa-advanced__table a{color:#d9af72}
+.sqa-advanced__canvas[hidden],.sqa-advanced__table[hidden]{display:none!important}
+@media(max-width:850px){.sqa-advanced__form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:580px){.sqa-advanced__form{grid-template-columns:minmax(0,1fr)}.sqa-advanced__wide{grid-column:1}.sqa-advanced__results-head{display:block}.sqa-advanced__toolbar select{width:100%}}

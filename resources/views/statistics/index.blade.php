@@ -21,10 +21,14 @@
         </div>
     </header>
 
-    @include('statistics.quick')
+    @include('statistics.badge-ranking-catalog')
+    <section id="sqa-stats-explorer" class="sqa-stats-explorer" aria-label="Estadísticas avanzadas">
+        <div class="sqa-stats-explorer__heading"><span class="sqa-stats__kicker">ANÁLISIS PERSONALIZADO</span><h2>Explorador avanzado de estadísticas</h2><p>Consulta los datos de la comunidad sin modificar las insignias.</p></div>
+        @include('statistics.quick')
     <div class="sqa-stats__workspace">
         <aside class="sqa-stats__panel">
-            <form method="GET" action="{{ route('statistics.index') }}" class="sqa-stats__form">
+            <form method="GET" action="{{ route('statistics.index') }}#sqa-stats-explorer" class="sqa-stats__form">
+                <input type="hidden" name="chart" value="{{ $chart }}">
                 <h2>Generar estadística</h2>
                 <div class="sqa-stats__focus">
                     <span class="sqa-stats__step">PASO 1</span>
@@ -170,7 +174,7 @@
 
         </aside>
 
-        <section class="sqa-stats__results" aria-label="Resultados de estadísticas">
+        <section class="sqa-stats__results" aria-label="Resultados de estadísticas" data-sqa-chart-panel>
             <div class="sqa-stats__results-header">
                 <div>
                     <span class="sqa-stats__kicker">RESULTADOS</span>
@@ -184,6 +188,22 @@
                 <span class="sqa-stats__pill">{{ count($rows) }} resultados</span>
             </div>
 
+            <div class="sqa-advanced__toolbar">
+                <label>Visualización</label>
+                <select data-sqa-chart-select aria-label="Tipo de gráfico del ranking">
+                    @foreach(['table'=>'Tabla','horizontal'=>'Barras horizontales','bar'=>'Barras verticales','pie'=>'Pastel','doughnut'=>'Dona','line'=>'Líneas','scatter'=>'Puntos','area'=>'Áreas'] as $kind=>$label)
+                        <option value="{{ $kind }}" @selected($chart===$kind)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                <button type="button" data-sqa-csv>Exportar CSV</button>
+                <button type="button" data-sqa-png>Descargar PNG</button>
+            </div>
+            <script type="application/json" data-sqa-chart-dataset>@json($rows)</script>
+            <div class="sqa-advanced__canvas" data-sqa-canvas-wrap>
+                <canvas data-sqa-chart-canvas width="900" height="470" aria-label="Gráfico de ranking" role="img"></canvas>
+                <p class="sqa-stats__hint" data-sqa-chart-note></p>
+            </div>
+            <div data-sqa-table>
             @if(count($rows) > 0)
                 @php
                     $maximum = max(1, max(array_column($rows, 'total')));
@@ -211,15 +231,20 @@
             @else
                 <div class="sqa-stats__empty">No hay resultados para los filtros seleccionados. Prueba con otro periodo o una categoría diferente.</div>
             @endif
+            </div>
             <div class="sqa-stats__notice">
                 <strong>¿Buscas algo concreto?</strong>
                 <p>Elige un tipo de slot para descubrir quién lo ha jugado más, o selecciona un editor para consultar sus eventos. Ajusta el periodo y combina filtros para afinar los resultados.</p>
             </div>
         </section>
     </div>
+    @include('statistics.explorer-metrics')
+    @include('statistics.advanced-workbench')
+    </section>
 </div>
 @endsection
 
 @push('scripts')
     <script src="{{ asset('js/sqa-statistics-filters.js') }}?v={{ filemtime(public_path('js/sqa-statistics-filters.js')) }}" defer></script>
+    <script src="{{ asset('js/sqa-statistics-charts.js') }}?v={{ filemtime(public_path('js/sqa-statistics-charts.js')) }}" defer></script>
 @endpush
