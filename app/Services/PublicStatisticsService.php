@@ -16,6 +16,10 @@ class PublicStatisticsService
         '6m' => 'Últimos 6 meses',
         '12m' => 'Últimos 12 meses',
         'year' => 'Este año',
+        'year_2024' => 'Año 2024',
+        'year_2025' => 'Año 2025',
+        'year_2026' => 'Año 2026',
+        'year_2027' => 'Año 2027',
         'all' => 'Histórico completo',
         'custom' => 'Fechas personalizadas',
     ];
@@ -136,6 +140,13 @@ class PublicStatisticsService
             case '6m': $query->where('e.date', '>=', $today->subMonths(6)->startOfDay()); break;
             case '12m': $query->where('e.date', '>=', $today->subYear()->startOfDay()); break;
             case 'year': $query->where('e.date', '>=', $today->startOfYear()); break;
+            case 'year_2024':
+            case 'year_2025':
+            case 'year_2026':
+            case 'year_2027':
+                $year = (int) substr($filters['period'], 5);
+                $query->whereBetween('e.date', [sprintf('%04d-01-01 00:00:00', $year), sprintf('%04d-12-31 23:59:59', $year)]);
+                break;
             case 'custom':
                 if (! empty($filters['from'])) {
                     $query->where('e.date', '>=', $filters['from'].' 00:00:00');
@@ -285,6 +296,42 @@ class PublicStatisticsService
                 'url' => $url,
             ];
         })->all();
+    }
+
+    /**
+     * Ediciones celebradas de cada actividad de tipo CURSO, incluidas las que tienen cero.
+     * Las categorías se identifican por actividad, no por el número de alumnos.
+     * No se cuentan eventos futuros, cancelados ni borrados.
+     */
+    public function courseEditionRows(array $filters): array
+    {
+        $filters = $this->normalized($filters);
+        $catalog = DB::table('activities as catalog_course')
+            ->join('activity_types as catalog_type', 'catalog_type.id', '=', 'catalog_course.activity_type_id')
+            ->whereNull('catalog_course.deleted_at')
+            ->whereRaw("UPPER(TRIM(catalog_type.name)) = 'CURSO'");
+        foreach (['platform' => 'platform_id', 'map' => 'map_id', 'campaign' => 'campaign_id', 'editor' => 'editor_id'] as $filter => $column) {
+            if ($filters[$filter] > 0) $catalog->where('catalog_course.'.$column, $filters[$filter]);
+        }
+        if ($filters['activity_type'] > 0) $catalog->where('catalog_course.activity_type_id', $filters['activity_type']);
+        $courses = $catalog->select('catalog_course.id', 'catalog_course.name')->get();
+        if ($courses->isEmpty()) return [];
+
+        $eventQuery = $this->events($filters)
+            ->whereRaw("UPPER(TRIM(es.name)) = 'FINALIZADO'")
+            ->whereIn('a.id', $courses->pluck('id'));
+        $counts = $eventQuery->selectRaw('a.id AS course_id, COUNT(DISTINCT e.id) AS total')
+            ->groupBy('a.id')->pluck('total', 'course_id');
+        $rows = $courses->map(static fn ($course): array => [
+            'id' => (int) $course->id,
+            'label' => (string) $course->name,
+            'total' => (int) ($counts[$course->id] ?? 0),
+            'url' => null,
+        ])->all();
+        usort($rows, static fn ($a, $b): int => ($filters['sort'] === 'asc'
+            ? $a['total'] <=> $b['total'] : $b['total'] <=> $a['total'])
+            ?: strcasecmp($a['label'], $b['label']) ?: ($a['id'] <=> $b['id']));
+        return $rows;
     }
 
     /** Estadísticas históricas individuales; los filtros solo afectan al desglose inferior. */
