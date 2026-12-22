@@ -33,6 +33,8 @@ class PublicStatisticsController extends Controller
             'activity' => ['nullable','integer','min:1','exists:activities,id'],
             'event' => ['nullable','integer','min:1','exists:events,id'],
             'addon' => ['nullable','integer','min:1','exists:addons,id'],
+            'addons_active_only' => ['nullable','boolean'],
+            'addons_include_unused' => ['nullable','boolean'],
             'metopa' => ['nullable','integer','min:1','exists:metopas,id'],
             'squad' => ['nullable','string','max:100'],
             'weekday' => ['nullable','integer','between:1,7'],
@@ -87,6 +89,22 @@ class PublicStatisticsController extends Controller
                 ? $metrics->playerRows($extraMetric, $filters) : $metrics->generalRows($extraMetric, $filters);
             usort($extraRows, fn($a,$b)=> ($filters['sort']==='asc' ? 1 : -1)*($a['total']<=>$b['total']) ?: strcmp($a['label'],$b['label']));
         }
+        if (in_array($extraMetric, ['addons', 'addons_unused'], true)) {
+            // La opción «solo activos» se basa en el estado real del catálogo.
+            // Los addons sin uso mantienen sus ceros en la consulta dedicada.
+            $activeOnly = (bool) ($data['addons_active_only'] ?? true);
+            $includeUnused = (bool) ($data['addons_include_unused'] ?? false);
+            if ($activeOnly) {
+                $activeNames = \Illuminate\Support\Facades\DB::table('addons')
+                    ->where('active', true)->pluck('name')->flip();
+                $extraRows = array_values(array_filter($extraRows,
+                    static fn (array $row): bool => $activeNames->has((string) $row['label'])));
+            }
+            if ($extraMetric === 'addons' && !$includeUnused) {
+                $extraRows = array_values(array_filter($extraRows,
+                    static fn (array $row): bool => (float) $row['total'] > 0));
+            }
+        }
         if ($extraMetric === 'courses') {
             $extraRows = $statistics->courseEditionRows($filters);
         }
@@ -123,6 +141,7 @@ class PublicStatisticsController extends Controller
             'personalBadgeRow' => $personalBadgeRow,
             'extraMetric' => $extraMetric,
             'extraRows' => $extraRows,
+            'addonOptions' => ['active_only' => (bool) ($data['addons_active_only'] ?? true), 'include_unused' => (bool) ($data['addons_include_unused'] ?? false)],
             'filters' => $filters,
             'rows' => $statistics->ranking($filters),
             'metricOptions' => PublicStatisticsService::METRICS,
