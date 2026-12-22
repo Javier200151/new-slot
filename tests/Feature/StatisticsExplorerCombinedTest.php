@@ -25,7 +25,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
         DB::statement('CREATE TABLE slot_types (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE metopas (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE metopa_user (metopa_id INTEGER, user_id INTEGER, assigned_at TEXT, deleted_at TEXT)');
-        DB::statement('CREATE TABLE addons (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE addons (id INTEGER PRIMARY KEY, name TEXT, active INTEGER DEFAULT 1)');
         DB::table('event_status')->insert([['id'=>1,'name'=>'FINALIZADO'],['id'=>2,'name'=>'CANCELADO']]);
         DB::table('activity_types')->insert([['id'=>1,'name'=>'OPERACIÓN'],['id'=>2,'name'=>'CURSO']]);
         DB::table('users')->insert([
@@ -38,7 +38,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
             ['id'=>1,'name'=>'Operativo A','activity_type_id'=>1,'metopa_id'=>null,'addons'=>'{"addon_ids":[8,9]}'],
             ['id'=>2,'name'=>'Curso B','activity_type_id'=>2,'metopa_id'=>5,'addons'=>'{"addon_ids":[9]}'],
         ]);
-        DB::table('addons')->insert([['id'=>8,'name'=>'Addon 8'],['id'=>9,'name'=>'Addon 9']]);
+        DB::table('addons')->insert([['id'=>8,'name'=>'Addon 8','active'=>1],['id'=>9,'name'=>'Addon 9','active'=>0],['id'=>10,'name'=>'Addon 10 sin uso','active'=>1]]);
         DB::table('events')->insert([
             ['id'=>1,'activity_id'=>1,'event_status_id'=>1,'date'=>'2026-12-15 20:00:00','name'=>'Operativo 1'],
             ['id'=>2,'activity_id'=>1,'event_status_id'=>1,'date'=>'2026-12-18 20:00:00','name'=>'Operativo 2'],
@@ -114,7 +114,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
         self::assertCount(1, $courseCounts);
         self::assertSame(1,$courseCounts[0]['total']);
         self::assertSame('CICU - Curso B', $courseCounts[0]['label']);
-        $addonCounts = $service->explore(['analysis'=>'addons_frequency','period'=>'year'])['rows'];
+        $addonCounts = $service->explore(['analysis'=>'addons_frequency','period'=>'year','addons_active_only'=>0])['rows'];
         self::assertSame('Addon 9',$addonCounts[0]['label']);
         self::assertSame(3,$addonCounts[0]['total']);
         $specific = $service->explore(['analysis'=>'event_players','event'=>1,'period'=>'year'])['rows'];
@@ -134,6 +134,22 @@ final class StatisticsExplorerCombinedTest extends TestCase
         self::assertCount(2,$comparison);
         self::assertSame(2,$comparison[0]['total']);
         self::assertSame(0.0,$comparison[0]['compare_total']);
+    }
+
+    public function test_addon_activity_filters_keep_only_active_and_hide_unused_by_default(): void
+    {
+        $service = $this->fixture();
+        $active = $service->explore(['analysis'=>'addons_frequency','period'=>'year'])['rows'];
+        self::assertSame(['Addon 8'], array_column($active, 'label'));
+        self::assertSame([2], array_column($active, 'total'));
+
+        $withZeros = $service->explore(['analysis'=>'addons_frequency','period'=>'year','addons_include_unused'=>1])['rows'];
+        self::assertSame(['Addon 8', 'Addon 10 sin uso'], array_column($withZeros, 'label'));
+        self::assertSame([2,0], array_column($withZeros, 'total'));
+
+        $allUsed = $service->explore(['analysis'=>'addons_frequency','period'=>'year','addons_active_only'=>0])['rows'];
+        self::assertSame(['Addon 9', 'Addon 8'], array_column($allUsed, 'label'));
+        self::assertSame([3,2], array_column($allUsed, 'total'));
     }
 
     public function test_views_offer_chart_modes_exports_and_keep_medals_separate(): void

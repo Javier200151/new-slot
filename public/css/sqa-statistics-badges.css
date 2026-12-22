@@ -81,3 +81,11 @@
 .sqa-advanced__canvas[hidden],.sqa-advanced__table[hidden]{display:none!important}
 @media(max-width:850px){.sqa-advanced__form{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:580px){.sqa-advanced__form{grid-template-columns:minmax(0,1fr)}.sqa-advanced__wide{grid-column:1}.sqa-advanced__results-head{display:block}.sqa-advanced__toolbar select{width:100%}.sqa-advanced__toolbar button{flex:1 1 100%}}
+
+/* 068: addon activity filters shared by both statistics explorers. */
+.sqa-addon-options{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:.45rem;min-width:0;padding:.6rem .8rem;background:#17242d;border:1px solid #354c58;border-radius:.55rem;color:#dbe5e8}
+.sqa-addon-options[hidden]{display:none!important}
+.sqa-addon-options__title{font-weight:650;font-size:.83rem;color:#e5b46d}
+.sqa-addon-option{display:inline-flex!important;flex-direction:row!important;align-items:center!important;gap:.5rem!important;min-width:0!important;max-width:100%;margin:0!important;font-size:.84rem!important;font-weight:550;cursor:pointer}
+.sqa-addon-option input[type=checkbox]{appearance:auto;-webkit-appearance:checkbox;width:1rem!important;height:1rem!important;min-height:0!important;padding:0!important;flex:0 0 auto;accent-color:#e7a14b;cursor:pointer}
+.sqa-addon-options--special{align-self:stretch}

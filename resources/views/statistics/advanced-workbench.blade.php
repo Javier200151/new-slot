@@ -103,6 +103,13 @@
                 @foreach($addons as $id=>$name)<option value="{{ $id }}" @selected($advancedFilters['addon']===(int)$id)>{{ $name }}</option>@endforeach
             </select>
         </div>
+        <div class="sqa-advanced__field sqa-addon-options" data-addon-options-advanced>
+            <span class="sqa-addon-options__title">Opciones de addons</span>
+            <input type="hidden" name="addons_active_only" value="0">
+            <label class="sqa-addon-option" for="adv-addons-active"><input id="adv-addons-active" type="checkbox" name="addons_active_only" value="1" @checked($advancedFilters['addons_active_only'])> Solo addons activos</label>
+            <input type="hidden" name="addons_include_unused" value="0">
+            <label class="sqa-addon-option" for="adv-addons-unused"><input id="adv-addons-unused" type="checkbox" name="addons_include_unused" value="1" @checked($advancedFilters['addons_include_unused'])> Incluir addons sin uso</label>
+        </div>
         <div class="sqa-advanced__field">
             <label for="adv-campaign">Campaña</label>
             <select id="adv-campaign" name="campaign"><option value="">Todas</option>

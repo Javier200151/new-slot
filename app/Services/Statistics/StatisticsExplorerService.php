@@ -52,6 +52,8 @@ final class StatisticsExplorerService extends PublicStatisticsService
         $f['activity'] = max(0, (int) ($raw['activity'] ?? 0));
         $f['event'] = max(0, (int) ($raw['event'] ?? 0));
         $f['addon'] = max(0, (int) ($raw['addon'] ?? 0));
+        $f['addons_active_only'] = (bool) ($raw['addons_active_only'] ?? true);
+        $f['addons_include_unused'] = (bool) ($raw['addons_include_unused'] ?? false);
         $f['metopa'] = max(0, (int) ($raw['metopa'] ?? 0));
         $f['odin_metric'] = (string) ($raw['odin_metric'] ?? 'hours');
         if ((MetricCatalog::PLAYER[$f['odin_metric']][2] ?? '') !== 'odin') $f['odin_metric'] = 'hours';
@@ -274,7 +276,9 @@ final class StatisticsExplorerService extends PublicStatisticsService
             }
             $note = 'Veces que se ha celebrado un evento en cada mapa. No cuenta cancelados ni futuros.';
         } elseif ($type === 'addons_frequency') {
-            $names = DB::table('addons')->pluck('name', 'id')->all();
+            $namesQuery = DB::table('addons');
+            if ($f['addons_active_only']) $namesQuery->where('active', true);
+            $names = $namesQuery->pluck('name', 'id')->all();
             if ($f['addon']) $names = array_filter($names,static fn($name,$id)=>(int)$id===$f['addon'], ARRAY_FILTER_USE_BOTH);
             $counts = array_fill_keys(array_keys($names), 0);
             $q = ($f['user'] || $f['role'] || $f['status'])
@@ -288,8 +292,13 @@ final class StatisticsExplorerService extends PublicStatisticsService
                     if (is_scalar($id) && isset($names[$id])) $counts[$id]++;
                 }
             }
-            foreach ($names as $id => $name) $rows[] = $this->row((string)$name, (int)$counts[$id], null, (int)$id);
-            $note = 'Eventos finalizados que han utilizado cada addon del catálogo (incluidos los que tienen 0 usos).';
+            foreach ($names as $id => $name) {
+                if (!$f['addons_include_unused'] && !$counts[$id]) continue;
+                $rows[] = $this->row((string) $name, (int) $counts[$id], null, (int) $id);
+            }
+            $note = 'Eventos finalizados que han utilizado cada addon del catálogo.';
+            if ($f['addons_active_only']) $note .= ' Solo addons activos.';
+            if ($f['addons_include_unused']) $note .= ' Se incluyen addons con 0 usos.';
         } elseif ($type === 'odin_player') {
             $metric = $f['odin_metric'];
             foreach (app(CommunityMetrics::class)->playerRows($metric, $f) as $r) {

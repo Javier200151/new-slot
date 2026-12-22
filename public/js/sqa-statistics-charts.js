@@ -158,6 +158,13 @@
     window.addEventListener('resize',()=>{if(selector.value!=='table')draw();});
     draw();
     });
+    const metricSelect=document.querySelector('#sqa-explorer-metrics select[name="extra_metric"]');
+    const extraAddonOptions=document.querySelector('[data-addon-options-extra]');
+    if(metricSelect && extraAddonOptions){
+        const toggleAddonOptions=()=>{extraAddonOptions.hidden=!['addons','addons_unused'].includes(metricSelect.value);};
+        metricSelect.addEventListener('change',toggleAddonOptions);
+        toggleAddonOptions();
+    }
     const analysis=document.getElementById('adv-analysis');
     if(analysis){
         const compare=document.querySelector('[data-advanced-compare]');
@@ -173,6 +180,8 @@
             }
             if(analysis.selectedOptions[0]?.disabled)analysis.value=Array.from(analysis.options).find(o=>!o.disabled)?.value||'participants';
             compare.hidden=!['companions','shared_squads'].includes(analysis.value);
+            const addonOptions=document.querySelector('[data-addon-options-advanced]');
+            if(addonOptions)addonOptions.hidden=analysis.value!=='addons_frequency';
             // Una concesión de metopa no pertenece a un evento, mapa, slot o addon.
             const unrelated=['adv-event','adv-activity','adv-weekday','adv-role','adv-type','adv-map','adv-campaign','adv-platform','adv-editor','adv-addon','adv-squad'];
             const metopa=document.getElementById('adv-metopa');

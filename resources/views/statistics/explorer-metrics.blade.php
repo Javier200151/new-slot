@@ -28,6 +28,12 @@
             <label>Mapa<select name="map"><option value="">Todos</option>@foreach($maps as $id=>$name)<option value="{{ $id }}" @selected($filters['map']===$id)>{{ $name }}</option>@endforeach</select></label>
             <label>Campaña<select name="campaign"><option value="">Todas</option>@foreach($campaigns as $id=>$name)<option value="{{ $id }}" @selected($filters['campaign']===$id)>{{ $name }}</option>@endforeach</select></label>
                 <label>Orden<select name="sort"><option value="desc" @selected($filters['sort']==='desc')>Mayor primero</option><option value="asc" @selected($filters['sort']==='asc')>Menor primero</option></select></label>
+            <div class="sqa-addon-options sqa-addon-options--special" data-addon-options-extra>
+                <input type="hidden" name="addons_active_only" value="0">
+                <label class="sqa-addon-option"><input type="checkbox" name="addons_active_only" value="1" @checked((bool)($addonOptions['active_only'] ?? true))> Solo addons activos</label>
+                <input type="hidden" name="addons_include_unused" value="0">
+                <label class="sqa-addon-option"><input type="checkbox" name="addons_include_unused" value="1" @checked((bool)($addonOptions['include_unused'] ?? false))> Incluir addons sin uso</label>
+            </div>
             @if($extraMetric !== 'courses')
             <label>Resultados<select name="top">@foreach([5,10,20,50,100] as $n)<option value="{{ $n }}" @selected($filters['top']===$n)>{{ $n }}</option>@endforeach</select></label>
             @endif
