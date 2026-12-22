@@ -13,7 +13,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
     {
         CarbonImmutable::setTestNow('2026-12-22 09:00:00');
         DB::statement('CREATE TABLE events (id INTEGER PRIMARY KEY, deleted_at TEXT NULL, activity_id INTEGER, event_status_id INTEGER, date TEXT, name TEXT)');
-        DB::statement('CREATE TABLE activities (id INTEGER PRIMARY KEY, deleted_at TEXT NULL, editor_id INTEGER, platform_id INTEGER, activity_type_id INTEGER, map_id INTEGER, campaign_id INTEGER, name TEXT, addons TEXT)');
+        DB::statement('CREATE TABLE activities (id INTEGER PRIMARY KEY, deleted_at TEXT NULL, editor_id INTEGER, platform_id INTEGER, activity_type_id INTEGER, map_id INTEGER, campaign_id INTEGER, metopa_id INTEGER, name TEXT, addons TEXT)');
         DB::statement('CREATE TABLE event_status (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE activity_types (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE event_slots (id INTEGER PRIMARY KEY, event_id INTEGER, user_id INTEGER, slot_group TEXT, slot_type_id INTEGER)');
@@ -23,6 +23,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
         DB::statement('CREATE TABLE maps (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE campaign (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE slot_types (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE metopas (id INTEGER PRIMARY KEY, name TEXT)');
         DB::statement('CREATE TABLE metopa_user (metopa_id INTEGER, user_id INTEGER, assigned_at TEXT, deleted_at TEXT)');
         DB::statement('CREATE TABLE addons (id INTEGER PRIMARY KEY, name TEXT)');
         DB::table('event_status')->insert([['id'=>1,'name'=>'FINALIZADO'],['id'=>2,'name'=>'CANCELADO']]);
@@ -32,9 +33,10 @@ final class StatisticsExplorerCombinedTest extends TestCase
             ['id'=>2,'nick'=>'Bravo','deleted_at'=>null,'promo_id'=>1,'status_id'=>1],
             ['id'=>3,'nick'=>'Charlie','deleted_at'=>null,'promo_id'=>1,'status_id'=>1],
         ]);
+        DB::table('metopas')->insert([['id'=>5,'name'=>'CICU']]);
         DB::table('activities')->insert([
-            ['id'=>1,'name'=>'Operativo A','activity_type_id'=>1,'addons'=>'{"addon_ids":[8,9]}'],
-            ['id'=>2,'name'=>'Curso B','activity_type_id'=>2,'addons'=>'{"addon_ids":[9]}'],
+            ['id'=>1,'name'=>'Operativo A','activity_type_id'=>1,'metopa_id'=>null,'addons'=>'{"addon_ids":[8,9]}'],
+            ['id'=>2,'name'=>'Curso B','activity_type_id'=>2,'metopa_id'=>5,'addons'=>'{"addon_ids":[9]}'],
         ]);
         DB::table('addons')->insert([['id'=>8,'name'=>'Addon 8'],['id'=>9,'name'=>'Addon 9']]);
         DB::table('events')->insert([
@@ -111,6 +113,7 @@ final class StatisticsExplorerCombinedTest extends TestCase
         $courseCounts = $service->explore(['analysis'=>'courses_frequency','period'=>'year'])['rows'];
         self::assertCount(1, $courseCounts);
         self::assertSame(1,$courseCounts[0]['total']);
+        self::assertSame('CICU - Curso B', $courseCounts[0]['label']);
         $addonCounts = $service->explore(['analysis'=>'addons_frequency','period'=>'year'])['rows'];
         self::assertSame('Addon 9',$addonCounts[0]['label']);
         self::assertSame(3,$addonCounts[0]['total']);

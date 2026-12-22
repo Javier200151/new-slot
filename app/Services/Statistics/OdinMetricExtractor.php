@@ -6,7 +6,7 @@ use InvalidArgumentException;
 /** Bounded, streaming analysis of canonical ODIN V3 records. No general shooting or kill rankings. */
 final class OdinMetricExtractor
 {
-    public const VERSION = 12;
+    public const VERSION = 13;
 
     private static function point(mixed $v): bool
     {
@@ -61,7 +61,7 @@ final class OdinMetricExtractor
             if(!str_ends_with($raw,"\n")&&!feof($stream))throw new InvalidArgumentException('ODIN: línea excesiva.');
             $line=trim($raw);
             if(preg_match('/"(ODIN .*)"$/D',$line,$wrapped))$line=str_replace('""','"',$wrapped[1]);
-            if(!preg_match('/\bODIN (START|PLAYER|CONTACTS|EVENT|GLOBAL|END) [0-9]+(?:-[0-9]+)* (.*)$/D',$line,$match))continue;
+            if(!preg_match('/\bODIN (START|PLAYER|MEDICAL|CONTACTS|EVENT|GLOBAL|END) [0-9]+(?:-[0-9]+)* (.*)$/D',$line,$match))continue;
             [, $kind,$payload]=$match;
             if($kind==='START'){
                 foreach(['bob1','combat3','ordnance2','medical2','global1'] as $c)$cap[$c]=str_contains(' '.$payload.' ',' '.$c.' ');
@@ -110,9 +110,36 @@ final class OdinMetricExtractor
                 $initialMetrics=['seconds'=>0,'deaths'=>0];
                 if($cap['bob1']??false)$initialMetrics+=['friendly_hits'=>0,'friendly_received'=>0,'friendly_kills'=>0,'friendly_deaths'=>0,'friendly_unconscious'=>0];
                 if($cap['ordnance2']??false)$initialMetrics+=['at_launches'=>0,'at_hits'=>0,'at_resolved'=>0,'smoke'=>0,'frag'=>0,'explosion'=>0];
-                $players[$id]=['names'=>[],'first'=>null,'last'=>null,'pos'=>null,'unconscious'=>null,'episode'=>null,'complete'=>true,'foot'=>false,'wounds_last'=>null,'metrics'=>$initialMetrics,'evidence'=>[],'evidence_truncated'=>[]];
+                $players[$id]=['names'=>[],'first'=>null,'last'=>null,'pos'=>null,'unconscious'=>null,'episode'=>null,'complete'=>true,'foot'=>false,'wounds_last'=>null,'fracture_parts'=>null,'metrics'=>$initialMetrics,'evidence'=>[],'evidence_truncated'=>[]];
             }
             $p=&$players[$id];$m=&$p['metrics'];
+            if ($kind === 'MEDICAL') {
+                // ODIN MEDICAL carries 6 limb/body states in a[2][0]:
+                // 0=healthy, 1=fractured, 2=severe fracture, 3=splinted.
+                // Count a new episode only when a part enters state 1/2 from
+                // healthy/unobserved state. Splinted parts remain the same episode.
+                $parts=$a[2][0]??null;
+                if (!is_array($parts) || count($parts)!==6) continue;
+                $valid=true;
+                foreach ($parts as $part) {
+                    if (!is_numeric($part) || !in_array((int)$part,[0,1,2,3],true)
+                        || (float)$part !== (float)(int)$part) { $valid=false; break; }
+                }
+                if (!$valid) continue;
+                $m['fractures']??=0;
+                $previous=$p['fracture_parts'];
+                foreach ($parts as $index=>$part) {
+                    $fractured=in_array((int)$part,[1,2],true);
+                    $wasFractured=$previous!==null && in_array((int)$previous[$index],[1,2,3],true);
+                    if ($fractured && !$wasFractured) {
+                        ++$m['fractures'];
+                        self::note($players,$id,'fractures',$t,1,'Fractura en '.
+                            ['cabeza','torso','brazo derecho','brazo izquierdo','pierna derecha','pierna izquierda'][$index]);
+                    }
+                }
+                $p['fracture_parts']=array_map('intval',$parts);
+                continue;
+            }
             if($kind==='PLAYER'){
                 if(!is_string($a[2]??null)||!self::point($a[4]??null))continue;
                 $p['names'][(string)$a[2]]=true;

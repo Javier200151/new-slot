@@ -26,7 +26,7 @@ class CommunityStatisticsTest extends TestCase
         $rows[1]['total']=81;
         self::assertSame(2,BadgeService::choose($rows,'desc',3,10,20)[0]['id']);
         self::assertSame(3,BadgeService::choose($rows,'asc',3,10,20)[0]['id']);
-        self::assertCount(20,MetricCatalog::defaults());
+        self::assertCount(21,MetricCatalog::defaults());
         self::assertArrayNotHasKey('kills',MetricCatalog::PLAYER);
     }
 

@@ -308,13 +308,14 @@ class PublicStatisticsService
         $filters = $this->normalized($filters);
         $catalog = DB::table('activities as catalog_course')
             ->join('activity_types as catalog_type', 'catalog_type.id', '=', 'catalog_course.activity_type_id')
+            ->leftJoin('metopas as catalog_metopa', 'catalog_metopa.id', '=', 'catalog_course.metopa_id')
             ->whereNull('catalog_course.deleted_at')
             ->whereRaw("UPPER(TRIM(catalog_type.name)) = 'CURSO'");
         foreach (['platform' => 'platform_id', 'map' => 'map_id', 'campaign' => 'campaign_id', 'editor' => 'editor_id'] as $filter => $column) {
             if ($filters[$filter] > 0) $catalog->where('catalog_course.'.$column, $filters[$filter]);
         }
         if ($filters['activity_type'] > 0) $catalog->where('catalog_course.activity_type_id', $filters['activity_type']);
-        $courses = $catalog->select('catalog_course.id', 'catalog_course.name')->get();
+        $courses = $catalog->select('catalog_course.id', 'catalog_course.name', 'catalog_metopa.name as metopa_name')->get();
         if ($courses->isEmpty()) return [];
 
         $eventQuery = $this->events($filters)
@@ -322,12 +323,17 @@ class PublicStatisticsService
             ->whereIn('a.id', $courses->pluck('id'));
         $counts = $eventQuery->selectRaw('a.id AS course_id, COUNT(DISTINCT e.id) AS total')
             ->groupBy('a.id')->pluck('total', 'course_id');
-        $rows = $courses->map(static fn ($course): array => [
-            'id' => (int) $course->id,
-            'label' => (string) $course->name,
-            'total' => (int) ($counts[$course->id] ?? 0),
-            'url' => null,
-        ])->all();
+        $rows = $courses->map(static function ($course) use ($counts): array {
+            $metopa = trim((string) ($course->metopa_name ?? ''));
+            $name = trim((string) $course->name);
+
+            return [
+                'id' => (int) $course->id,
+                'label' => $metopa !== '' ? ($metopa.' - '.$name) : $name,
+                'total' => (int) ($counts[$course->id] ?? 0),
+                'url' => null,
+            ];
+        })->all();
         usort($rows, static fn ($a, $b): int => ($filters['sort'] === 'asc'
             ? $a['total'] <=> $b['total'] : $b['total'] <=> $a['total'])
             ?: strcasecmp($a['label'], $b['label']) ?: ($a['id'] <=> $b['id']));

@@ -40,13 +40,13 @@ class CommunityStatisticsPersistenceTest extends TestCase
     public function test_default_insignias_are_created_and_editable(): void
     {
         $this->install();
-        self::assertSame(20,StatisticBadge::query()->count());
+        self::assertSame(21,StatisticBadge::query()->count());
         $badge=StatisticBadge::query()->where('slug','gravedad')->firstOrFail();
         $badge->update(['name'=>'Caída libre','image_path'=>'statistic-badges/mi-medalla.webp','is_active'=>false]);
         self::assertSame('Caída libre',$badge->fresh()->name);
         self::assertFalse($badge->fresh()->is_active);
         self::assertSame('fall',$badge->fresh()->metric);
-        self::assertSame(20,StatisticBadge::query()->count());
+        self::assertSame(21,StatisticBadge::query()->count());
     }
 
     public function test_authorized_revision_is_saved_once_and_survives_local_eviction(): void
@@ -345,7 +345,7 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame('Cazador AA personalizado',$badge->fresh()->name);
         self::assertSame(1,$badge->fresh()->min_samples);
         self::assertFalse($badge->fresh()->is_active);
-        self::assertSame(20,StatisticBadge::query()->count());
+        self::assertSame(21,StatisticBadge::query()->count());
     }
 
 
@@ -366,6 +366,6 @@ class CommunityStatisticsPersistenceTest extends TestCase
         self::assertSame('statistic-badges/heli.png',$badge->image_path);
         self::assertNull($badge->holder_id);
         self::assertNull($badge->holder_value);
-        self::assertSame(20,StatisticBadge::query()->count());
+        self::assertSame(21,StatisticBadge::query()->count());
     }
 }
