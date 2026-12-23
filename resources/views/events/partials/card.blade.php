@@ -119,23 +119,6 @@
                 </span>
             @endif
 
-            @if(
-                $event->eventStatus?->name === 'FINALIZADO'
-                && ($activity?->activityType?->supportsOcap() ?? false)
-                && filled($event->ocap_url)
-            )
-                <a
-                    href="{{ $event->ocap_url }}"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="event-card__ocap-link"
-                    title="Abrir OCAP"
-                    aria-label="Abrir OCAP de {{ $event->name ?: $activity?->name }}"
-                >
-                    OCAP ↗
-                </a>
-            @endif
-
             @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])
 
         </div>

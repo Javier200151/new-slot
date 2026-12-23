@@ -402,3 +402,28 @@
     .sqa-server-panel__logs-status{padding-inline:12px}
     .sqa-server-panel__logs-output{margin:0 12px 12px;font-size:11px}
 }
+
+/* Hotfix 077: Mission Control 0.9.2 local panel parity. */
+.sqa-server-panel__mission-warning { margin: 10px 0; padding: 8px 10px; color: var(--danger, #f1a4a4); background: rgba(165,36,36,.12); border-radius: 6px; font-size: 13px; }
+.sqa-server-panel__profile-info, .sqa-server-panel__plain-hint { margin: 3px 0 11px; font-size: 13px; color: var(--muted, #a5a9b5); }
+.sqa-server-panel__picker-trigger:disabled { opacity: .6; }
+
+.sqa-server-panel__navigation { display:flex; gap:4px; padding:4px; margin:0 0 16px; border-bottom:1px solid var(--mc-border); }
+.sqa-server-panel__navigation button { color:var(--mc-muted); padding:10px 18px; font-size:14px; font-weight:650; border-bottom:2px solid transparent; }
+.sqa-server-panel__navigation button.is-active { color:var(--mc-text); border-bottom-color:var(--mc-accent, #da9b49); }
+.sqa-server-panel__logs-view { padding:18px 22px; border:1px solid var(--mc-border); border-radius:12px; background:var(--mc-surface, #171c24); min-height:520px; }
+.sqa-server-panel__logs-view .sqa-server-panel__logs-body { width:100%; max-width:none; padding:0; }
+.sqa-server-panel__logs-view .sqa-server-panel__logs-server { min-width:190px; display:flex; flex-direction:column; gap:6px; }
+.sqa-server-panel__logs-view .sqa-server-panel__logs-server select { width:100%; }
+.sqa-server-panel__logs-view .sqa-server-panel__logs-output { white-space:pre-wrap; overflow-wrap:anywhere; min-height:340px; }
+@media (max-width:680px) { .sqa-server-panel__logs-view { padding:12px; } .sqa-server-panel__logs-view .sqa-server-panel__logs-toolbar { display:flex; flex-wrap:wrap; } }
+
+.sqa-mc-auto-badge { font:600 12px/1.5 system-ui,sans-serif; padding:3px 8px; border-radius:20px; color:var(--mc-muted); background:var(--mc-surface2); vertical-align:middle; }
+.sqa-mc-auto-badge.is-on { color:#82ce97; background:rgba(37,130,61,.16); }
+.sqa-mc-auto-form { flex-direction:row; align-items:center; flex-wrap:wrap; gap:12px; }
+.sqa-mc-auto-form .sqa-server-panel__settings-field--compact { flex-direction:row; align-items:center; }
+.sqa-mc-auto-form input[type=number] { width:80px; }
+.sqa-mc-auto-notices { margin-top:14px; padding:10px 0; border-top:1px solid var(--mc-border); font-size:13px; }
+.sqa-mc-auto-notices summary { cursor:pointer; font-weight:600; }
+.sqa-mc-auto-notice { margin:8px 0; } .sqa-mc-auto-notice time { margin-right:12px; color:var(--mc-muted); }
+.sqa-mc-auto-notice.is-error { color:#e7a3a3; }

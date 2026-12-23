@@ -1,0 +1,46 @@
+[version]Hotfix 077 — Gestor de servidores y Mission Control 0.9.2[/version]
+
+[change=frontend:new]
+[list]
+[*]Nueva vista de Logs del servidor separada de las tarjetas de partida y academias, con selección de servidor, archivo RPT, búsqueda, seguimiento y descarga autorizada.
+[/list]
+[/change]
+
+[change=frontend:improvement]
+[list]
+[*]Selector de misiones del gestor de servidores alineado con el panel local de SQA Mission Control: nombres reales de eventos, campañas, archivos y motivos de bloqueo.
+[*]Indicadores de campañas nuevas, campañas sin configurar y progreso guardado procedentes directamente de Mission Control.
+[*]Vista de lanzamiento automático y avisos administrativos aproximada al diseño del panel local.
+[*]Adaptados títulos, controles, información de PBO, estados y confirmaciones.
+[/list]
+[/change]
+
+[change=frontend:fix]
+[list]
+[*]Eliminados del gestor de servidores los controles de grabación OCAP retirados en Mission Control 0.9.2. Se preservan los enlaces OCAP históricos de los eventos.
+[*]Corregida la divergencia entre el panel web y el local al identificar misiones o mostrar campañas recién configuradas.
+[/list]
+[/change]
+
+[change=filament:new]
+[list]
+[*]Soporte del contrato Mission Control 0.9.2: lectura firmada GET /panel/misiones y lanzamiento POST /panel/lanzar.
+[*]Pruebas de contrato de lista de campañas, identificadores y nueva política de ODIN.
+[/list]
+[/change]
+
+[change=filament:improvement]
+[list]
+[*]Mission Control pasa a ser la fuente de verdad para el listado de misiones, el PBO, addons, progreso de campañas y bloqueos; Laravel deja de hacer comprobaciones paralelas para lanzar desde Filament.
+[*]Conservados permisos, límites de acciones, auditoría de solicitudes y confirmaciones, y reserva/cancelación ODIN.
+[*]La recarga del selector usa la opción recargar=true admitida por Mission Control.
+[*]El lanzamiento de campañas nuevas sin progreso respeta nueva=true en lugar de prohibir su primera partida.
+[/list]
+[/change]
+
+[change=filament:fix]
+[list]
+[*]El gestor ya no envía OCAP a Mission Control. No se modifican los datos históricos OCAP.
+[*]Se conservan los motivos de error de Mission Control sin sustituirlos por mensajes contradictorios calculados por la web.
+[/list]
+[/change]

@@ -1,0 +1,21 @@
+[version]
+078 - Retirada de OCAP en nuevas actividades
+[/version]
+[change=frontend.new]
+[/change]
+[change=frontend.changed]
+- ODIN queda como la opción de grabación visible en actividades y eventos.
+[/change]
+[change=frontend.fixed]
+- Eliminados indicadores, enlaces, banners y filtros públicos de OCAP sin borrar las URLs históricas almacenadas.
+[/change]
+[change=filament.new]
+[/change]
+[change=filament.changed]
+- Retirados los controles OCAP de nuevas actividades, tipos y eventos.
+- Los valores OCAP de actividades y tipos existentes se preservan sin posibilidad de editarlos desde Filament.
+- Se preservan las URLs OCAP de eventos históricos al editar otros campos.
+[/change]
+[change=filament.fixed]
+- Evitada la limpieza accidental de datos históricos OCAP al cambiar el tipo o actividad.
+[/change]

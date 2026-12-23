@@ -99,7 +99,6 @@
                     || $selectedFactionId
                     || $selectedDayId
                     || filled($selectedDayOrNight)
-                    || $selectedOcap !== null
                     || $selectedRespawn !== null
                     || $selectedJip !== null
                     || $selectedMulticlans !== null
@@ -396,30 +395,6 @@
 
                     </div>
 
-                    {{-- OCAP --}}
-                    <div class="activities-filter-field">
-                        <label for="ocap">OCAP</label>
-                        <select
-                            id="activities-ocap"
-                            name="ocap"
-                        >
-                            <option value="">Cualquiera</option>
-
-                            <option
-                                value="1"
-                                @selected($selectedOcap === '1')
-                            >
-                                Sí
-                            </option>
-
-                            <option
-                                value="0"
-                                @selected($selectedOcap === '0')
-                            >
-                                No
-                            </option>
-                        </select>
-                    </div>
 
                     {{-- RESPAWN --}}
                     <div class="activities-filter-field">
@@ -1279,15 +1254,11 @@
 
 
                                         @if(
-                                            ($activity->activityType?->supportsOcap() ?? false)
-                                            || ($activity->activityType?->supportsRespawn() ?? false)
+                                            ($activity->activityType?->supportsRespawn() ?? false)
                                             || ($activity->activityType?->supportsJip() ?? false)
                                             || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
                                         )
                                             <div class="activity-card__options">
-                                                @if($activity->activityType?->supportsOcap())
-                                                    <span @class(['is-enabled' => $activity->ocap])>OCAP</span>
-                                                @endif
 
                                                 @include('odin.tag', ['activity' => $activity, 'odinLinkClass' => 'activity-card__odin-link'])
 

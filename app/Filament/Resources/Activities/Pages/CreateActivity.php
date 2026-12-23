@@ -42,6 +42,8 @@ class CreateActivity extends CreateRecord
     {
         $data = ActivityEditorSelection::resolveChoice($data);
         $data = ActivityTypeConfiguration::normalizeActivityData($data);
+        // OCAP está retirado: las actividades nuevas nunca lo activan.
+        $data['ocap'] = false;
         $source = PersistentCampaignPbo::source(isset($data['campaign_id']) ? (int) $data['campaign_id'] : null);
         $data = app(PersistentCampaignPbo::class)->inherit($data, null);
         $this->inheritedCampaignPbo = $source && ($data['pbo_path'] ?? null) === $source->pbo_path;

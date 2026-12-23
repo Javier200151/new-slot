@@ -70,13 +70,6 @@ class EventForm
                             $set('event_result_id', null);
                         }
 
-                        if (
-                            ! ($activity?->activityType?->supportsOcap() ?? true)
-                            || ! $activity?->ocap
-                        ) {
-                            $set('ocap_url', null);
-                        }
-
                         /*
                         * Si el nuevo actividad está en BORRADOR
                         * y actualmente el evento tenía un estado
@@ -311,20 +304,6 @@ class EventForm
                             self::updateDuration($get, $set)
                     ),
 
-                TextInput::make('ocap_url')
-                    ->label('URL OCAP')
-                    ->url()
-                    ->maxLength(255)
-                    ->visible(
-                        function (Get $get): bool {
-                            $activity = Activity::query()
-                                ->with('activityType')
-                                ->find($get('activity_id'));
-
-                            return (bool) $activity?->ocap
-                                && ($activity?->activityType?->supportsOcap() ?? false);
-                        }
-                    ),
 
                 TextInput::make('duration')
                     ->label('Duración')

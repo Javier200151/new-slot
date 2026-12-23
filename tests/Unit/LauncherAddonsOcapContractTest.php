@@ -17,13 +17,11 @@ class LauncherAddonsOcapContractTest extends TestCase
         $this->assertSame([17 => []], ActivityAddons::namesForActivities([$activity]));
     }
 
-    public function test_launcher_panel_displays_configured_ocap_in_selection_and_confirmation(): void
+    public function test_panel_uses_mission_control_list_instead_of_local_addon_checks(): void
     {
-        $view = file_get_contents(resource_path('views/filament/pages/servidores-juego.blade.php'));
-        $js = file_get_contents(public_path('js/filament-game-servers-control.js'));
-        $this->assertStringContainsString('ocapLabel(displayActivity)', $view);
-        $this->assertStringContainsString('OCAP activado', $js);
-        $this->assertStringContainsString('OCAP desactivado', $js);
-        $this->assertStringContainsString("['OCAP',this.ocapLabel({ocap:this.effectiveOcap})", $js);
+        $dashboard = file_get_contents(app_path('Services/MissionControl/MissionControlDashboard.php'));
+        $client = file_get_contents(app_path('Services/MissionControl/MissionControlClient.php'));
+        $this->assertStringContainsString('$this->client->panelMissions($refreshCatalog)', $dashboard);
+        $this->assertStringContainsString('panelLaunch(', $client);
     }
 }

@@ -32,10 +32,6 @@ class ActivityTypeConfiguration
             return $data;
         }
 
-        if (! $type->supportsOcap()) {
-            $data['ocap'] = false;
-        }
-
         if (! $type->supportsRespawn()) {
             $data['respawn'] = false;
         }
@@ -108,13 +104,6 @@ class ActivityTypeConfiguration
 
         if (! ($activity->activityType?->usesEventResult() ?? true)) {
             $data['event_result_id'] = null;
-        }
-
-        if (
-            ! ($activity->activityType?->supportsOcap() ?? true)
-            || ! $activity->ocap
-        ) {
-            $data['ocap_url'] = null;
         }
 
         if (! ($activity->activityType?->usesMulticlans() ?? true)) {

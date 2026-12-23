@@ -77,10 +77,6 @@ class ActivityForm
                                 return;
                             }
 
-                            if (! $type->supportsOcap()) {
-                                $set('ocap', false);
-                            }
-
                             if (! $type->supportsRespawn()) {
                                 $set('respawn', false);
                             }
@@ -165,21 +161,12 @@ class ActivityForm
                             return $type !== null
                                 && (
                                     ActivityPbo::appliesTo($get('activity_type_id'), $get('platform_id'))
-                                    || $type->supportsOcap()
                                     || $type->supportsRespawn()
                                     || $type->supportsJip()
                                 );
                         }
                     )
                     ->schema([
-                        Toggle::make('ocap')
-                            ->inline(false)
-                            ->label('OCAP')
-                            ->visible(
-                                fn (Get $get): bool =>
-                                    ActivityTypeConfiguration::find($get('activity_type_id'))?->supportsOcap()
-                                    ?? false
-                            ),
                         Toggle::make('odin_enabled')
                             ->inline(false)
                             ->label('ODIN')
@@ -215,10 +202,6 @@ class ActivityForm
                                     ?? false
                             ),
                     ]),
-
-                // Toggle::make('ocap')
-                //     ->label('OCAP')
-                //     ->required(),
                 // Toggle::make('respawn')
                 //     ->label('Respawn')
                 //     ->required(),

@@ -61,6 +61,23 @@ final class MissionControlClient
         return $this->request('GET', '/servidores', [], [], 2);
     }
 
+    /** Mission Control 0.9.2 is the only authority for launchable missions and their notices. */
+    public function panelMissions(bool $reload = false): array
+    {
+        return $this->request('GET', '/panel/misiones', [], $reload ? ['recargar' => 'true'] : []);
+    }
+
+    /** Launch a previously listed mission by its exact Mission Control identifier. */
+    public function panelLaunch(string $missionId, array $actor, bool $stopAcademies, ?bool $odin): array
+    {
+        if (! preg_match('~\A(?:evento:[1-9][0-9]{0,9}|archivo:[A-Za-z0-9_@.+ -]{1,180}\.pbo|campana:[a-z0-9_-]{1,100})\z~iD', $missionId)) {
+            throw new MissionControlException('Misión no válida.', 'mision_no_valida');
+        }
+        $body = ['mision' => $missionId, 'actor' => $actor, 'parar_academias' => $stopAcademies];
+        if ($odin !== null) { $body['odin'] = $odin; }
+        return $this->request('POST', '/panel/lanzar', $body);
+    }
+
     /** @return list<array<string,mixed>> */
     public function missions(): array
     {
@@ -319,11 +336,13 @@ final class MissionControlClient
             $notices = $method === 'GET' && $endpoint === '/avisos'
                 && array_keys($query) === ['desde']
                 && is_int($query['desde']) && $query['desde'] >= 0;
+            $panelRefresh = $method === 'GET' && $endpoint === '/panel/misiones'
+                && $query === ['recargar' => 'true'];
             $logChunk = $logPath
                 && (($keys = array_keys($query)) === ['max'] || $keys === ['desde', 'max'])
                 && isset($query['max']) && $query['max'] === 204800
                 && (! array_key_exists('desde', $query) || (is_int($query['desde']) && $query['desde'] >= 0));
-            if (! $notices && ! $logChunk) {
+            if (! $notices && ! $logChunk && ! $panelRefresh) {
                 throw new MissionControlException('Consulta no autorizada.', 'ruta_no_valida');
             }
         }

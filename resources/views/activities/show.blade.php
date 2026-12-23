@@ -356,8 +356,7 @@
             ====================================================== --}}
 
             @if(
-                ($activity->activityType?->supportsOcap() ?? false)
-                || ($activity->activityType?->supportsRespawn() ?? false)
+                ($activity->activityType?->supportsRespawn() ?? false)
                 || ($activity->activityType?->supportsJip() ?? false)
                 || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
             )
@@ -365,9 +364,6 @@
                     class="event-detail__options"
                     aria-label="Opciones de la actividad"
                 >
-                    @if($activity->activityType?->supportsOcap())
-                        <span @class(['is-enabled' => $activity->ocap])>OCAP</span>
-                    @endif
 
                     @include('odin.tag', ['activity' => $activity])
 
@@ -1072,25 +1068,6 @@
                                                         </span>
                                                     @endif
 
-                                                    @if(
-                                                        $event->eventStatus?->name === 'FINALIZADO'
-                                                        && ($activity->activityType?->supportsOcap() ?? false)
-                                                        && filled($event->ocap_url)
-                                                    )
-
-                                                        <a
-                                                            href="{{ $event->ocap_url }}"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            class="event-card__ocap-link"
-                                                            title="Abrir OCAP"
-                                                            aria-label="Abrir OCAP de {{ $event->name ?: $activity->name }}"
-                                                        >
-                                                            OCAP ↗
-                                                        </a>
-
-                                                    @endif
-
                                                     @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])
 
                                                 </div>
@@ -1430,25 +1407,6 @@
                                                         <span class="event-card__multiclans">
                                                             Multiclán
                                                         </span>
-                                                    @endif
-
-                                                    @if(
-                                                        $event->eventStatus?->name === 'FINALIZADO'
-                                                        && ($activity->activityType?->supportsOcap() ?? false)
-                                                        && filled($event->ocap_url)
-                                                    )
-
-                                                        <a
-                                                            href="{{ $event->ocap_url }}"
-                                                            target="_blank"
-                                                            rel="noopener noreferrer"
-                                                            class="event-card__ocap-link"
-                                                            title="Abrir OCAP"
-                                                            aria-label="Abrir OCAP de {{ $event->name ?: $activity->name }}"
-                                                        >
-                                                            OCAP ↗
-                                                        </a>
-
                                                     @endif
 
                                                     @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event, 'odinLinkClass' => 'event-card__ocap-link'])

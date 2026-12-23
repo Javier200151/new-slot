@@ -51,19 +51,11 @@ final class MissionControlDashboard
                 $result['servers'][] = $row;
             }
             try {
-                if ($refreshCatalog) {
-                    Cache::forget('mission-control.catalog.v1-pbo-only-v102');
-                    Cache::forget('mission-control.picker.v97-odin-profiles');
-                }
-                $result['activities'] = Cache::remember('mission-control.picker.v97-odin-profiles', now()->addSeconds(30), function (): array {
-                    $catalog = Cache::remember('mission-control.catalog.v1-pbo-only-v102', now()->addSeconds(30), fn (): array => [
-                        'misiones' => $this->client->missions(),
-                        'campanas' => $this->client->campaigns(),
-                        'mods' => $this->client->mods(),
-                    ]);
-
-                    return $this->picker($catalog['misiones'], $catalog['campanas'], $catalog['mods']);
-                });
+                // No local catalogue/re-checks: display exactly the entries supplied by MC.
+                $panel = $this->client->panelMissions($refreshCatalog);
+                $result['activities'] = self::panelEntries((array) ($panel['misiones'] ?? []));
+                $result['catalogError'] = is_string($panel['error_web'] ?? null) ? $panel['error_web'] : null;
+                $result['catalogReadAt'] = $panel['leido_web'] ?? null;
             } catch (\Throwable $e) {
                 // Do not turn a working server connection into "offline" because one catalog endpoint failed.
                 $result['catalogError'] = 'No se ha podido actualizar el listado de eventos. Conserva el último listado válido.';
@@ -78,6 +70,66 @@ final class MissionControlDashboard
         }
 
         return $result;
+    }
+
+    /**
+     * UI-only adapter for the existing Alpine component. Values are never used as
+     * launch authorization: POST /panel/lanzar validates the ID and checks again.
+     * @return list<array<string,mixed>>
+     */
+    public static function panelEntries(array $missions): array
+    {
+        $out = [];
+        $now = now('Europe/Madrid');
+        foreach ($missions as $row) {
+            if (! is_array($row) || ! is_string($row['id'] ?? null)
+                || ! preg_match('~\A(?:evento:[1-9][0-9]{0,9}|archivo:[A-Za-z0-9_@.+ -]{1,180}\.pbo|campana:[a-z0-9_-]{1,100})\z~iD', $row['id'])) { continue; }
+            $campaign = is_array($row['campana'] ?? null) ? $row['campana'] : null;
+            $campaignWeb = is_array($row['campana_web'] ?? null) ? $row['campana_web'] : null;
+            $file = is_array($row['archivo'] ?? null) ? $row['archivo'] : null;
+            $isCampaign = $campaign !== null || $campaignWeb !== null || str_starts_with($row['id'], 'campana:');
+            $reason = is_string($row['aviso'] ?? null) && trim($row['aviso']) !== '' ? $row['aviso'] : null;
+            $event = str_starts_with($row['id'], 'evento:');
+            $date = isset($row['fecha']) && is_string($row['fecha']) ? Carbon::parse($row['fecha'], 'Europe/Madrid') : null;
+            $group = $event ? ($date?->isToday() ? 'today' : ($date && $date->lessThan($now->copy()->startOfDay()) ? 'past' : 'upcoming'))
+                : ($campaign ? 'campaign' : 'folder');
+            $addons = $campaign ? (array) ($campaign['addons'] ?? []) : (array) ($file['addons'] ?? []);
+            $missing = $campaign ? (array) ($campaign['faltan'] ?? []) : (array) ($file['faltan'] ?? []);
+            $pbo = $campaign['pbo'] ?? $file['pbo'] ?? $row['pbo_web'] ?? null;
+            $ready = $campaign ? ! empty($campaign['pbo_existe']) : ($file ? ! empty($file['pbo_existe']) : false);
+            $progress = is_array($campaign['progreso'] ?? null) ? $campaign['progreso'] : null;
+            $save = $campaign ? ('Campaña: '.($campaign['nombre'] ?? $row['nombre'])
+                .(! empty($campaign['nueva']) && $progress === null ? ' · primera partida: empieza de cero'
+                    : ($progress !== null ? ' · progreso guardado '.($progress['fecha'] ?? '') : ' · Falta su progreso')))
+                : ($campaignWeb ? 'Campaña: '.($campaignWeb['nombre'] ?? '').' · No está en Mission Control' : null);
+            $out[] = [
+                'id' => $row['id'], 'name' => (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
+                'whenLabel' => $date?->format('d/m H:i') ?? '', 'type' => $row['tipo'] ?? null,
+                'group' => $group, 'pbo' => $pbo, 'pboReady' => $ready,
+                'addonNames' => array_values(array_filter($addons,'is_string')),
+                'missingAddons' => array_values(array_filter($missing,'is_string')),
+                'serverMods' => array_values((array) ($campaign['server_mods'] ?? [])),
+                'addons' => count($addons), 'fileLabel' => $pbo,
+                'mode' => $isCampaign ? 'Campaña' : (string) ($row['perfil'] ?? 'estandar'),
+                'profile' => (string) ($row['perfil'] ?? 'estandar'), 'multiclan' => $row['multiclan'] ?? false,
+                'event' => $date?->format('d/m H:i') ?? '', 'webLink' => $row['url'] ?? null,
+                'saveInfo' => $save, 'reason' => $reason, 'launchable' => $reason === null,
+                'sync' => $reason !== null ? ($ready ? 'partial' : 'missing') : 'ok',
+                'odin' => $row['odin_defecto'] ?? false, 'odinDefault' => $row['odin_defecto'] ?? false,
+                'odinConfigured' => $row['odin'] ?? null,
+                'odinPolicyEnabled' => (bool) config('odin.launch_enabled'),
+                'odinPolicyReady' => ! config('odin.launch_enabled') || \App\Services\Odin\OdinLaunchPolicy::missionControlProfile() !== null,
+                'odinPolicyProfile' => \App\Services\Odin\OdinLaunchPolicy::missionControlProfile(),
+                'campaignNew' => ! empty($campaign['nueva']), 'campaignProgress' => $progress,
+                'removedAddons' => array_values((array) ($campaign['addons_quitados'] ?? [])),
+                'campaignMissing' => $campaignWeb !== null && $campaign === null,
+                'pboDate' => $campaign['pbo_fecha'] ?? $file['modificado'] ?? null,
+                'fileSize' => $file['tamano'] ?? null,
+                'activityId' => $row['actividad']['id'] ?? null,
+            ];
+        }
+        // MC already supplies the order. The frontend only assigns visual groups.
+        return $out;
     }
 
     /** @return list<array<string,mixed>> */

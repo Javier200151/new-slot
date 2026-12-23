@@ -90,6 +90,8 @@ class EditActivity extends EditRecord
     ): array {
         $data = ActivityEditorSelection::resolveChoice($data);
         $data = ActivityTypeConfiguration::normalizeActivityData($data);
+        // El valor legado de OCAP es histórico e inmutable desde Filament.
+        unset($data['ocap']);
         $campaignId = isset($data['campaign_id']) ? (int) $data['campaign_id'] : $this->record->campaign_id;
         $source = PersistentCampaignPbo::source($campaignId, $this->record->id);
         $data = app(PersistentCampaignPbo::class)->inherit($data, $this->record);

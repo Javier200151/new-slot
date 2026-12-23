@@ -3,6 +3,10 @@
         @include('filament.pages.servidores-juego-configuraciones')
     @else
     <div class="sqa-server-panel" x-data="sqaMissionControl()" x-cloak wire:ignore.self>
+        <nav class="sqa-server-panel__navigation" aria-label="Secciones de Mission Control" wire:ignore>
+            <button type="button" :class="{'is-active':activeView === 'servers'}" @click="closeLogs()">Servidores</button>
+            <button type="button" x-show="canViewLogs" :class="{'is-active':activeView === 'logs'}" @click="openLogs(logServer || 'operativos')">Logs</button>
+        </nav>
         <div class="sqa-server-panel__intro" wire:ignore>
             <div>
                 <h1>Servidores de juego</h1>
@@ -10,6 +14,9 @@
             </div>
             <div class="sqa-server-panel__intro-indicators">
                 <a class="sqa-server-panel__config-link" href="{{ url('/admin/servidores-juego?configuraciones=1') }}">Configuraciones</a>
+                @if ($this->canConfigureServers())
+                    <button type="button" class="sqa-server-panel__config-link" wire:click="checkOdinNow" wire:loading.attr="disabled" wire:target="checkOdinNow">Comprobar ODIN ahora</button>
+                @endif
                 <span class="sqa-server-panel__mode" x-show="mode" x-text="'Modo: ' + modeLabel()"></span>
                 <span class="sqa-server-panel__preview" :class="connected ? 'sqa-server-panel__preview--on' : 'sqa-server-panel__preview--off'">
                     <span class="sqa-server-panel__preview-dot"></span>
@@ -30,7 +37,7 @@
                 <strong>No se pudo actualizar la lista de eventos</strong><span x-text="catalogError"></span>
             </div>
         </div>
-        <div class="sqa-server-panel__layout" :class="{'sqa-server-panel__layout--stale':stale}" wire:ignore.self>
+        <div class="sqa-server-panel__layout" x-show="activeView === 'servers'" :class="{'sqa-server-panel__layout--stale':stale}" wire:ignore.self>
             {{-- Columna de academias --}}
             <section class="sqa-server-panel__academies" aria-labelledby="sqa-academies-title" wire:ignore>
                 <div class="sqa-server-panel__section-title">
@@ -63,9 +70,6 @@
                                 <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" :disabled="!allowAction(academy,'reiniciar')" @click="command('academia', academy.id, 'reiniciar')" x-text="isBusy(academy.id) ? 'Enviando…' : 'Reiniciar'"></button>
                             </div>
 
-                            <div class="sqa-server-panel__logs-action" x-show="canViewLogs">
-                                <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs(academy.id)">Logs</button>
-                            </div>
 
                             <template x-if="academy.hasDaily">
                                 <div>
@@ -84,11 +88,9 @@
             {{-- Columna principal de operativos --}}
             <section class="sqa-server-panel__operations" aria-labelledby="sqa-operations-title">
                 <div class="sqa-server-panel__section-title">
-                    <h2 id="sqa-operations-title">Operativos</h2>
-                    <span>Un evento a la vez · Arma 3 Operativos · puerto 2302</span>
-                    @if ($this->canConfigureServers())
-                        <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" wire:click="checkOdinNow" wire:loading.attr="disabled" wire:target="checkOdinNow">Comprobar ODIN ahora</button>
-                    @endif
+                    <h2 id="sqa-operations-title">Partida</h2>
+                    <span>Una sola partida a la vez · Arma 3 Operativos · puerto 2302</span>
+
                 </div>
                 <article class="sqa-server-panel__card sqa-server-panel__operations-card" wire:ignore>
                     <div class="sqa-server-panel__operations-status">
@@ -106,8 +108,8 @@
                         </div>
                         <div class="sqa-server-panel__current-mission">
                             <span>Misión cargada</span>
-                            <strong x-text="operation.mission || 'Ninguna'"></strong>
-                            <small x-text="operation.pbo || (operation.state === 'detenido' ? 'Elige un evento para lanzarlo' : '')"></small>
+                            <strong x-text="operation.state === 'detenido' ? 'Ninguna' : (operation.mission || 'Ninguna')"></strong>
+                            <small x-text="operation.pbo || (operation.state === 'detenido' ? 'Elige una misión y pulsa Lanzar.' : '')"></small>
                             <small x-show="operation.launchedBy && operation.state !== 'detenido'" x-text="'Lanzado por ' + operation.launchedBy"></small>
                         </div>
                         <p class="sqa-server-panel__server-error" x-show="operation.lastError" x-text="'Último error: ' + operation.lastError"></p>
@@ -115,9 +117,6 @@
                         <div class="sqa-server-panel__operations-buttons" x-show="operation.controlable && operation.state !== 'externo'">
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--stop" :disabled="!allowAction(operation,'parar')" @click="command('operativos', 'operativos', 'parar')" x-text="isBusy('operativos') ? 'Enviando…' : 'Parar'"></button>
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" :disabled="!allowAction(operation,'reiniciar')" @click="command('operativos', 'operativos', 'reiniciar')" x-text="isBusy('operativos') ? 'Enviando…' : 'Reiniciar'"></button>
-                        </div>
-                        <div class="sqa-server-panel__logs-action" x-show="canViewLogs">
-                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs('operativos')">Logs</button>
                         </div>
                         @if (config('odin.automatic_policy_enabled') && config('odin.require_web_policy') && (auth()->user()?->hasRole('admin') || auth()->user()?->can('game-servers.launch')))
                             <details class="sqa-server-panel__hint-box" x-show="connected && canLaunch && operation.state === 'en_marcha'">
@@ -189,10 +188,10 @@
                                                 >
                                                     <span class="sqa-server-panel__picker-option-content">
                                                         <span class="sqa-server-panel__picker-option-name" x-text="activity.whenLabel && !['folder','campaign'].includes(activity.group) ? activity.whenLabel + ' · ' + activity.name : activity.name"></span>
-                                                        <small x-show="activity.group === 'folder'" x-text="activity.reason || 'Sin evento asociado'"></small><small x-show="activity.group === 'campaign'">Campaña · progreso guardado en Windows</small>
+                                                        <small x-show="!!activity.reason" x-text="activity.reason"></small><small x-show="activity.group === 'folder' && !activity.reason">Sin actividad enlazada</small>
                                                     </span>
                                                     <span class="sqa-server-panel__picker-option-status" :class="'sqa-server-panel__picker-option-status--' + syncTone(activity.sync)" :title="syncLabel(activity.sync)">
-                                                        <i></i><span x-text="activity.mode === 'Campaña' ? (activity.sync === 'ok' ? 'Campaña lista' : 'Campaña pendiente') : (activity.sync === 'ok' ? 'PBO + addons' : (activity.sync === 'partial' ? 'Revisar addons' : 'No preparado'))"></span>
+                                                        <i></i><span x-text="missionBadge(activity)"></span>
                                                     </span>
                                                 </button>
                                             </template>
@@ -200,9 +199,9 @@
                                     </template>
                                 </div>
                                 <div class="sqa-server-panel__picker-legend">
-                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--ok"></i> PBO y addons</span>
-                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--warning"></i> Revisar addons</span>
-                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--danger"></i> Sin preparar</span>
+                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--ok"></i> Lista para lanzar</span>
+                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--warning"></i> Falta algo</span>
+                                    <span><i class="sqa-server-panel__legend-dot sqa-server-panel__legend-dot--danger"></i> Sin PBO</span>
                                 </div>
                             </div>
                         </div>
@@ -213,19 +212,21 @@
                             </div>
                             <div class="sqa-server-panel__activity-meta">
                                 <span x-text="displayActivity.event"></span>
-                                <span x-show="displayActivity.mode" x-text="displayActivity.mode"></span>
-                                <span x-text="ocapLabel(displayActivity)"></span>
-                                <span x-text="odinLabel(displayActivity)"></span>
+                                <span x-show="displayActivity.type" x-text="displayActivity.type"></span><span x-show="displayActivity.multiclan">Multiclan</span>
+                                
+                                
                                 <a x-show="displayActivity.webLink" :href="displayActivity.webLink" target="_blank" rel="noopener noreferrer">Ver en la web</a>
                             </div>
 
-                            <p class="sqa-server-panel__campaign-progress" x-show="displayActivity.mode === 'Campaña' && displayActivity.saveInfo" x-text="displayActivity.saveInfo"></p>
+                            <p class="sqa-server-panel__mission-warning" x-show="displayActivity.reason" x-text="displayActivity.reason"></p>
+                            <p class="sqa-server-panel__campaign-progress" x-show="!!displayActivity.saveInfo" x-text="displayActivity.saveInfo"></p>
+                            <p class="sqa-server-panel__profile-info" x-show="displayActivity.mode !== 'Campaña'" x-text="'Perfil del servidor: '+(displayActivity.profile === 'multiclanes' ? 'multiclanes' : 'estándar (martes, viernes…)')"></p>
 
                             <div class="sqa-server-panel__activity-checks">
                                 <div class="sqa-server-panel__check">
                                     <span class="sqa-server-panel__signal" :class="'sqa-server-panel__signal--' + (displayActivity.pboReady ? 'ok' : 'danger')" x-text="displayActivity.pboReady ? '✓' : '×'"></span>
                                     <div>
-                                        <strong x-text="displayActivity.mode === 'Campaña' ? (displayActivity.pboReady ? 'Misión de campaña en el servidor' : 'Misión de campaña no disponible') : (displayActivity.pboReady ? 'Misión en el servidor' : 'PBO no disponible')"></strong>
+                                        <strong x-text="displayActivity.pboReady ? '.pbo en la carpeta de misiones' : (displayActivity.pbo ? 'El .pbo no está en la carpeta de misiones' : 'La actividad no tiene .pbo en la web')"></strong>
                                         <small x-text="displayActivity.pbo || 'Falta el archivo PBO'"></small>
                                     </div>
                                 </div>
@@ -259,28 +260,21 @@
                                     </template>
                                 </div>
                             </div>
-                            <p class="sqa-server-panel__hint-box" x-show="displayActivity.reason" x-text="displayActivity.reason"></p>
+                            
                         </div>
-                        <p class="sqa-server-panel__locked" x-show="!hasSelected">Selecciona una misión para ver sus datos.</p>
-                        <div x-show="hasSelected && typeof selectedActivity?.ocap === 'boolean'" x-cloak>
+                        <p class="sqa-server-panel__locked" x-show="!hasSelected">Elige una misión para ver qué se va a lanzar.</p>
+                        <label class="sqa-server-panel__check-label sqa-server-panel__stop-academies">
+                            <input type="checkbox" x-model="stopAcademies" :disabled="!canLaunchSelected"/>
+                            <span>Parar las Academias mientras dure la partida</span>
+                        </label>
+                        <p class="sqa-server-panel__plain-hint">Vuelven a arrancar al parar la partida.</p>
+                        <div x-show="hasSelected" x-cloak>
                             <label class="sqa-server-panel__check-label">
-                                <input type="checkbox" :checked="effectiveOcap" @change="setLaunchOcap($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation"/>
-                                <span>Grabar con OCAP</span>
-                            </label>
-                            <p class="sqa-server-panel__hint-box" x-text="(hasOcapException ? 'Cambio solo para este arranque: ' : '') + (selectedActivity?.ocap ? 'La actividad lleva OCAP.' : 'La actividad no lleva OCAP.')"></p>
-                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOcapException" :disabled="!canLaunchSelected || !!confirmation" @click="ocapOverride = null">Restaurar configuración de la actividad</button>
-                        </div>
-                        <div x-show="hasSelected && typeof selectedActivity?.odin === 'boolean'" x-cloak>
-                            <label class="sqa-server-panel__check-label">
-                                <input type="checkbox" :checked="effectiveOdin" @change="setLaunchOdin($event.target.checked, $event.target)" :disabled="!canLaunchSelected || !!confirmation || !selectedActivity?.odinPolicyReady"/>
+                                <input type="checkbox" :checked="effectiveOdin" @change="setLaunchOdin($event.target.checked)" :disabled="!canLaunchSelected || !!confirmation"/>
                                 <span>Grabar con ODIN</span>
                             </label>
-                            <p class="sqa-server-panel__hint-box" x-show="!selectedActivity?.odinPolicyEnabled">Política ODIN no habilitada: el addon funciona de forma autónoma.</p>
-                            <p class="sqa-server-panel__hint-box" x-show="selectedActivity?.odinPolicyEnabled && !selectedActivity?.odinPolicyReady">Falta configurar ODIN para el servidor de operativos.</p>
-                            <p class="sqa-server-panel__hint-box" x-text="(hasOdinException ? 'Cambio solo para este arranque: ' : '') + (selectedActivity?.odin ? 'La actividad lleva ODIN.' : 'La actividad no lleva ODIN.')"></p>
-                            <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" x-show="hasOdinException" :disabled="!canLaunchSelected || !!confirmation" @click="odinOverride = null">Restaurar configuración de la actividad</button>
+                            <p class="sqa-server-panel__plain-hint" x-text="odinHint()"></p>
                         </div>
-                        <label class="sqa-server-panel__check-label sqa-server-panel__stop-academies"><input type="checkbox" x-model="stopAcademies" :disabled="!canLaunchSelected"/><span>Parar las academias durante el evento y volver a arrancarlas al terminar</span></label>
                         <button type="button" class="sqa-server-panel__launch-button" :disabled="!canLaunchSelected || !odinProfileComplete" @click="command('operativos', 'operativos', 'lanzar')">
                             <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
                             <span x-text="isBusy('operativos') ? 'Enviando…' : launchLabel()"></span>
@@ -291,7 +285,7 @@
             </section>
         </div>
 
-        <section class="sqa-server-panel__register" aria-labelledby="sqa-log-title" wire:ignore>
+        <section x-show="activeView === 'servers'" class="sqa-server-panel__register" aria-labelledby="sqa-log-title" wire:ignore>
             <div class="sqa-server-panel__section-title"><h2 id="sqa-log-title">Registro</h2><span>Acciones enviadas desde la web</span></div>
             <div class="sqa-server-panel__card sqa-server-panel__log">
                 <template x-for="(entry, index) in log" :key="index">
@@ -332,20 +326,25 @@
             </div>
         </dialog>
 
-        {{-- Read-only RPT viewer. Log text never becomes a Livewire public property. --}}
-        <dialog wire:ignore class="sqa-server-panel__logs-dialog" x-ref="logsDialog"
-                aria-labelledby="sqa-server-logs-title"
-                @cancel.prevent="closeLogs()" @close="stopLogFollowing()">
+        {{-- Logs is a complete read-only tab, matching Mission Control 0.9.2. --}}
+        <section wire:ignore x-show="activeView === 'logs'" x-cloak
+            class="sqa-server-panel__logs-view" aria-labelledby="sqa-server-logs-title">
             <div class="sqa-server-panel__logs-body">
                 <header class="sqa-server-panel__logs-header">
                     <div>
-                        <h3 id="sqa-server-logs-title">Logs del servidor</h3>
-                        <p x-text="(servers[logServer]?.name || logServer) + ' · Archivos .rpt'"></p>
+                        <h2 id="sqa-server-logs-title">Logs de los servidores</h2>
+                        <p>Los .rpt de Arma: el servidor y sus headless clients. Solo lectura; las contraseñas salen tapadas con ***.</p>
                     </div>
-                    <button type="button" class="sqa-server-panel__logs-close"
-                            @click="closeLogs()" aria-label="Cerrar visor de logs">×</button>
+
                 </header>
                 <div class="sqa-server-panel__logs-toolbar">
+                    <label class="sqa-server-panel__logs-server">
+                        <span>Servidor</span>
+                        <select :value="logServer" @change="openLogs($event.target.value)">
+                            <option value="operativos">ArmA 3 Operativos</option>
+                            <template x-for="academy in academies" :key="academy.id"><option :value="academy.id" x-text="academy.name"></option></template>
+                        </select>
+                    </label>
                     <label class="sqa-server-panel__logs-file">
                         <span>Archivo</span>
                         <select :disabled="logCatalogLoading || !logFiles.length"
@@ -359,12 +358,13 @@
                     <label class="sqa-server-panel__logs-filter">
                         <span>Filtrar</span>
                         <input type="search" x-model.debounce.250ms="logFilter"
-                               placeholder="Buscar en las líneas cargadas…" autocomplete="off">
+                               placeholder="Texto en la línea…" autocomplete="off">
                     </label>
                     <div class="sqa-server-panel__logs-toggles">
                         <label><input type="checkbox" x-model="logErrorsOnly"><span>Solo errores y avisos</span></label>
                         <label><input type="checkbox" x-model="logFollow"><span>Seguir en directo</span></label>
                     </div>
+                    <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs(logServer)">Recargar</button>
                     <a class="sqa-server-panel__btn sqa-server-panel__btn--neutral sqa-server-panel__logs-download"
                        x-show="!!logDownloadUrl" :href="logDownloadUrl" download>Descargar entero</a>
                 </div>
@@ -372,7 +372,7 @@
                 <pre x-ref="logOutput" class="sqa-server-panel__logs-output"
                      aria-label="Contenido del log (texto sin formato)" tabindex="0"></pre>
             </div>
-        </dialog>
+        </section>
     </div>
     @endif
     <x-filament::modal id="odin-manual-check" width="lg">

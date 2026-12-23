@@ -82,7 +82,6 @@ class ActivityTypeForm
                     ->columns(3)
                     ->schema([
                         Toggle::make('uses_event_result')->label('Resultado del evento')->default(true),
-                        Toggle::make('supports_ocap')->label('OCAP')->default(true),
                         Toggle::make('supports_respawn')->label('Respawn')->default(true),
                         Toggle::make('supports_jip')->label('JIP')->default(true),
                         Toggle::make('uses_multiclans')->label('Multiclán')->default(true),

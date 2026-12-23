@@ -215,15 +215,6 @@
                     <time datetime="{{ $event->date->toIso8601String() }}">{{ $formattedEventDate }}</time>
 
                     <nav class="event-detail__section-nav" aria-label="Secciones del evento">
-                        @if(count($eventOdinBadges))
-                            <a href="#estadisticas-operativo">Estadísticas</a>
-                        @endif
-                        @if($showEventMultimedia)
-                            <a href="#multimedia">
-                                Multimedia
-                            </a>
-                        @endif
-
                         {{-- <a href="#datos-evento">Datos</a> --}}
                         @if(filled($eventBriefingExtra) || $descriptionSections->isNotEmpty())
                             <a href="#briefing">Briefing</a>
@@ -244,6 +235,15 @@
                         @endif
                         @if($addons->isNotEmpty() || filled($addonPackageUrl))
                             <a href="#addons">Addons</a>
+                        @endif
+
+                        @if(count($eventOdinBadges))
+                            <a href="#estadisticas-operativo">Estadísticas</a>
+                        @endif
+                        @if($showEventMultimedia)
+                            <a href="#multimedia">
+                                Multimedia
+                            </a>
                         @endif
 
                         <a href="#comentarios">Comentarios</a>
@@ -318,7 +318,6 @@
 
             @if(
                 (($activity->activityType?->usesMulticlans() ?? true) && $event->multiclans)
-                || ($activity->activityType?->supportsOcap() ?? false)
                 || ($activity->activityType?->supportsRespawn() ?? false)
                 || ($activity->activityType?->supportsJip() ?? false)
                 || app(\App\Services\Odin\OdinRecordingLinks::class)->showsTag($activity)
@@ -330,27 +329,6 @@
                         <span class="is-enabled event-detail__option--multiclans">
                             Multiclán
                         </span>
-                    @endif
-
-                    @if($activity->activityType?->supportsOcap())
-                        @if(
-                            $event->eventStatus?->name === 'FINALIZADO'
-                            && filled($event->ocap_url)
-                        )
-                            <a
-                                href="{{ $event->ocap_url }}"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                class="event-detail__ocap-link"
-                                title="Abrir OCAP"
-                            >
-                                OCAP ↗
-                            </a>
-                        @elseif($activity->ocap)
-                            <span class="is-enabled">OCAP</span>
-                        @else
-                            <span>OCAP</span>
-                        @endif
                     @endif
 
                     @include('odin.tag', ['activity' => $activity, 'odinEvent' => $event])

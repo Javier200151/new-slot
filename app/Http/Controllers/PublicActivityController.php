@@ -91,11 +91,6 @@ class PublicActivityController extends Controller
                 'in:day,night,both',
             ],
 
-            'ocap' => [
-                'nullable',
-                'in:0,1',
-            ],
-
             'respawn' => [
                 'nullable',
                 'in:0,1',
@@ -183,10 +178,6 @@ class PublicActivityController extends Controller
 
         $selectedDayOrNight =
             $filters['day_or_night']
-            ?? null;
-
-        $selectedOcap =
-            $filters['ocap']
             ?? null;
 
         $selectedRespawn =
@@ -555,23 +546,6 @@ class PublicActivityController extends Controller
                     $query->where(
                         'day_or_night',
                         $selectedDayOrNight
-                    )
-            )
-
-
-            /*
-            |--------------------------------------------------------------------------
-            | OCAP
-            |--------------------------------------------------------------------------
-            */
-
-            ->when(
-                $selectedOcap !== null,
-
-                fn ($query) =>
-                    $query->where(
-                        'ocap',
-                        (bool) (int) $selectedOcap
                     )
             )
 
@@ -964,7 +938,6 @@ class PublicActivityController extends Controller
             || $selectedFactionId
             || $selectedDayId
             || $selectedDayOrNight
-            || $selectedOcap !== null
             || $selectedRespawn !== null
             || $selectedJip !== null
             || $selectedMulticlans !== null
@@ -1000,7 +973,6 @@ class PublicActivityController extends Controller
                 'selectedFactionId',
                 'selectedDayId',
                 'selectedDayOrNight',
-                'selectedOcap',
                 'selectedRespawn',
                 'selectedJip',
                 'selectedMulticlans',

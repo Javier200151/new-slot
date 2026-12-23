@@ -45,6 +45,8 @@ class ServidoresJuego extends Page
     public ?string $autoSettingsError = null;
     /** @var list<array<string,mixed>> */
     public array $autoLaunchEvents = [];
+    /** @var list<array<string,mixed>> */
+    public array $autoLaunchNotices = [];
 
     protected static ?string $slug = 'servidores-juego';
     protected static ?string $title = 'Servidores de juego';
@@ -209,6 +211,7 @@ class ServidoresJuego extends Page
         $this->autoLaunchEvents = array_values(array_filter(
             (array) ($data['eventos'] ?? []), 'is_array',
         ));
+        $this->autoLaunchNotices = array_slice(array_values(array_filter((array) ($data['avisos'] ?? []), 'is_array')), 0, 20);
     }
 
     public function saveAutoLaunchSettings(): void
@@ -375,8 +378,8 @@ class ServidoresJuego extends Page
         $odinProfile = $action === 'lanzar' ? \App\Services\Odin\OdinLaunchPolicy::missionControlProfile() : null;
         app(\App\Services\AuditLogger::class)->action('server_order_requested', [
             'server' => $server, 'action' => $action,
-            'selection' => preg_match('/\A(?:event|activity):[1-9][0-9]{0,9}\z/D', $selection) ? $selection : null,
-            'force' => $force, 'ocap_override' => $ocapOverride, 'odin_override' => $odinOverride, 'odin_profile' => $odinProfile !== null ? mb_substr($odinProfile, 0, 160) : null, 'stop_academies' => $stopAcademies,
+            'selection' => mb_substr($selection, 0, 180),
+            'force' => $force, 'odin_override' => $odinOverride, 'odin_profile' => $odinProfile !== null ? mb_substr($odinProfile, 0, 160) : null, 'stop_academies' => $stopAcademies,
         ]);
         $recentKey = 'sqa-mc-recent-action:'.$server;
         if (Cache::has($recentKey)) {
@@ -392,7 +395,7 @@ class ServidoresJuego extends Page
 
         // The token is deliberately tied to the user, action, and the exact launch selection.
         $confirmationKey = 'sqa-mc-force:'.$actor['id'].':'.$server.':'.$action;
-        $fingerprint = hash('sha256', json_encode([$selection, $stopAcademies, $ocapOverride, $odinOverride, $odinProfile], JSON_INVALID_UTF8_SUBSTITUTE));
+        $fingerprint = hash('sha256', json_encode([$selection, $stopAcademies, $odinOverride, $odinProfile], JSON_INVALID_UTF8_SUBSTITUTE));
         $campaignWarningKey = 'sqa-mc-campaign-addon-warning:'.$actor['id'].':'.$server;
         if ($force) {
             $authorization = Cache::get($confirmationKey);
@@ -441,72 +444,74 @@ class ServidoresJuego extends Page
             }
 
             if ($action === 'lanzar') {
-                $payload = app(MissionControlDashboard::class)->launchPayload($selection, $stopAcademies, $actor['id'], $actor['nombre']);
-                $ocapDefault = $payload['actividad']['ocap'];
-                $ocapEnabled = $ocapOverride ?? $ocapDefault;
-                $ocapException = $ocapOverride !== null && $ocapOverride !== $ocapDefault;
-                $auditContext += [
-                    'activity_id' => $payload['actividad']['id'], 'activity_name' => $payload['actividad']['nombre'],
-                    'event_id' => $payload['evento']['id'] ?? null, 'event_name' => $payload['evento']['nombre'] ?? null,
-                    'event_date' => $payload['evento']['fecha'] ?? null, 'ocap_requested' => $ocapEnabled,
-                    'ocap_original' => $ocapDefault, 'ocap_exception' => $ocapException,
-                    'odin_override' => $odinOverride, 'campaign_id' => $payload['campana']['id'] ?? null,
-                    'pbo_name' => $payload['pbo']['nombre'] ?? null,
+                // The exact same Mission Control list drives the web and local launchers.
+                // Browser ID is untrusted: re-fetch the authoritative list before issuing an order.
+                $panel = $client->panelMissions();
+                $matches = array_values(array_filter((array) ($panel['misiones'] ?? []),
+                    static fn ($row): bool => is_array($row) && ($row['id'] ?? null) === $selection));
+                if (count($matches) !== 1) {
+                    throw new MissionControlException('La misión ha cambiado. Recarga la lista.', 'mision_no_existe', 404);
+                }
+                $mission = $matches[0];
+                if (is_string($mission['aviso'] ?? null) && trim($mission['aviso']) !== '') {
+                    throw new MissionControlException($mission['aviso'], 'mision_no_valida', 422);
+                }
+                $isEvent = preg_match('/\Aevento:([1-9][0-9]{0,9})\z/D', $selection, $eventMatch) === 1;
+                $activity = is_array($mission['actividad'] ?? null) ? $mission['actividad'] : null;
+                $campaign = is_array($mission['campana_web'] ?? null) ? $mission['campana_web'] : null;
+                if ($campaign === null && is_array($mission['campana'] ?? null) && isset($mission['campana']['web_id'])) {
+                    $campaign = ['id' => (int) $mission['campana']['web_id'], 'nombre' => $mission['campana']['nombre'] ?? ''];
+                }
+                $file = $mission['campana']['pbo'] ?? $mission['archivo']['pbo'] ?? $mission['pbo_web'] ?? null;
+                $payload = [
+                    'actividad' => ['id' => (int) ($activity['id'] ?? 0), 'nombre' => (string) ($activity['nombre'] ?? '')],
+                    'actor' => $actor, 'pbo' => ['nombre' => $file],
+                    'perfil' => (string) ($mission['perfil'] ?? 'estandar'),
                 ];
-                // The selected checkbox is the requested launch configuration.
-                // Keep both fields consistent for agents reading either representation.
-                $payload['actividad']['ocap'] = $ocapEnabled;
-                $payload['ocap'] = $ocapEnabled;
-                // Explicit, per-launch exception; never persist it on the activity.
-                if ($ocapException) {
-                    app(\App\Services\AuditLogger::class)->action('server_ocap_override_requested', [
-                        'activity_id' => $payload['actividad']['id'], 'original' => $ocapDefault,
-                        'requested' => $ocapEnabled, 'force' => $force,
-                    ]);
+                if ($isEvent) {
+                    $payload['evento'] = ['id' => (int) $eventMatch[1], 'nombre' => (string) ($mission['nombre'] ?? ''), 'fecha' => $mission['fecha'] ?? null];
                 }
-                $checkPayload = $payload;
-                unset($checkPayload['actor']);
-                if ($force) { $checkPayload['forzar'] = true; }
-                $preflight = $client->checkLaunch($checkPayload);
-                // Older agents do not echo OCAP in preflight. Do not treat omission
-                // as rejection; an explicit contradictory boolean remains an error.
-                if (array_key_exists('ocap', $preflight) && is_bool($preflight['ocap']) && $preflight['ocap'] !== $ocapEnabled) {
-                    throw new MissionControlException('Mission Control indica un estado de OCAP distinto al solicitado. No se ha arrancado el servidor.', 'ocap_no_confirmado');
-                }
-                if (! ($preflight['ok'] ?? false)) {
-                    $missing = implode(', ', (array) ($preflight['addons']['faltan'] ?? []));
-                    throw new MissionControlException('No se puede lanzar: '.($missing !== '' ? 'faltan addons: '.$missing : 'revisa el PBO, la campaña y el estado del servidor.'), 'comprobacion_fallida');
-                }
-                // 0.7.2: saved ALiVE progress may reference addons that the current
-                // activity no longer selects. Explicitly warn before launching.
-                $removed = array_values(array_filter((array) ($preflight['campana']['addons_quitados'] ?? []), 'is_string'));
-                if ($removed !== [] && isset($payload['campana'])) {
+                if ($campaign !== null) { $payload['campana'] = $campaign; }
+                $auditContext += [
+                    'activity_id' => $payload['actividad']['id'] ?: null,
+                    'activity_name' => $payload['actividad']['nombre'],
+                    'event_id' => $payload['evento']['id'] ?? null,
+                    'event_name' => $payload['evento']['nombre'] ?? null,
+                    'event_date' => $payload['evento']['fecha'] ?? null,
+                    'campaign_id' => $campaign['id'] ?? null,
+                    'pbo_name' => $file,
+                    'odin_override' => $odinOverride,
+                    'mission_id' => $selection,
+                ];
+                // The reference warns when a saved campaign used addons no longer present.
+                $removed = array_values(array_filter((array) ($mission['campana']['addons_quitados'] ?? []), 'is_string'));
+                if ($removed !== []) {
                     $digest = hash('sha256', json_encode([$fingerprint, $removed], JSON_UNESCAPED_UNICODE));
                     $authorized = Cache::get($campaignWarningKey);
                     if (! is_array($authorized) || ! hash_equals((string) ($authorized['token'] ?? ''), $campaignWarningToken)
                         || ! hash_equals((string) ($authorized['digest'] ?? ''), $digest)) {
                         $token = bin2hex(random_bytes(16));
                         Cache::put($campaignWarningKey, ['token' => $token, 'digest' => $digest], now()->addSeconds(60));
-                        return [
-                            'ok' => false, 'requiresCampaignWarning' => true, 'warningToken' => $token,
+                        return ['ok' => false, 'requiresCampaignWarning' => true, 'warningToken' => $token,
                             'removedAddons' => $removed,
-                            'message' => 'La partida guardada puede depender de addons que ya no están seleccionados. Comprueba la lista antes de continuar.',
-                        ];
+                            'message' => 'Atención: faltan addons que la campaña utilizaba. El progreso guardado podría depender de ellos.'];
                     }
                 }
                 Cache::forget($campaignWarningKey);
-                if ($force) { $payload['forzar'] = true; }
-                // Reserve the ODIN policy before dispatch; Arma may consult it before launch returns.
-                // No fields are added to the existing Launcher/Controller protocol.
+                // Reserve ODIN only for a website actividad with an exact real PBO.
+                // No reservation for folder-only entries: there is no event/policy to claim.
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
-                $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                $odinLaunchId = null;
+                if ($payload['actividad']['id'] > 0 && is_string($file) && $file !== '') {
+                    $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                }
                 $auditContext['odin_launch_id'] = $odinLaunchId;
                 $auditContext['odin_requested'] = $odinLaunchId === null ? null : (bool) \Illuminate\Support\Facades\DB::table('odin_launches')->where('id', $odinLaunchId)->value('enabled');
                 try {
-                    $client->launch($payload);
+                    // Do not send OCAP. MC performs the exact same preflight as its local page.
+                    $client->panelLaunch($selection, $actor, $stopAcademies, $odinOverride);
                 } catch (MissionControlException $error) {
-                    // A definite HTTP rejection cancels an unclaimed request. A transport failure
-                    // may mean the server started; retain the short window and do not retry blindly.
+                    // Definite rejection cannot leave an orphan ODIN launch reservation.
                     if ($odinLaunchId !== null && $error->httpStatus >= 400 && $error->httpStatus < 500 && $error->httpStatus !== 408) {
                         $odinPolicy->cancel($odinLaunchId);
                     }
@@ -525,13 +530,13 @@ class ServidoresJuego extends Page
             $this->logAction($actor, $server, $action, $subject, 'aceptada', null, $auditContext);
             if ($action === 'lanzar') {
                 app(\App\Services\AuditLogger::class)->action('server_launch_accepted', [
-                    'activity_id' => $payload['actividad']['id'], 'ocap_original' => $ocapDefault,
-                    'ocap_requested' => $ocapEnabled, 'ocap_exception' => $ocapException, 'force' => $force,
-                    'odin_launch_id' => $odinLaunchId, 'server' => $server, 'result' => 'aceptada',
+                    'activity_id' => $payload['actividad']['id'] ?: null,
+                    'mission_id' => $selection, 'odin_launch_id' => $odinLaunchId,
+                    'server' => $server, 'result' => 'aceptada',
                 ] + $auditContext);
             }
             return ['ok' => true, 'message' => match ($action) {
-                'lanzar' => 'Lanzando el evento. OCAP solicitado: '.($ocapEnabled ? 'activado' : 'desactivado').'. '.($odinLaunchId ? 'ODIN solicitado: '.($auditContext['odin_requested'] ? 'activado' : 'desactivado').'. Pendiente de confirmación del dedicado. ' : 'ODIN autónomo (política web no habilitada). ').'Consulta el estado del servidor.',
+                'lanzar' => 'Partida lanzada: '.($mission['nombre'] ?? $selection).'. Arrancando…',
                 'arrancar' => 'Arrancando la academia.',
                 'parar' => 'Parando el servidor.',
                 'reiniciar' => 'Reiniciando el servidor.',
