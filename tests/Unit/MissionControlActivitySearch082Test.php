@@ -13,8 +13,24 @@ final class MissionControlActivitySearch082Test extends TestCase
         $row = ['id' => 'archivo:'.$pbo, 'archivo' => ['pbo' => $pbo]];
         self::assertSame($pbo, MissionControlOdinSource::folderFilename($row));
         self::assertNull(MissionControlOdinSource::folderFilename(['id' => 'archivo:otro.pbo', 'archivo' => ['pbo' => $pbo]]));
-        self::assertNull(MissionControlOdinSource::folderFilename($row + ['actividad' => ['id' => 3]]));
+        self::assertSame($pbo, MissionControlOdinSource::folderFilename($row + ['actividad' => ['id' => 259, 'nombre' => 'GLORIA INMARCESIBLE']]));
+        self::assertSame($pbo, MissionControlOdinSource::folderFilename($row + ['actividad' => ['id' => 999, 'nombre' => 'Otra']]));
+        self::assertNull(MissionControlOdinSource::folderFilename(['id' => 'evento:259', 'actividad' => ['id' => 259], 'archivo' => ['pbo' => $pbo]]));
         self::assertNull(MissionControlOdinSource::folderFilename(['id' => 'archivo:../../otra.pbo', 'archivo' => ['pbo' => '../../otra.pbo']]));
+    }
+
+    public function test_real_mission_control_row_with_embedded_activity_is_supported(): void
+    {
+        $pbo = 'CO@24HC3_GLORIA_INMARCESIBLE.UMB_Colombia.pbo';
+        $mission = [
+            'id' => 'archivo:'.$pbo,
+            'nombre' => 'CO@24HC3_GLORIA_INMARCESIBLE.UMB_Colombia',
+            'actividad' => ['id' => 259, 'nombre' => 'GLORIA INMARCESIBLE'],
+            'archivo' => ['pbo' => $pbo],
+        ];
+        self::assertSame($pbo, MissionControlOdinSource::folderFilename($mission));
+        // An embedded activity id is merely a hint: the resolver still checks
+        // actual database ownership of the exact PBO.
     }
 
     public function test_web_search_uses_activity_name_but_launch_keeps_agent_identifier(): void

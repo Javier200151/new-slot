@@ -51,8 +51,10 @@ final class MissionControlOdinSource
     public static function folderFilename(array $mission): ?string
     {
         $id = $mission['id'] ?? null;
-        if (! is_string($id) || ! str_starts_with($id, 'archivo:')
-            || is_array($mission['actividad'] ?? null)) { return null; }
+        if (! is_string($id) || ! str_starts_with($id, 'archivo:')) { return null; }
+        // Mission Control may already include 'actividad' for a folder entry.
+        // This metadata is NOT evidence that its PBO was resolved: always verify
+        // the exact filename against the website's real PBO ownership.
         $pbo = $mission['archivo']['pbo'] ?? null;
         return is_string($pbo) && ActivityPbo::validFilename($pbo)
             && $id === 'archivo:'.$pbo ? $pbo : null;
