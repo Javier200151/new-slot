@@ -32,7 +32,7 @@ class ForumCategoryForm
                             ->label('Identificador / URL')
                             ->disabled(fn (?ForumCategory $record): bool => (bool) $record?->isDiary())
                             ->placeholder('debates-generales')
-                            ->helperText('Ejemplo: debates-generales → /area/foro/debates-generales. Déjalo vacío al crear para generarlo desde el título.')
+                            ->helperText('Ejemplo: debates-generales → /foro/debates-generales. Déjalo vacío al crear para generarlo desde el título.')
                             ->maxLength(100)
                             ->unique(ignoreRecord: true)
                             ->rules(fn (?ForumCategory $record): array => $record?->isDiary()

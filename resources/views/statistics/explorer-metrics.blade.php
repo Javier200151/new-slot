@@ -34,7 +34,7 @@
                 <input type="hidden" name="addons_include_unused" value="0">
                 <label class="sqa-addon-option"><input type="checkbox" name="addons_include_unused" value="1" @checked((bool)($addonOptions['include_unused'] ?? false))> Incluir addons sin uso</label>
             </div>
-            @if($extraMetric !== 'courses')
+            @if(!in_array($extraMetric, ['courses', 'courses_taught'], true))
             <label>Resultados<select name="top">@foreach([5,10,20,50,100] as $n)<option value="{{ $n }}" @selected($filters['top']===$n)>{{ $n }}</option>@endforeach</select></label>
             @endif
             <button type="submit">Consultar</button>
@@ -57,6 +57,9 @@
                     <p class="sqa-stats__hint" data-sqa-chart-note></p>
                 </div>
                 <div data-sqa-table>
+            @if($extraMetric === 'courses_taught')
+                <p class="sqa-stats__hint">Número de eventos en los que cada usuario ha ocupado un slot Instructor. Se cuenta una vez por evento, independientemente de que sea curso, práctica u operación. Se excluyen usuarios sin instrucciones registradas.</p>
+            @endif
             @if($extraMetric === 'courses')
                 <p class="sqa-stats__hint">Ediciones finalizadas de cada actividad tipo CURSO en el periodo elegido. Se incluyen actividades sin ediciones (0). No se cuentan cursos cancelados ni eventos futuros.</p>
             @endif

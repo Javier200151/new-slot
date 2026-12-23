@@ -17,7 +17,7 @@ final class ChangelogTelegramService
         $version = trim((string) $version);
         $title = $version === '' ? 'Actualización de la web' : 'Actualización de la web '.$version;
 
-        return $title."\n\nhttps://www.squadalpha.es/area/foro/changelog\n\n"
+        return $title."\n\nhttps://www.squadalpha.es/foro/changelog\n\n"
             ."Nuevas adiciones, cambios y fixes en la web.\n\n"
             ."Por favor hacernos llegar cualquier fallo o bug que os encontréis.";
     }

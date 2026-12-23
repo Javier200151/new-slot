@@ -66,3 +66,7 @@ Schedule::command('odin:mapas-archivo --aplicar')->everyFiveMinutes()->withoutOv
 
 // Daily check; manager renews only after 30 days, retries failures on subsequent days.
 Schedule::command('instagram:refresh-token')->dailyAt('04:35')->timezone('Europe/Madrid')->withoutOverlapping();
+
+// Cierra únicamente los eventos ACTIVO con 48 horas cumplidas desde su inicio.
+// Usa el guardado del modelo (auditoría + AAR) y nunca toca borradores/cancelados.
+Schedule::command('events:auto-finalize')->everyMinute()->withoutOverlapping();

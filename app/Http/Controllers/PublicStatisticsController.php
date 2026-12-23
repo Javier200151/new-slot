@@ -108,7 +108,13 @@ class PublicStatisticsController extends Controller
         if ($extraMetric === 'courses') {
             $extraRows = $statistics->courseEditionRows($filters);
         }
-        $extraRows = array_slice($extraRows,0,$extraMetric === 'courses' ? count($extraRows) : $filters['top']);
+        // Instrucciones: mostrar TODOS los instructores con actividad, no solo el Top N.
+        // CommunityMetrics devuelve únicamente usuarios con asignaciones reales.
+        if ($extraMetric === 'courses_taught') {
+            $extraRows = array_values(array_filter($extraRows, static fn (array $row): bool => (float) $row['total'] > 0));
+        } else {
+            $extraRows = array_slice($extraRows, 0, $extraMetric === 'courses' ? count($extraRows) : $filters['top']);
+        }
         $explorer = app(StatisticsExplorerService::class)->explore($data);
         return view('statistics.index', [
             'advancedRows' => $explorer['rows'],

@@ -1,0 +1,8 @@
+[color=#FFAA33][b]HOTFIX 074 — FINALIZACIÓN AUTOMÁTICA DE EVENTOS[/b][/color]
+[list]
+[*][b]Eventos:[/b] si un evento sigue ACTIVO 48 horas después de su fecha y hora de inicio, se cambia automáticamente a FINALIZADO.
+[*][b]Seguridad:[/b] no se modifican eventos BORRADOR, CANCELADO, FINALIZADO ni eliminados. Al cerrar se revalida el estado por si hubo una edición manual.
+[*][b]Integración:[/b] se utiliza el guardado habitual del modelo Event, respetando la auditoría, la lógica de AAR de campaña y los efectos del cambio de estado.
+[*][b]Programador:[/b] nueva tarea events:auto-finalize ejecutada cada minuto, con bloqueo de solapamiento.
+[*][b]Diagnóstico:[/b] php artisan events:auto-finalize --dry-run permite consultar el número de eventos afectados antes de ejecutar el cierre.
+[/list]

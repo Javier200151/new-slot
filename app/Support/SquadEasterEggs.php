@@ -70,7 +70,7 @@ final class SquadEasterEggs
     public static function grenadeAllowedOn(string $path): bool
     {
         return in_array('/'.trim($path, '/'), [
-            '/', '/eventos', '/area/foro', '/actividades', '/usuarios',
+            '/', '/eventos', '/foro', '/actividades', '/usuarios',
             '/comunidad/organigrama', '/metopas', '/tesoreria',
         ], true);
     }

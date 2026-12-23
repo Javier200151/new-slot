@@ -1,0 +1,22 @@
+[color=#00FF00][b][size=150]HOTFIX 075 — FORO: MARCAR TODO COMO LEÍDO Y RUTAS LIMPIAS[/size][/b][/color]
+
+[b]Nuevos mensajes[/b]
+[list]
+[*]Añadido botón «Marcar todos como leídos» en la sección Nuevos mensajes del foro, visible cuando hay mensajes pendientes.
+[*]La acción utiliza POST protegido por CSRF y actualiza únicamente las marcas de lectura del usuario autenticado, tanto de hilos como del Diario.
+[*]Los mensajes publicados o actualizados después de la acción vuelven a aparecer como nuevos; no altera los mensajes de otros usuarios.
+[/list]
+
+[b]Rutas del foro[/b]
+[list]
+[*]URLs canónicas del foro trasladadas de /area/foro a /foro, incluidos hilos, categorías, nuevos mensajes, changelog, votaciones y respuestas.
+[*]El Diario pasa de /area/diario a /foro/diario.
+[*]Los enlaces GET antiguos redirigen permanentemente (301); se conservan temporalmente las rutas de publicación y edición antiguas para formularios abiertos antes del despliegue.
+[*]Actualizados enlaces de Filament, Telegram y vista previa a la nueva estructura.
+[/list]
+
+[b]Calidad[/b]
+[list]
+[*]Tests de contratos de rutas, redirecciones y marcas masivas de lectura.
+[*]Sin cambios de base de datos ni migraciones.
+[/list]

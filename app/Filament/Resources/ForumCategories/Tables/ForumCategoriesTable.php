@@ -31,7 +31,7 @@ class ForumCategoriesTable
                     ->label('Categoría')
                     ->searchable()
                     ->sortable()
-                    ->description(fn (ForumCategory $record): string => $record->isDiary() ? 'Categoría interna · Diario' : '/area/foro/' . $record->slug),
+                    ->description(fn (ForumCategory $record): string => $record->isDiary() ? 'Categoría interna · Diario' : '/foro/' . $record->slug),
 
                 TextColumn::make('statuses.name')
                     ->label('Estados que la ven')

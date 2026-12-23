@@ -85,7 +85,7 @@ class TelegramNotificationServiceTest extends TestCase
                 && $bronze !== false
                 && $gold < $silver
                 && $silver < $bronze
-                && str_contains($text, '/area/foro/personal/5');
+                && str_contains($text, '/foro/personal/5');
         });
     }
 }

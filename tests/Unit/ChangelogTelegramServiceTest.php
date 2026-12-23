@@ -10,7 +10,7 @@ class ChangelogTelegramServiceTest extends TestCase
 {
     public function test_message_uses_exact_network_template_and_dynamic_version(): void
     {
-        $this->assertSame("Actualización de la web v1.6.0\n\nhttps://www.squadalpha.es/area/foro/changelog\n\nNuevas adiciones, cambios y fixes en la web.\n\nPor favor hacernos llegar cualquier fallo o bug que os encontréis.", ChangelogTelegramService::message('v1.6.0'));
+        $this->assertSame("Actualización de la web v1.6.0\n\nhttps://www.squadalpha.es/foro/changelog\n\nNuevas adiciones, cambios y fixes en la web.\n\nPor favor hacernos llegar cualquier fallo o bug que os encontréis.", ChangelogTelegramService::message('v1.6.0'));
         $this->assertStringStartsWith('Actualización de la web v1.7.0', ChangelogTelegramService::message('v1.7.0'));
     }
 

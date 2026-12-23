@@ -174,6 +174,22 @@ class CommunityForumController extends Controller
         ]);
     }
 
+    /** Marca los pendientes del foro y Diario sin modificar los estados de otros usuarios. */
+    public function markAllRead(Request $request): RedirectResponse
+    {
+        $this->authorizeForumHome($request);
+
+        $user = $request->user();
+        $at = now();
+        $user->forceFill([
+            'forum_unread_baseline_at' => $at,
+            'diary_unread_baseline_at' => $at,
+        ])->save();
+
+        return redirect()->route('community.forum.unread')
+            ->with('forum_all_read', true);
+    }
+
     public function show(Request $request, string $category, CommunityPost $post): View|RedirectResponse
     {
         $this->authorizeForumHome($request);

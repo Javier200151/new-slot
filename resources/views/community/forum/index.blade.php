@@ -87,6 +87,10 @@
             <a class="community-kicker forum-back-link" href="{{ route('community.forum.home') }}">← Foro</a>
         @endif
 
+        @if(($isUnreadView ?? false) && session('forum_all_read'))
+            <div class="community-flash" role="status">Todos los mensajes anteriores se han marcado como leídos.</div>
+        @endif
+
         <div class="forum-page-head">
             <div>
                 @if($isPersonalCategory)
@@ -109,6 +113,13 @@
                         <strong>{{ $forumUnreadCount }}</strong>
                     @endif
                 </a>
+
+                @if(($isUnreadView ?? false) && ($forumUnreadCount ?? 0) > 0)
+                    <form method="POST" action="{{ route('community.forum.mark-all-read') }}" class="forum-mark-all-read">
+                        @csrf
+                        <button class="community-btn" type="submit">✓ Marcar todos como leídos</button>
+                    </form>
+                @endif
 
                 @if(!($isUnreadView ?? false))
                     @if($canCreate)

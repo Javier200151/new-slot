@@ -29,9 +29,10 @@
                 @foreach(['courses_month','courses_students','course_mean'] as $metric)
                     <a href="{{ route('statistics.index',['extra_metric'=>$metric,'period'=>'year']) }}#sqa-explorer-metrics">{{ \App\Services\Statistics\MetricCatalog::GENERAL[$metric] }}</a>
                 @endforeach
-                @foreach(['courses_taught','courses_attended'] as $metric)
-                    <a href="{{ route('statistics.index',['extra_metric'=>$metric,'period'=>'year']) }}#sqa-explorer-metrics">{{ \App\Services\Statistics\MetricCatalog::PLAYER[$metric][0] }}</a>
-                @endforeach
+                {{-- El histórico de instrucciones utiliza las asignaciones reales al slot Instructor.
+                     No incluye jugadores con cero, conforme a CommunityMetrics::playerRows(). --}}
+                <a class="sqa-stats-quick--featured" href="{{ route('statistics.index',['extra_metric'=>'courses_taught','period'=>'all','sort'=>'desc','top'=>100]) }}#sqa-explorer-metrics">Instrucciones impartidas por usuario (histórico, sin ceros)</a>
+                <a href="{{ route('statistics.index',['extra_metric'=>'courses_attended','period'=>'year']) }}#sqa-explorer-metrics">{{ \App\Services\Statistics\MetricCatalog::PLAYER['courses_attended'][0] }}</a>
             </div>
             <div><h3>ODIN</h3>
                 @foreach(['hours','unconscious_avg','explosion','fall','friendly_hits','at_accuracy','heli_destroyed','recoveries'] as $metric)

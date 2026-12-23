@@ -676,57 +676,76 @@ Route::middleware('auth')->group(function (): void {
         ->middleware('throttle:30,1')
         ->name('bbcode.preview');
 
+    // 075: todas las páginas del foro y Diario usan /foro/…
     Route::get(
-        '/area/foro',
+        '/foro',
         [CommunityForumController::class, 'forum']
     )->name('community.forum.home');
 
     Route::get(
-        '/area/diario',
+        '/foro/nuevos-mensajes',
+        [CommunityForumController::class, 'unread']
+    )->name('community.forum.unread');
+
+    Route::post('/foro/nuevos-mensajes/marcar-leidos', [CommunityForumController::class, 'markAllRead'])
+        ->middleware('throttle:10,1')
+        ->name('community.forum.mark-all-read');
+
+    Route::get(
+        '/foro/changelog',
+        [ChangelogController::class, 'index']
+    )->name('community.changelog.index');
+
+    Route::get('/foro/changelog/{changelog}', [ChangelogController::class, 'show'])
+        ->whereNumber('changelog')
+        ->name('community.changelog.show');
+
+    Route::get(
+        '/foro/diario',
         [CommunityDiaryController::class, 'index']
     )
         ->name('community.diary.index');
 
     Route::post(
-        '/area/diario/iniciar',
+        '/foro/diario/iniciar',
         [CommunityDiaryController::class, 'start']
     )
         ->name('community.diary.start');
 
     Route::get(
-        '/area/diario/eventos/{event}/escuadra',
+        '/foro/diario/eventos/{event}/escuadra',
         [CommunityDiaryController::class, 'eventSquad']
     )
         ->whereNumber('event')
         ->name('community.diary.event-squad');
 
     Route::get(
-        '/area/diario/{diary}',
+        '/foro/diario/{diary}',
         [CommunityDiaryController::class, 'show']
     )
         ->whereNumber('diary')
         ->name('community.diary.show');
 
     Route::post(
-        '/area/diario',
+        '/foro/diario',
         [CommunityDiaryController::class, 'store']
     )
         ->name('community.diary.store');
 
     Route::patch(
-        '/area/diario/entradas/{entry}',
+        '/foro/diario/entradas/{entry}',
         [CommunityDiaryController::class, 'update']
     )
         ->name('community.diary.update');
 
     Route::delete(
-        '/area/diario/entradas/{entry}',
+        '/foro/diario/entradas/{entry}',
         [CommunityDiaryController::class, 'destroy']
     )
         ->name('community.diary.destroy');
 
     Route::post(
-        '/area/diario/{diary}/entradas/{entry}/respuestas',
+        '/foro/diario/{diary}/entradas/{entry}/respuestas',
         [CommunityDiaryController::class, 'comment']
     )
         ->whereNumber('diary')
@@ -734,7 +753,7 @@ Route::middleware('auth')->group(function (): void {
         ->name('community.diary.comments.store');
 
     Route::patch(
-        '/area/diario/{diary}/respuestas/{comment}',
+        '/foro/diario/{diary}/respuestas/{comment}',
         [CommunityDiaryController::class, 'updateComment']
     )
         ->whereNumber('diary')
@@ -742,7 +761,7 @@ Route::middleware('auth')->group(function (): void {
         ->name('community.diary.comments.update');
 
     Route::delete(
-        '/area/diario/{diary}/respuestas/{comment}',
+        '/foro/diario/{diary}/respuestas/{comment}',
         [CommunityDiaryController::class, 'destroyComment']
     )
         ->whereNumber('diary')
@@ -750,24 +769,188 @@ Route::middleware('auth')->group(function (): void {
         ->name('community.diary.comments.destroy');
 
     Route::get(
-        '/area/foro/nuevos-mensajes',
-        [CommunityForumController::class, 'unread']
-    )->name('community.forum.unread');
+        '/foro/{category}',
+        [CommunityForumController::class, 'category']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->name('community.forum.category');
+
+    Route::post(
+        '/foro/{category}',
+        [CommunityForumController::class, 'storeCategory']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->name('community.forum.category.store');
 
     Route::get(
-        '/area/foro/changelog',
-        [ChangelogController::class, 'index']
-    )->name('community.changelog.index');
+        '/foro/{category}/{post}',
+        [CommunityForumController::class, 'show']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.show');
 
-    Route::get('/area/foro/changelog/{changelog}', [ChangelogController::class, 'show'])
-        ->whereNumber('changelog')
-        ->name('community.changelog.show');
+    Route::patch(
+        '/foro/{category}/{post}',
+        [CommunityForumController::class, 'update']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.update');
+
+    Route::delete(
+        '/foro/{category}/{post}',
+        [CommunityForumController::class, 'destroy']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.destroy');
+
+    Route::patch(
+        '/foro/{category}/{post}/estado',
+        [CommunityForumController::class, 'toggleLock']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.lock');
+
+    Route::patch(
+        '/foro/{category}/{post}/fijado',
+        [CommunityForumController::class, 'togglePin']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.pin');
+
+    Route::post(
+        '/foro/{category}/{post}/reaccion',
+        [CommunityForumController::class, 'reactToPost']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.reactions.post');
+
+    Route::post(
+        '/foro/{category}/{post}/respuestas',
+        [CommunityForumController::class, 'comment']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.forum.comments.store');
+
+    Route::patch(
+        '/foro/{category}/{post}/respuestas/{comment}',
+        [CommunityForumController::class, 'updateComment']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->whereNumber('comment')
+        ->name('community.forum.comments.update');
+
+    Route::delete(
+        '/foro/{category}/{post}/respuestas/{comment}',
+        [CommunityForumController::class, 'destroyComment']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->whereNumber('comment')
+        ->name('community.forum.comments.destroy');
+
+    Route::post(
+        '/foro/{category}/{post}/respuestas/{comment}/reaccion',
+        [CommunityForumController::class, 'reactToComment']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->whereNumber('comment')
+        ->name('community.forum.reactions.comment');
+
+    Route::post(
+        '/foro/{category}/{post}/votacion',
+        [CommunityPollController::class, 'storeForPost']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->name('community.polls.store-for-post');
+
+    Route::patch(
+        '/foro/{category}/{post}/votacion/{poll}',
+        [CommunityPollController::class, 'updateForPost']
+    )
+        ->where('category', '[A-Za-z0-9-]+')
+        ->whereNumber('post')
+        ->whereNumber('poll')
+        ->name('community.polls.update-for-post');
+
+    // La URL anterior mantiene GET 301 y formularios POST/PATCH/DELETE existentes.
+    Route::get('/area/foro/{path?}', static function (\Illuminate\Http\Request $request, ?string $path = null) {
+        $target = ltrim((string) $path, '/');
+        if (str_starts_with($target, 'categoria/')) $target = substr($target, strlen('categoria/'));
+        $url = url('/foro'.($target !== '' ? '/'.$target : ''));
+        if ($request->getQueryString()) $url .= '?'.$request->getQueryString();
+        return redirect()->to($url, 301);
+    })->where('path', '.*');
+
+    Route::get('/area/diario/{path?}', static function (\Illuminate\Http\Request $request, ?string $path = null) {
+        $target = ltrim((string) $path, '/');
+        $url = url('/foro/diario'.($target !== '' ? '/'.$target : ''));
+        if ($request->getQueryString()) $url .= '?'.$request->getQueryString();
+        return redirect()->to($url, 301);
+    })->where('path', '.*');
+
+
+
+    Route::post(
+        '/area/diario/iniciar',
+        [CommunityDiaryController::class, 'start']
+    );
+
+
+
+    Route::post(
+        '/area/diario',
+        [CommunityDiaryController::class, 'store']
+    );
+
+    Route::patch(
+        '/area/diario/entradas/{entry}',
+        [CommunityDiaryController::class, 'update']
+    );
+
+    Route::delete(
+        '/area/diario/entradas/{entry}',
+        [CommunityDiaryController::class, 'destroy']
+    );
+
+    Route::post(
+        '/area/diario/{diary}/entradas/{entry}/respuestas',
+        [CommunityDiaryController::class, 'comment']
+    )
+        ->whereNumber('diary')
+        ->whereNumber('entry');
+
+    Route::patch(
+        '/area/diario/{diary}/respuestas/{comment}',
+        [CommunityDiaryController::class, 'updateComment']
+    )
+        ->whereNumber('diary')
+        ->whereNumber('comment');
+
+    Route::delete(
+        '/area/diario/{diary}/respuestas/{comment}',
+        [CommunityDiaryController::class, 'destroyComment']
+    )
+        ->whereNumber('diary')
+        ->whereNumber('comment');
+
+
+
 
     // Compatibilidad con enlaces antiguos. Las categorías normales usan ahora
     // directamente /area/foro/{slug}; solo Diario mantiene su ruta interna.
     Route::get(
         '/area/foro/categoria/{category}',
-        [CommunityForumController::class, 'legacyCategory']
+        static fn (string $category) => redirect()->route('community.forum.category', $category, 301)
     )
         ->where('category', '[A-Za-z0-9-]+')
         ->name('community.forum.category.legacy');
@@ -781,75 +964,55 @@ Route::middleware('auth')->group(function (): void {
         ->where('category', '[A-Za-z0-9-]+')
         ->name('community.forum.category.store.legacy');
 
-    Route::get(
-        '/area/foro/{category}',
-        [CommunityForumController::class, 'category']
-    )
-        ->where('category', '[A-Za-z0-9-]+')
-        ->name('community.forum.category');
 
     Route::post(
         '/area/foro/{category}',
         [CommunityForumController::class, 'storeCategory']
     )
-        ->where('category', '[A-Za-z0-9-]+')
-        ->name('community.forum.category.store');
+        ->where('category', '[A-Za-z0-9-]+');
 
-    Route::get(
-        '/area/foro/{category}/{post}',
-        [CommunityForumController::class, 'show']
-    )
-        ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.show');
 
     Route::patch(
         '/area/foro/{category}/{post}',
         [CommunityForumController::class, 'update']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.update');
+        ->whereNumber('post');
 
     Route::delete(
         '/area/foro/{category}/{post}',
         [CommunityForumController::class, 'destroy']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.destroy');
+        ->whereNumber('post');
 
     Route::patch(
         '/area/foro/{category}/{post}/estado',
         [CommunityForumController::class, 'toggleLock']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.lock');
+        ->whereNumber('post');
 
     Route::patch(
         '/area/foro/{category}/{post}/fijado',
         [CommunityForumController::class, 'togglePin']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.pin');
+        ->whereNumber('post');
 
     Route::post(
         '/area/foro/{category}/{post}/reaccion',
         [CommunityForumController::class, 'reactToPost']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.reactions.post');
+        ->whereNumber('post');
 
     Route::post(
         '/area/foro/{category}/{post}/respuestas',
         [CommunityForumController::class, 'comment']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.forum.comments.store');
+        ->whereNumber('post');
 
     Route::patch(
         '/area/foro/{category}/{post}/respuestas/{comment}',
@@ -857,8 +1020,7 @@ Route::middleware('auth')->group(function (): void {
     )
         ->where('category', '[A-Za-z0-9-]+')
         ->whereNumber('post')
-        ->whereNumber('comment')
-        ->name('community.forum.comments.update');
+        ->whereNumber('comment');
 
     Route::delete(
         '/area/foro/{category}/{post}/respuestas/{comment}',
@@ -866,8 +1028,7 @@ Route::middleware('auth')->group(function (): void {
     )
         ->where('category', '[A-Za-z0-9-]+')
         ->whereNumber('post')
-        ->whereNumber('comment')
-        ->name('community.forum.comments.destroy');
+        ->whereNumber('comment');
 
     Route::post(
         '/area/foro/{category}/{post}/respuestas/{comment}/reaccion',
@@ -875,8 +1036,7 @@ Route::middleware('auth')->group(function (): void {
     )
         ->where('category', '[A-Za-z0-9-]+')
         ->whereNumber('post')
-        ->whereNumber('comment')
-        ->name('community.forum.reactions.comment');
+        ->whereNumber('comment');
 
     Route::patch(
         '/area/personal/procesos/{process}',
@@ -904,8 +1064,7 @@ Route::middleware('auth')->group(function (): void {
         [CommunityPollController::class, 'storeForPost']
     )
         ->where('category', '[A-Za-z0-9-]+')
-        ->whereNumber('post')
-        ->name('community.polls.store-for-post');
+        ->whereNumber('post');
 
     Route::patch(
         '/area/foro/{category}/{post}/votacion/{poll}',
@@ -913,8 +1072,7 @@ Route::middleware('auth')->group(function (): void {
     )
         ->where('category', '[A-Za-z0-9-]+')
         ->whereNumber('post')
-        ->whereNumber('poll')
-        ->name('community.polls.update-for-post');
+        ->whereNumber('poll');
 
     Route::post(
         '/area/suscripciones/{type}/{id}',

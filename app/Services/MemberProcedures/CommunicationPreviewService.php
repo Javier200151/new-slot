@@ -86,7 +86,7 @@ class CommunicationPreviewService
         if ($kind === 'veterancy') {
             $ending = $this->firstEnding($setting->telegram_veterancy_endings ?? []);
             $preview = $this->telegramMessages->previewVeterancyUpdate(
-                'https://www.squadalpha.es/area/foro/personal/5',
+                'https://www.squadalpha.es/foro/personal/5',
                 [
                     ['nick' => 'Dragut', 'level' => VeterancyService::GOLD],
                     ['nick' => '7orres', 'level' => VeterancyService::SILVER],
