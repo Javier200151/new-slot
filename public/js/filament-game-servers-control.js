@@ -259,11 +259,14 @@
       get addonsAvailable() { return this.addonNames.length > 0 && this.missingAddons.length === 0; },
       get addonStatusText() {
         if (!this.hasSelected || this.addonNames.length === 0) return 'Sin addons configurados';
+        if (this.displayActivity.addonsFromActivity) return `${this.addonNames.length} addons configurados en la actividad`; 
         if (this.missingAddons.length) return `Faltan ${this.missingAddons.length} addons en el servidor`;
         return `${this.addonNames.length} addons, todos en el servidor`;
       },
       get addonStatusDescription() {
-        return this.missingAddons.length
+        return this.displayActivity.addonsFromActivity
+          ? 'Mission Control no ha confirmado estos addons para este PBO; revisa el lanzamiento antes de iniciarlo.'
+          : this.missingAddons.length
           ? this.missingAddons.join(', ')
           : (this.addonNames.length ? 'Comprobado con el catálogo de mods del servidor' : 'No hay listado de addons para comprobar');
       },
@@ -276,7 +279,7 @@
         const words = this.foldActivityText(this.activitySearch).split(/\s+/).filter(Boolean);
         return this.selectableActivityGroups.map(group => ({ ...group,
           items:group.items.filter(a => words.every(word => this.foldActivityText(
-            [group.title,a.name,a.whenLabel,a.event,a.fileLabel,a.pbo,a.map,a.mode].filter(Boolean).join(' ')
+            [group.title,a.name,a.activityName,a.whenLabel,a.event,a.fileLabel,a.pbo,a.map,a.mode].filter(Boolean).join(' ')
           ).includes(word)))
         })).filter(group => group.items.length);
       },

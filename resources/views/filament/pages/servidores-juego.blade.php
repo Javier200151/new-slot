@@ -188,7 +188,7 @@
                                                 >
                                                     <span class="sqa-server-panel__picker-option-content">
                                                         <span class="sqa-server-panel__picker-option-name" x-text="activity.whenLabel && !['folder','campaign'].includes(activity.group) ? activity.whenLabel + ' · ' + activity.name : activity.name"></span>
-                                                        <small x-show="!!activity.reason" x-text="activity.reason"></small><small x-show="activity.group === 'folder' && !activity.reason">Sin actividad enlazada</small>
+                                                        <small x-show="!!activity.reason" x-text="activity.reason"></small><small x-show="activity.group === 'folder' && !activity.reason && !activity.activityName">Sin actividad enlazada</small><small x-show="activity.group === 'folder' && !!activity.activityName" x-text="'Actividad vinculada · ' + activity.pbo"></small>
                                                     </span>
                                                     <span class="sqa-server-panel__picker-option-status" :class="'sqa-server-panel__picker-option-status--' + syncTone(activity.sync)" :title="syncLabel(activity.sync)">
                                                         <i></i><span x-text="missionBadge(activity)"></span>
@@ -212,7 +212,7 @@
                             </div>
                             <div class="sqa-server-panel__activity-meta">
                                 <span x-text="displayActivity.event"></span>
-                                <span x-show="displayActivity.type" x-text="displayActivity.type"></span><span x-show="displayActivity.multiclan">Multiclan</span>
+                                <span x-show="displayActivity.type" x-text="displayActivity.type"></span><span x-show="displayActivity.multiclan">Multiclan</span><a x-show="displayActivity.activityLink" :href="displayActivity.activityLink" target="_blank" rel="noopener noreferrer">Editar actividad en Filament</a>
                                 
                                 
                                 <a x-show="displayActivity.webLink" :href="displayActivity.webLink" target="_blank" rel="noopener noreferrer">Ver en la web</a>
@@ -231,7 +231,7 @@
                                     </div>
                                 </div>
                                 <div class="sqa-server-panel__check" :class="{'sqa-server-panel__check--missing':missingAddons.length > 0}">
-                                    <span class="sqa-server-panel__signal" :class="'sqa-server-panel__signal--' + (missingAddons.length ? 'danger' : (addonsAvailable ? 'ok' : 'neutral'))" x-text="missingAddons.length ? '×' : (addonsAvailable ? '✓' : '·')"></span>
+                                    <span class="sqa-server-panel__signal" :class="'sqa-server-panel__signal--' + (missingAddons.length ? 'danger' : (addonsAvailable && !displayActivity.addonsFromActivity ? 'ok' : 'neutral'))" x-text="missingAddons.length ? '×' : (addonsAvailable ? '✓' : '·')"></span>
                                     <div>
                                         <strong x-text="addonStatusText"></strong>
                                         <small x-text="addonStatusDescription"></small>
@@ -255,7 +255,7 @@
                                     <template x-for="name in addonNames" :key="name">
                                         <div class="sqa-server-panel__addon-row" :class="{'sqa-server-panel__addon-row--missing':missingAddons.includes(name)}">
                                             <span x-text="name"></span>
-                                            <span x-text="missingAddons.includes(name) ? 'Falta' : 'Instalado'"></span>
+                                            <span x-text="missingAddons.includes(name) ? 'Falta' : (displayActivity.addonsFromActivity ? 'Sin verificar' : 'Instalado')"></span>
                                         </div>
                                     </template>
                                 </div>

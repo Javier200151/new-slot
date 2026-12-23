@@ -108,8 +108,15 @@ final class MissionControlDashboard
             $odinOwner = MissionControlOdinSource::resolve($row);
             $odinDefault = $odinOwner ? (bool) $odinOwner->odin_enabled : (bool) ($row['odin_defecto'] ?? false);
             $odinConfigured = $odinOwner ? (bool) $odinOwner->odin_enabled : ($row['odin'] ?? null);
+            $activityLinked = $odinOwner !== null && $group === 'folder';
+            $activityAddons = $activityLinked ? ActivityAddons::names($odinOwner) : [];
+            $addonsFromActivity = $activityLinked && $addons === [] && $activityAddons !== [];
+            if ($addonsFromActivity) { $addons = $activityAddons; }
             $out[] = [
-                'id' => $row['id'], 'name' => (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
+                'id' => $row['id'], 'name' => $activityLinked ? (string) $odinOwner->name : (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
+                'activityName' => $activityLinked ? (string) $odinOwner->name : null,
+                'activityLink' => $activityLinked ? url('/admin/activities/'.$odinOwner->id.'/edit') : null,
+                'addonsFromActivity' => $addonsFromActivity,
                 'whenLabel' => $date?->format('d/m H:i') ?? '', 'type' => $row['tipo'] ?? null,
                 'group' => $group, 'pbo' => $pbo, 'pboReady' => $ready,
                 'addonNames' => array_values(array_filter($addons,'is_string')),
