@@ -102,6 +102,12 @@ final class MissionControlDashboard
                 .(! empty($campaign['nueva']) && $progress === null ? ' · primera partida: empieza de cero'
                     : ($progress !== null ? ' · progreso guardado '.($progress['fecha'] ?? '') : ' · Falta su progreso')))
                 : ($campaignWeb ? 'Campaña: '.($campaignWeb['nombre'] ?? '').' · No está en Mission Control' : null);
+            // A folder PBO can belong to a real website activity even when MC
+            // lists it without its activity reference. This only supplies the
+            // website's ODIN policy, never changes MC's launch authority.
+            $odinOwner = MissionControlOdinSource::resolve($row);
+            $odinDefault = $odinOwner ? (bool) $odinOwner->odin_enabled : (bool) ($row['odin_defecto'] ?? false);
+            $odinConfigured = $odinOwner ? (bool) $odinOwner->odin_enabled : ($row['odin'] ?? null);
             $out[] = [
                 'id' => $row['id'], 'name' => (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
                 'whenLabel' => $date?->format('d/m H:i') ?? '', 'type' => $row['tipo'] ?? null,
@@ -115,8 +121,8 @@ final class MissionControlDashboard
                 'event' => $date?->format('d/m H:i') ?? '', 'webLink' => $row['url'] ?? null,
                 'saveInfo' => $save, 'reason' => $reason, 'launchable' => $reason === null,
                 'sync' => $reason !== null ? ($ready ? 'partial' : 'missing') : 'ok',
-                'odin' => $row['odin_defecto'] ?? false, 'odinDefault' => $row['odin_defecto'] ?? false,
-                'odinConfigured' => $row['odin'] ?? null,
+                'odin' => $odinDefault, 'odinDefault' => $odinDefault,
+                'odinConfigured' => $odinConfigured,
                 'odinPolicyEnabled' => (bool) config('odin.launch_enabled'),
                 'odinPolicyReady' => ! config('odin.launch_enabled') || \App\Services\Odin\OdinLaunchPolicy::missionControlProfile() !== null,
                 'odinPolicyProfile' => \App\Services\Odin\OdinLaunchPolicy::missionControlProfile(),
@@ -125,7 +131,7 @@ final class MissionControlDashboard
                 'campaignMissing' => $campaignWeb !== null && $campaign === null,
                 'pboDate' => $campaign['pbo_fecha'] ?? $file['modificado'] ?? null,
                 'fileSize' => $file['tamano'] ?? null,
-                'activityId' => $row['actividad']['id'] ?? null,
+                'activityId' => $row['actividad']['id'] ?? $odinOwner?->id,
             ];
         }
         // MC already supplies the order. The frontend only assigns visual groups.

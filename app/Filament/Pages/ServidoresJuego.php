@@ -458,6 +458,12 @@ class ServidoresJuego extends Page
                 }
                 $isEvent = preg_match('/\Aevento:([1-9][0-9]{0,9})\z/D', $selection, $eventMatch) === 1;
                 $activity = is_array($mission['actividad'] ?? null) ? $mission['actividad'] : null;
+                // For an unlinked folder file, recover the unique activity that owns
+                // this exact PBO. Never guess when the file has multiple owners.
+                $odinOwner = \App\Services\MissionControl\MissionControlOdinSource::resolve($mission);
+                if ($odinOwner !== null) {
+                    $activity = ['id' => $odinOwner->id, 'nombre' => $odinOwner->name];
+                }
                 $campaign = is_array($mission['campana_web'] ?? null) ? $mission['campana_web'] : null;
                 if ($campaign === null && is_array($mission['campana'] ?? null) && isset($mission['campana']['web_id'])) {
                     $campaign = ['id' => (int) $mission['campana']['web_id'], 'nombre' => $mission['campana']['nombre'] ?? ''];
@@ -472,6 +478,11 @@ class ServidoresJuego extends Page
                     $payload['evento'] = ['id' => (int) $eventMatch[1], 'nombre' => (string) ($mission['nombre'] ?? ''), 'fecha' => $mission['fecha'] ?? null];
                 }
                 if ($campaign !== null) { $payload['campana'] = $campaign; }
+                // MC's default for a folder-only entry cannot know the website
+                // activity. Supply the real activity preference, unless the user
+                // explicitly changed the ODIN checkbox in the panel.
+                $effectiveOdinOverride = $odinOwner !== null && $odinOverride === null
+                    ? (bool) $odinOwner->odin_enabled : $odinOverride;
                 $auditContext += [
                     'activity_id' => $payload['actividad']['id'] ?: null,
                     'activity_name' => $payload['actividad']['nombre'],
@@ -503,13 +514,13 @@ class ServidoresJuego extends Page
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
                 $odinLaunchId = null;
                 if ($payload['actividad']['id'] > 0 && is_string($file) && $file !== '') {
-                    $odinLaunchId = $odinPolicy->request($payload, $odinOverride, $client);
+                    $odinLaunchId = $odinPolicy->request($payload, $effectiveOdinOverride, $client);
                 }
                 $auditContext['odin_launch_id'] = $odinLaunchId;
                 $auditContext['odin_requested'] = $odinLaunchId === null ? null : (bool) \Illuminate\Support\Facades\DB::table('odin_launches')->where('id', $odinLaunchId)->value('enabled');
                 try {
                     // Do not send OCAP. MC performs the exact same preflight as its local page.
-                    $client->panelLaunch($selection, $actor, $stopAcademies, $odinOverride);
+                    $client->panelLaunch($selection, $actor, $stopAcademies, $effectiveOdinOverride);
                 } catch (MissionControlException $error) {
                     // Definite rejection cannot leave an orphan ODIN launch reservation.
                     if ($odinLaunchId !== null && $error->httpStatus >= 400 && $error->httpStatus < 500 && $error->httpStatus !== 408) {
