@@ -17,12 +17,16 @@ class Campaign extends Model
         'persistent',
         'description',
         'editor_id',
+        'pbo', 'pbo_path', 'pbo_size_bytes', 'pbo_uploaded_by',
+        'pbo_uploaded_at', 'pbo_migrated_from_activity_id',
     ];
 
     protected function casts(): array
     {
         return [
             'persistent' => 'boolean',
+            'pbo_uploaded_at' => 'datetime',
+            'pbo_size_bytes' => 'integer',
         ];
     }
 

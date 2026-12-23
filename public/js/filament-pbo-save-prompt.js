@@ -57,8 +57,8 @@
     const showPrompt = (event, removed) => {
         // El campo PBO comunica una subida válida o la retirada del archivo guardado.
         const path = window.location.pathname.replace(/\/+$/, '');
-        const editing = /\/activities\/[^/]+\/edit$/.test(path);
-        const creating = /\/activities\/create$/.test(path);
+        const editing = /\/(?:activities|campaigns)\/[^/]+\/edit$/.test(path);
+        const creating = /\/(?:activities|campaigns)\/create$/.test(path);
         if (!editing && !creating) return;
 
         const element = event.target instanceof Element ? event.target : null;
@@ -66,13 +66,15 @@
         const wireId = source?.getAttribute('wire:id');
         if (!wireId) return;
 
+        const campaign = /\/campaigns\//.test(path);
         currentWireId = wireId;
         currentAction = creating ? 'create' : 'save';
         makeDialog();
+        saveButton.textContent = campaign ? 'Guardar campaña' : 'Guardar actividad';
         dialog.querySelector('#sqa-pbo-save-title').textContent = removed ? 'PBO eliminado' : 'PBO subido';
         dialog.querySelector('#sqa-pbo-save-description').textContent = removed
-            ? 'Guarda la actividad para confirmar la eliminación antes de subir otro PBO.'
-            : 'Guarda la actividad para fijar el PBO.';
+            ? 'Guarda la ' + (campaign ? 'campaña' : 'actividad') + ' para confirmar la eliminación antes de subir otro PBO.'
+            : 'Guarda la ' + (campaign ? 'campaña' : 'actividad') + ' para fijar el PBO.';
         if (!dialog.open) dialog.showModal();
     };
     window.addEventListener('sqa-activity-pbo-uploaded', event => showPrompt(event, false));

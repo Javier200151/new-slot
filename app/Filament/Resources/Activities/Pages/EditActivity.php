@@ -66,6 +66,8 @@ class EditActivity extends EditRecord
     protected ?string $previousPboPath = null;
     protected ?string $previousPboKey = null;
     protected bool $inheritedCampaignPbo = false;
+    protected ?string $campaignPboResolution = null;
+    protected ?string $campaignPboSnapshot = null;
 
     protected array $auditEnemyFactionsBefore = [];
 
@@ -93,12 +95,20 @@ class EditActivity extends EditRecord
         // El valor legado de OCAP es histórico e inmutable desde Filament.
         unset($data['ocap']);
         $campaignId = isset($data['campaign_id']) ? (int) $data['campaign_id'] : $this->record->campaign_id;
+        $conflict = PersistentCampaignPbo::hasLinkConflict($this->record, $campaignId);
         $source = PersistentCampaignPbo::source($campaignId, $this->record->id);
+        $seedEmpty = ! $conflict && ! $source && PersistentCampaignPbo::campaignKey($campaignId)
+            && $this->record->campaign_id !== $campaignId && $this->record->pbo_path
+            && ! str_starts_with((string) $this->record->pbo_key, 'campaign:');
+        $this->campaignPboResolution = $seedEmpty ? 'activity' : ($conflict ? ($data['pbo_resolution'] ?? null) : null);
+        $this->campaignPboSnapshot = $conflict
+            ? \App\Models\Campaign::query()->find($campaignId)?->pbo_path : null;
         $data = app(PersistentCampaignPbo::class)->inherit($data, $this->record);
-        $this->inheritedCampaignPbo = $source && ($data['pbo_path'] ?? null) === $source->pbo_path
-            && $source->pbo_path !== $this->record->pbo_path;
+        unset($data['pbo_resolution'], $data['pbo_resolution_risk']);
+        $this->inheritedCampaignPbo = $conflict || ($source && ($data['pbo_path'] ?? null) === $source->pbo_path
+            && $source->pbo_path !== $this->record->pbo_path);
         $data = ActivityPbo::prepare($data, $this->record);
-        if ($this->inheritedCampaignPbo) {
+        if ($this->inheritedCampaignPbo && $this->campaignPboResolution !== 'activity' && $source) {
             foreach (['pbo', 'pbo_size_bytes', 'pbo_uploaded_by', 'pbo_uploaded_at'] as $column) {
                 $data[$column] = $source->{$column};
             }
@@ -218,7 +228,39 @@ class EditActivity extends EditRecord
         return DB::transaction(function () use ($record, $data): Model {
             $oldKey = $record->pbo_key;
             $oldPath = $record->pbo_path;
+            if ($this->campaignPboResolution === 'activity') {
+                $campaign = \App\Models\Campaign::query()->lockForUpdate()->findOrFail((int) $data['campaign_id']);
+                if (! $campaign->persistent || $campaign->pbo_path !== $this->campaignPboSnapshot
+                    || $oldPath !== $data['pbo_path']) {
+                    throw ValidationException::withMessages(['data.pbo_resolution' =>
+                        'El PBO cambió mientras editabas. Recarga la página y vuelve a elegir.']);
+                }
+                $filename = strtolower(basename((string) $oldPath));
+                if (\App\Models\Campaign::query()->whereKeyNot($campaign->id)
+                    ->where('persistent', true)->whereNotNull('pbo_path')
+                    ->whereRaw('LOWER(pbo) = ?', [$filename])->exists()) {
+                    throw ValidationException::withMessages(['data.pbo_resolution' =>
+                        'Otra campaña persistente ya utiliza este nombre de PBO. No se puede adoptar.']);
+                }
+                // Keep the original file physically; all other campaign activities inherit the new reference.
+                $campaign->forceFill([
+                    'pbo_path' => $oldPath, 'pbo' => $record->pbo,
+                    'pbo_size_bytes' => $record->pbo_size_bytes,
+                    'pbo_uploaded_by' => $record->pbo_uploaded_by,
+                    'pbo_uploaded_at' => $record->pbo_uploaded_at,
+                    'pbo_migrated_from_activity_id' => $record->id,
+                ])->save();
+            } elseif ($this->campaignPboResolution === 'campaign') {
+                $campaign = \App\Models\Campaign::query()->lockForUpdate()->findOrFail((int) $data['campaign_id']);
+                if ($campaign->pbo_path !== $this->campaignPboSnapshot) {
+                    throw ValidationException::withMessages(['data.pbo_resolution' =>
+                        'El PBO de la campaña ha cambiado. Recarga antes de guardar.']);
+                }
+            }
             $record->update($data);
+            if ($this->campaignPboResolution === 'activity') {
+                app(PersistentCampaignPbo::class)->propagate($campaign);
+            }
             app(PersistentCampaignPbo::class)->reconcile($record, $oldKey, $oldPath);
             return $record;
         });
@@ -226,6 +268,10 @@ class EditActivity extends EditRecord
 
     protected function afterSave(): void
     {
+        if ($this->campaignPboResolution === 'activity') {
+            app(ActivityPboExportService::class)->queueKey('campaign:' . $this->record->campaign_id,
+                replaceApproved: true);
+        }
         if ($this->previousPboPath !== $this->record->pbo_path) {
             if ($this->record->pbo_path && ! $this->inheritedCampaignPbo) {
                 app(ActivityPboExportService::class)->queue(
@@ -239,7 +285,10 @@ class EditActivity extends EditRecord
             } else {
                 app(ActivityPboExportService::class)->queue($this->record);
             }
-            ActivityPbo::deletePrevious($this->previousPboPath, $this->record->pbo_path);
+            // The unselected file remains available for rollback; do not delete it during reconciliation.
+            if ($this->campaignPboResolution === null) {
+                ActivityPbo::deletePrevious($this->previousPboPath, $this->record->pbo_path);
+            }
         }
         if ($this->previousPboKey && $this->previousPboKey !== $this->record->pbo_key) {
             app(ActivityPboExportService::class)->queueKey($this->previousPboKey);

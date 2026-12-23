@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Activity;
 use App\Models\ActivityPboExport;
+use App\Models\Campaign;
 use App\Services\PersistentCampaignPbo;
 use App\Jobs\SyncActivityPboExport;
 use App\Support\ActivityPbo;
@@ -50,6 +51,10 @@ final class ActivityPboExportService
         if ($key === '') { return; }
         $exists = ActivityPboExport::query()->where('pbo_key', $key)->exists();
         $hasFiles = Activity::query()->where('pbo_key', $key)->whereNotNull('pbo_path')->exists();
+        if (! $hasFiles && preg_match('/^campaign:([1-9][0-9]*)$/', $key, $matches)) {
+            $hasFiles = Campaign::query()->whereKey((int) $matches[1])
+                ->where('persistent', true)->whereNotNull('pbo_path')->exists();
+        }
         if (! $exists && ! $hasFiles) { return; }
 
         $values = [
@@ -72,7 +77,11 @@ final class ActivityPboExportService
             $members = Activity::query()->where('pbo_key', $export->pbo_key)
                 ->whereNotNull('pbo_path')->orderByDesc('pbo_uploaded_at')->orderByDesc('id')->get();
             $directory = $this->verifiedDestination();
-            if ($members->isEmpty()) {
+            $campaign = null;
+            if (preg_match('/^campaign:([1-9][0-9]*)$/', $export->pbo_key, $matches)) {
+                $campaign = Campaign::query()->whereKey((int) $matches[1])->where('persistent', true)->first();
+            }
+            if ($members->isEmpty() && ! $campaign?->pbo_path) {
                 // Another still-live activity may use this same Windows basename.
                 if (! $export->filename || ! Activity::query()->where('pbo_key', '!=', $export->pbo_key)
                     ->whereRaw('LOWER(pbo) = ?', [strtolower($export->filename)])->exists()) {
@@ -85,7 +94,10 @@ final class ActivityPboExportService
                 throw new RuntimeException('La campaña tiene PBO distintos: revisa sqa:share-pbos antes de sincronizar.');
             }
             $activity = $members->first();
-            $path = $members->first()->pbo_path;
+            $path = $campaign?->pbo_path ?: $activity?->pbo_path;
+            if ($campaign?->pbo_path && $members->contains(fn (Activity $member) => $member->pbo_path !== $path)) {
+                throw new RuntimeException('La campaña y sus actividades no comparten el mismo PBO.');
+            }
             if (! ActivityPbo::isOwnStoredPath($path) || ! Storage::disk('local')->exists($path)) {
                 throw new RuntimeException('El PBO guardado en Laravel no se encuentra.');
             }
@@ -203,14 +215,14 @@ final class ActivityPboExportService
                 try {
                     app(AuditLogger::class)->automatic(
                         'activity_pbo_exported',
-                        ['filename' => $filename, 'other_activity_ids' => $members->where('id', '!=', $activity->id)->pluck('id')->all()],
-                        $activity,
+                        ['filename' => $filename, 'other_activity_ids' => $members->where('id', '!=', $activity?->id)->pluck('id')->all()],
+                        $activity ?: $campaign,
                         'pbo-sync',
                     );
                 } catch (Throwable $auditException) {
                     // Never mark a verified transfer as failed because audit logging failed.
                     Log::warning('No se pudo auditar una transferencia de PBO.', [
-                        'activity_id' => $activity->id,
+                        'activity_id' => $activity?->id,
                         'reason' => $auditException->getMessage(),
                     ]);
                 }

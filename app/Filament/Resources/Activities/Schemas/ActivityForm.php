@@ -18,6 +18,8 @@ use App\Support\FactionOptionLabel;
 use App\Models\Metopa;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Html;
@@ -113,9 +115,14 @@ class ActivityForm
                     ->live()
                     ->afterStateUpdated(function ($state, Set $set, ?Activity $record): void {
                         $source = PersistentCampaignPbo::source($state ? (int) $state : null, $record?->id);
-                        // The PBO file shown in FileUpload is the one already saved for the campaign.
-                        if ($source) { $set('pbo_path', $source->pbo_path); }
-                        elseif ($record && str_starts_with((string) $record->pbo_key, 'campaign:')) {
+                        $set('pbo_resolution', null);
+                        $set('pbo_resolution_risk', false);
+                        // Do not discard an independently uploaded PBO when both files exist.
+                        if ($record && PersistentCampaignPbo::hasLinkConflict($record, $state ? (int) $state : null)) {
+                            $set('pbo_path', $record->pbo_path);
+                        } elseif ($source) {
+                            $set('pbo_path', $source->pbo_path);
+                        } elseif ($record && str_starts_with((string) $record->pbo_key, 'campaign:')) {
                             $set('pbo_path', null);
                         }
                     }),
@@ -610,6 +617,7 @@ class ActivityForm
                     ->columnSpanFull()
                     ->schema([
                         FileUpload::make('pbo_path')
+                            ->hidden(fn (Get $get): bool => (bool) PersistentCampaignPbo::campaignKey($get('campaign_id')))
                             ->label('Subir o sustituir PBO')
                             ->disk('local')
                             ->directory('activity-pbos')
@@ -656,15 +664,48 @@ class ActivityForm
                                     $livewire->notifyPboRemoved();
                                 }
                             }),
+                        Radio::make('pbo_resolution')
+                            ->label('Hay dos PBO: ¿cuál quieres conservar?')
+                            ->helperText('Es obligatorio elegir antes de guardar. Ninguno se sustituirá automáticamente. El archivo descartado se conserva en almacenamiento privado por seguridad.')
+                            ->visible(fn (Get $get, ?Activity $record): bool => PersistentCampaignPbo::hasLinkConflict($record, $get('campaign_id') ? (int) $get('campaign_id') : null))
+                            ->required(fn (Get $get, ?Activity $record): bool => PersistentCampaignPbo::hasLinkConflict($record, $get('campaign_id') ? (int) $get('campaign_id') : null))
+                            ->options(function (Get $get, ?Activity $record): array {
+                                $campaign = \App\Models\Campaign::find((int) $get('campaign_id'));
+                                if (! $record || ! $campaign) { return []; }
+                                return [
+                                    'campaign' => 'Conservar el PBO de la campaña · ' . PersistentCampaignPbo::fileLabel($campaign),
+                                    'activity' => 'Adoptar el PBO de la actividad · ' . PersistentCampaignPbo::fileLabel($record),
+                                ];
+                            })
+                            ->live(),
+                        Checkbox::make('pbo_resolution_risk')
+                            ->label('Entiendo que cambiar el nombre del PBO compartido puede iniciar ALiVE desde cero; he comprobado el progreso y deseo continuar.')
+                            ->default(false)
+                            ->visible(function (Get $get, ?Activity $record): bool {
+                                if (! PersistentCampaignPbo::hasLinkConflict($record, $get('campaign_id') ? (int) $get('campaign_id') : null)
+                                    || $get('pbo_resolution') !== 'activity') { return false; }
+                                $campaign = \App\Models\Campaign::find((int) $get('campaign_id'));
+                                return $campaign && basename((string) $campaign->pbo_path) !== basename((string) $record->pbo_path);
+                            })
+                            ->required(fn (Get $get, ?Activity $record): bool => $get('pbo_resolution') === 'activity'
+                                && PersistentCampaignPbo::hasLinkConflict($record, $get('campaign_id') ? (int) $get('campaign_id') : null)
+                                && basename((string) \App\Models\Campaign::find((int) $get('campaign_id'))?->pbo_path)
+                                    !== basename((string) $record?->pbo_path)),
                         Placeholder::make('persistent_campaign_pbo')
-                            ->label('PBO de esta campaña')
+                            ->label('PBO compartido de la campaña persistente')
                             ->visible(fn (Get $get): bool => (bool) PersistentCampaignPbo::campaignKey($get('campaign_id')))
-                            ->content(function (Get $get, ?Activity $record): HtmlString {
-                                $source = PersistentCampaignPbo::source((int) $get('campaign_id'), $record?->id);
-                                if (! $source) { return new HtmlString('Esta campaña todavía no tiene un PBO compartido.'); }
-                                return new HtmlString('PBO compartido: <strong>' . e($source->pbo ?: basename($source->pbo_path)) . '</strong>. Al guardar, esta actividad utilizará el mismo archivo.');
+                            ->content(function (Get $get): HtmlString {
+                                $campaign = \App\Models\Campaign::query()->find((int) $get('campaign_id'));
+                                if (! $campaign || ! $campaign->persistent) { return new HtmlString(''); }
+                                $filename = $campaign->pbo ? e((string) $campaign->pbo) : 'Sin PBO guardado';
+                                $url = e(\App\Filament\Resources\Campaigns\CampaignResource::getUrl('edit', ['record' => $campaign]));
+                                return new HtmlString('<div class="rounded-lg border border-gray-700 p-4">'
+                                    . '<strong>PBO instalado:</strong> ' . $filename
+                                    . '<div class="mt-2"><a class="text-primary-600 underline" href="' . $url . '">Ir a la campaña para editar el PBO</a></div>'
+                                    . '<p class="text-sm text-gray-500">Todas las actividades de esta campaña persistente utilizan este archivo. La subida y eliminación se realizan exclusivamente en la campaña y requieren guardar.</p></div>');
                             }),
                         Placeholder::make('pbo_information')
+                            ->visible(fn (Get $get): bool => ! PersistentCampaignPbo::campaignKey($get('campaign_id')))
                             ->label('PBO guardado actualmente')
                             ->content(function (?Activity $record): HtmlString {
                                 if (! $record?->pbo_path) {

@@ -25,14 +25,33 @@ final class PersistentCampaignPbo
         return self::campaignKey($activity->campaign_id) ?: 'activity:' . $activity->getKey();
     }
 
-    public static function source(?int $campaignId, ?int $exceptId = null): ?Activity
+    public static function source(?int $campaignId, ?int $exceptId = null): Activity|Campaign|null
     {
         if (! self::campaignKey($campaignId)) { return null; }
+        $campaign = Campaign::query()->find($campaignId);
+        if ($campaign && $campaign->pbo_path) { return $campaign; }
         return Activity::withTrashed()->where('campaign_id', $campaignId)
             ->when($exceptId, fn ($q) => $q->whereKeyNot($exceptId))
             ->whereNotNull('pbo_path')
             ->orderByRaw('deleted_at IS NOT NULL')
             ->orderByDesc('pbo_uploaded_at')->orderByDesc('id')->first();
+    }
+
+    public static function hasLinkConflict(?Activity $record, ?int $campaignId): bool
+    {
+        if (! $record || ! $record->pbo_path || ! $campaignId || $record->campaign_id === $campaignId
+            || str_starts_with((string) $record->pbo_key, 'campaign:')) { return false; }
+        $campaign = Campaign::query()->whereKey($campaignId)->where('persistent', true)->first();
+        return $campaign && $campaign->pbo_path && $campaign->pbo_path !== $record->pbo_path;
+    }
+
+    public static function fileLabel(Activity|Campaign $owner): string
+    {
+        $name = $owner->pbo ?: basename((string) $owner->pbo_path);
+        $date = $owner->pbo_uploaded_at?->format('d/m/Y H:i') ?? 'fecha desconocida';
+        $bytes = $owner->pbo_size_bytes;
+        $size = $bytes !== null ? number_format($bytes / 1048576, 2, ',', '.') . ' MB' : 'tamaño desconocido';
+        return $name . ' · subido ' . $date . ' · ' . $size;
     }
 
     /** Called before the PBO's metadata is prepared and before the form is saved. */
@@ -48,6 +67,28 @@ final class PersistentCampaignPbo
             }
             return $data;
         }
+        $conflict = self::hasLinkConflict($original, $campaignId);
+        if ($conflict) {
+            $selection = $data['pbo_resolution'] ?? null;
+            if (! in_array($selection, ['activity', 'campaign'], true)) {
+                throw ValidationException::withMessages(['data.pbo_resolution' =>
+                    'Selecciona expresamente cuál de los dos PBO deseas conservar.']);
+            }
+            $campaign = Campaign::query()->findOrFail($campaignId);
+            if ($selection === 'activity') {
+                if (basename((string) $campaign->pbo_path) !== basename((string) $original->pbo_path)
+                    && ($data['pbo_resolution_risk'] ?? false) !== true) {
+                    throw ValidationException::withMessages(['data.pbo_resolution_risk' =>
+                        'Debes confirmar expresamente el riesgo de perder el progreso ALiVE por cambiar el nombre del PBO.']);
+                }
+                $data['pbo_path'] = $original->pbo_path;
+                $data['pbo'] = $original->pbo;
+                return $data;
+            }
+            $data['pbo_path'] = $campaign->pbo_path;
+            $data['pbo'] = $campaign->pbo;
+            return $data;
+        }
         $source = self::source($campaignId, $original?->id);
         if (! $source && $original && $original->campaign_id == $campaignId && $original->pbo_path
             && filled($data['pbo_path'] ?? null) && basename($data['pbo_path']) !== basename($original->pbo_path)) {
@@ -59,13 +100,30 @@ final class PersistentCampaignPbo
             && ($data['pbo_path'] ?? $original->pbo_path) === $original->pbo_path) {
             $data['pbo_path'] = null; // Never silently link unrelated campaigns to one stored file.
         }
-        if (! $source) { return $data; }
+        if (! $source) {
+            // The first independent activity can seed an empty persistent campaign,
+            // on Save only. Never copy a PBO owned by another persistent campaign.
+            if ($original && $original->pbo_path && $original->campaign_id !== $campaignId
+                && ! str_starts_with((string) $original->pbo_key, 'campaign:')) {
+                $data['pbo_path'] = $original->pbo_path;
+                $data['pbo'] = $original->pbo;
+                return $data;
+            }
+            $data['pbo_path'] = null;
+            return $data;
+        }
         if ($original && $original->campaign_id == $campaignId && $original->pbo_path
             && basename($original->pbo_path) !== basename($source->pbo_path)) {
             throw ValidationException::withMessages(['data.pbo_path' =>
                 'La campaña contiene PBO con nombres distintos. Revisa sqa:share-pbos antes de editarla.']);
         }
         $newPath = $data['pbo_path'] ?? null;
+        if ($source instanceof Campaign) {
+            // Ignore tampered upload values. The campaign is the only owner of the file.
+            $data['pbo_path'] = $source->pbo_path;
+            $data['pbo'] = $source->pbo;
+            return $data;
+        }
         $uploaded = filled($newPath) && $newPath !== $original?->pbo_path && $newPath !== $source->pbo_path;
         if ($uploaded) {
             if (strcasecmp(basename($newPath), basename($source->pbo_path)) !== 0) {
@@ -161,11 +219,33 @@ final class PersistentCampaignPbo
         }
     }
 
+
+    /** Apply a campaign-owned PBO to every linked activity, including future additions. */
+    public function propagate(Campaign $campaign): void
+    {
+        if (! $campaign->persistent) { return; }
+        $key = 'campaign:' . $campaign->id;
+        $fields = [
+            'pbo_key' => $key,
+            'pbo_path' => $campaign->pbo_path,
+            'pbo' => $campaign->pbo,
+            'pbo_size_bytes' => $campaign->pbo_size_bytes,
+            'pbo_uploaded_by' => $campaign->pbo_uploaded_by,
+            'pbo_uploaded_at' => $campaign->pbo_uploaded_at,
+        ];
+        foreach (Activity::withTrashed()->where('campaign_id', $campaign->id)->lockForUpdate()->get() as $activity) {
+            if (collect($fields)->contains(fn ($value, $name) => $activity->{$name} != $value)) {
+                $activity->forceFill($fields)->save(); // Per-activity audit, no ORBAT mutation.
+            }
+        }
+    }
+
     public static function cleanupPath(?string $previous, ?string $current): void
     {
         if (! $previous || $previous === $current || ! ActivityPbo::isOwnStoredPath($previous)) { return; }
         DB::afterCommit(static function () use ($previous): void {
-            if (! Activity::withTrashed()->where('pbo_path', $previous)->exists()) {
+            if (! Activity::withTrashed()->where('pbo_path', $previous)->exists()
+                && ! Campaign::query()->where('pbo_path', $previous)->exists()) {
                 // Keep historical HTML presets untouched; they are no longer managed by PBO sync.
                 Storage::disk('local')->delete($previous);
             }
