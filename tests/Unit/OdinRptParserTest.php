@@ -82,6 +82,25 @@ final class OdinRptParserTest extends TestCase
         self::assertSame(2, substr_count($result['sessions'][0]['content'], 'ODIN GLOBAL '));
     }
 
+    public function test_live_static_weapons_and_mines_are_preserved_without_accepting_unknown_global_types(): void
+    {
+        $id = '2026-12-23-23-26-8-748-622653-1';
+        $source = "ODIN START $id UMB_Colombia 850 global1 size=10240\n".
+            "ODIN PLAYER $id [0,1,\"P\",\"G\",[9760,5749,3],[0,1,0],[]]\n".
+            "ODIN GLOBAL $id [0.0039978,\"2:15\",\"I_COGUEF_Ametralladora_pesada_M2_de_50_elevada_WDL_01\",\"static\",[10334.1,5393.26,5.95546],136,[0,0,0],true,\"GUER\",\"\",\"Ametralladora pesada M2 de .50 (elevada)\",1]\n".
+            "ODIN GLOBAL $id [0.0039978,\"2:167\",\"ACE_APERSMine_ToePopper_Ammo\",\"mine\",[9930.35,5781.31,13.2495],0,[0,0,0],true,\"unknown\",\"\",\"ACE_APERSMine_ToePopper_Ammo\",0]\n".
+            "ODIN GLOBAL $id [1,\"2:999\",\"unknown\",\"unsafe_kind\",[1,2,3],0,[0,0,0],true,\"unknown\",\"\",\"unknown\",0]\n";
+        $r = (new OdinRptParser)->parse($source);
+        self::assertSame(3, $r['global_seen']);
+        self::assertSame(2, $r['global_accepted']);
+        self::assertSame(1, $r['global_rejected']);
+        self::assertSame(1, $r['skipped']);
+        self::assertCount(1, $r['sessions']);
+        self::assertSame(1, $r['sessions'][0]['player_samples']);
+        self::assertSame(2, substr_count($r['sessions'][0]['content'], 'ODIN GLOBAL '));
+        self::assertStringNotContainsString('unsafe_kind', $r['sessions'][0]['content']);
+    }
+
     public function test_global_counts_invalid_records_and_futuristic_odin_kinds_without_leaking_them_to_replay(): void
     {
         $id = '2026-12-21-11-19-36-440-483787-1';

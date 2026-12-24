@@ -189,7 +189,7 @@ final class OdinRptParser
         return count($data) === 12
             && is_string($data[1]) && $data[1] !== ''
             && is_string($data[2])
-            && is_string($data[3]) && in_array($data[3], ['ai', 'vehicle', 'emptyVehicle', 'aircraft', 'ship', 'removed'], true)
+            && is_string($data[3]) && in_array($data[3], ['ai', 'vehicle', 'emptyVehicle', 'aircraft', 'ship', 'static', 'mine', 'removed'], true)
             && self::vector($data[4])
             && self::number($data[5]) && self::vector($data[6])
             && is_bool($data[7])
