@@ -1,0 +1,14 @@
+[color=#FF9100][b]HOTFIX 085 — PBO de campaña y configuración ODIN[/b][/color]
+[color=#00BF00][b]Frontend / Filament — Cambios[/b][/color]
+[list]
+[*] Gestión de servidores: las campañas persistentes priorizan la actividad de un evento ACTIVO para establecer el valor inicial de ODIN.
+[*] Sin eventos ACTIVO, se vincula la última actividad de la campaña y se hereda su configuración de ODIN.
+[*] Se muestra el enlace a la actividad que aporta la configuración, manteniendo el nombre y PBO de la campaña.
+[*] El arranque transmite el evento ACTIVO asociado cuando existe; nunca se inventa uno si solo hay una actividad histórica.
+[/list]
+[color=#00BF00][b]Fixes / QA[/b][/color]
+[list]
+[*] Se evita priorizar la actividad histórica usada para migrar un PBO frente a la actividad actual de la campaña.
+[*] La vinculación del arranque no altera las reglas de asociación temporal de grabaciones ODIN.
+[*] Pruebas de regresión para campañas con y sin eventos ACTIVO.
+[/list]

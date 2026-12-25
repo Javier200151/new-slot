@@ -39,7 +39,7 @@ final class MissionControlActivitySearch082Test extends TestCase
         $search = file_get_contents(public_path('js/filament-game-servers-control.js'));
         $view = file_get_contents(resource_path('views/filament/pages/servidores-juego.blade.php'));
         $page = file_get_contents(app_path('Filament/Pages/ServidoresJuego.php'));
-        self::assertStringContainsString("'name' => \$activityLinked ? (string) \$odinOwner->name", $adapter);
+        self::assertStringContainsString("'name' => \$activityLinked && \$group === 'folder' ? (string) \$odinOwner->name", $adapter);
         self::assertStringContainsString('a.activityName', $search);
         self::assertStringContainsString('Actividad vinculada', $view);
         self::assertStringContainsString('Editar actividad en Filament', $view);

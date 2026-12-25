@@ -108,14 +108,17 @@ final class MissionControlDashboard
             $odinOwner = MissionControlOdinSource::resolve($row);
             $odinDefault = $odinOwner ? (bool) $odinOwner->odin_enabled : (bool) ($row['odin_defecto'] ?? false);
             $odinConfigured = $odinOwner ? (bool) $odinOwner->odin_enabled : ($row['odin'] ?? null);
-            $activityLinked = $odinOwner !== null && $group === 'folder';
+            $activityLinked = $odinOwner !== null && in_array($group, ['folder', 'campaign'], true);
+            $linkedEvent = $activityLinked ? MissionControlOdinSource::activeEventForActivity($odinOwner) : null;
             $activityAddons = $activityLinked ? ActivityAddons::names($odinOwner) : [];
             $addonsFromActivity = $activityLinked && $addons === [] && $activityAddons !== [];
             if ($addonsFromActivity) { $addons = $activityAddons; }
             $out[] = [
-                'id' => $row['id'], 'name' => $activityLinked ? (string) $odinOwner->name : (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
+                'id' => $row['id'], 'name' => $activityLinked && $group === 'folder' ? (string) $odinOwner->name : (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
                 'activityName' => $activityLinked ? (string) $odinOwner->name : null,
                 'activityLink' => $activityLinked ? url('/admin/activities/'.$odinOwner->id.'/edit') : null,
+                'linkedEventId' => $linkedEvent?->id,
+                'linkedEventName' => $linkedEvent?->name,
                 'addonsFromActivity' => $addonsFromActivity,
                 'whenLabel' => $date?->format('d/m H:i') ?? '', 'type' => $row['tipo'] ?? null,
                 'group' => $group, 'pbo' => $pbo, 'pboReady' => $ready,
@@ -138,7 +141,7 @@ final class MissionControlDashboard
                 'campaignMissing' => $campaignWeb !== null && $campaign === null,
                 'pboDate' => $campaign['pbo_fecha'] ?? $file['modificado'] ?? null,
                 'fileSize' => $file['tamano'] ?? null,
-                'activityId' => $row['actividad']['id'] ?? $odinOwner?->id,
+                'activityId' => $odinOwner?->id ?? ($row['actividad']['id'] ?? null),
             ];
         }
         // MC already supplies the order. The frontend only assigns visual groups.

@@ -476,6 +476,19 @@ class ServidoresJuego extends Page
                 ];
                 if ($isEvent) {
                     $payload['evento'] = ['id' => (int) $eventMatch[1], 'nombre' => (string) ($mission['nombre'] ?? ''), 'fecha' => $mission['fecha'] ?? null];
+                } elseif ($odinOwner !== null) {
+                    // Folder/campaign launches may reference an ACTIVO event even
+                    // though Mission Control lists only a campaign PBO entry.
+                    // Without an active event, keep the chosen campaign activity
+                    // as the ODIN source but do NOT invent a calendar event.
+                    $linkedEvent = \App\Services\MissionControl\MissionControlOdinSource::activeEventForActivity($odinOwner);
+                    if ($linkedEvent !== null) {
+                        $payload['evento'] = [
+                            'id' => (int) $linkedEvent->id,
+                            'nombre' => (string) $linkedEvent->name,
+                            'fecha' => $linkedEvent->date?->toIso8601String(),
+                        ];
+                    }
                 }
                 if ($campaign !== null) { $payload['campana'] = $campaign; }
                 // MC's default for a folder-only entry cannot know the website
