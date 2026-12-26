@@ -8,6 +8,10 @@ use App\Http\Controllers\Api\PublicStatisticsApiController as Statistics;
 use App\Http\Middleware\ForcePublicApiJson;
 use Illuminate\Support\Facades\Route;
 
+// Authenticated launcher catalogue: HMAC-signed GET; never exposes draft activities anonymously.
+Route::middleware('throttle:30,1')->get('/mission-control/catalogo-actividades',
+    \App\Http\Controllers\Api\MissionControlLaunchCatalogController::class);
+
 /* All GET endpoints in this file are anonymous JSON-only and expose public fields only. */
 Route::middleware([ForcePublicApiJson::class, 'throttle:60,1'])->group(function (): void {
     Route::get('/eventos', [Events::class,'index'])->name('api.events.index');

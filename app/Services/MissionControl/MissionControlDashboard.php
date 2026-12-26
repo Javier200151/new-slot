@@ -109,7 +109,7 @@ final class MissionControlDashboard
             $odinDefault = $odinOwner ? (bool) $odinOwner->odin_enabled : (bool) ($row['odin_defecto'] ?? false);
             $odinConfigured = $odinOwner ? (bool) $odinOwner->odin_enabled : ($row['odin'] ?? null);
             $activityLinked = $odinOwner !== null && in_array($group, ['folder', 'campaign'], true);
-            $linkedEvent = $activityLinked ? MissionControlOdinSource::activeEventForActivity($odinOwner) : null;
+            $linkedEvent = $activityLinked ? MissionControlLaunchCatalog::nextEvent($odinOwner) : null;
             $activityAddons = $activityLinked ? ActivityAddons::names($odinOwner) : [];
             $addonsFromActivity = $activityLinked && $addons === [] && $activityAddons !== [];
             if ($addonsFromActivity) { $addons = $activityAddons; }
@@ -188,13 +188,13 @@ final class MissionControlDashboard
         $today = now()->startOfDay();
         $relations = ['activity.activityType', 'activity.map', 'activity.campaign', 'activity.pboExport', 'eventStatus'];
         $upcoming = Event::query()->with($relations)
-            ->where('date', '>=', $today)->whereHas('eventStatus', fn ($q) => $q->where('name', 'ACTIVO'))
+            ->where('date', '>=', $today)->whereHas('eventStatus', fn ($q) => $q->whereIn('name', ['ACTIVO', 'BORRADOR']))
             ->orderBy('date')->limit(80)->get();
         $previous = Event::query()->with($relations)
             ->where('date', '<', now())->whereHas('eventStatus', fn ($q) => $q->whereIn('name', ['ACTIVO','FINALIZADO']))
             ->orderByDesc('date')->limit(200)->get()
             ->reject(fn (Event $event): bool => $upcoming->contains('id', $event->id))
-            ->filter(fn (Event $event): bool => $this->isOperation($event->activity))
+            ->filter(fn (Event $event): bool => $event->activity !== null)
             ->take(3);
 
         $missionNames = collect($missions)->filter(fn ($m) => is_array($m) && is_string($m['nombre'] ?? null))
@@ -224,7 +224,7 @@ final class MissionControlDashboard
             ->whereNotNull('pbo_path')->orderByDesc('id')->limit(150)->get();
         foreach ($loose as $activity) {
             $name = basename((string) $activity->pbo_path);
-            if (! $this->isOperation($activity) || isset($linkedMissionNames[mb_strtolower($name)]) || ! isset($missionNames[mb_strtolower($name)])) {
+            if (isset($linkedMissionNames[mb_strtolower($name)]) || ! isset($missionNames[mb_strtolower($name)])) {
                 continue;
             }
             $item = $this->activityOption($activity, null, 'folder', $missionNames, $campaignMap, $mods);
@@ -257,7 +257,7 @@ final class MissionControlDashboard
             if (! $local?->persistent) { continue; }
             $activity = Activity::query()->with(['activityType','map','campaign','pboExport'])
                 ->where('campaign_id', $id)->orderByDesc('id')->first();
-            if (! $activity || ! $this->isOperation($activity)) { continue; }
+            if (! $activity) { continue; }
             $item = $this->activityOption($activity, null, 'campaign', $missionNames, $campaignMap, $mods);
             if ($item) { $output[] = $item; }
         }
@@ -322,10 +322,10 @@ final class MissionControlDashboard
             'odinPolicyProfile' => $odinProfile,
             'missingAddons' => $missing,
             'serverMods' => array_values(array_filter($campaign['server_mods'] ?? [], 'is_string')),
-            'mode' => $isCampaign ? 'Campaña' : 'OPERACIÓN',
+            'mode' => $isCampaign ? 'Campaña' : 'Actividad',
             'sync' => $isCampaign ? ($campaignReady && $addonsReady ? 'ok' : 'missing') : ($pboReady && $addonsReady ? 'ok' : ($pboReady ? 'partial' : 'missing')),
             'pboReady' => $isCampaign ? $campaignPboReady : (bool) $pboReady,
-            'launchable' => $this->isOperation($activity) && $addonsReady && ($isCampaign ? (bool) $campaignReady : (bool) $pboReady),
+            'launchable' => $addonsReady && ($isCampaign ? (bool) $campaignReady : (bool) $pboReady),
             'reason' => $reason,
             'webLink' => $event ? route('events.show', ['event' => $event->id]) : null,
             'saveInfo' => $isCampaign ? $this->campaignProgressLabel($activity->campaign?->name ?? ($campaign['nombre'] ?? null), $campaign['progreso'] ?? null) : null,
@@ -382,10 +382,7 @@ final class MissionControlDashboard
         [$kind, $number] = explode(':', $selection, 2);
         $event = $kind === 'event' ? Event::query()->with(['activity.activityType','activity.campaign','eventStatus'])->findOrFail((int) $number) : null;
         $activity = $event?->activity ?: Activity::query()->with(['activityType','campaign','pboExport'])->findOrFail((int) $number);
-        if (! $this->isOperation($activity)) {
-            throw new MissionControlException('Solo pueden lanzarse actividades de tipo OPERACIÓN.', 'tipo_invalido');
-        }
-        if ($event && ! in_array($event->eventStatus?->name, ['ACTIVO', 'FINALIZADO'], true)) {
+        if ($event && ! in_array($event->eventStatus?->name, ['ACTIVO', 'BORRADOR', 'FINALIZADO'], true)) {
             throw new MissionControlException('El evento no está publicado.', 'estado_invalido');
         }
         $payload = [

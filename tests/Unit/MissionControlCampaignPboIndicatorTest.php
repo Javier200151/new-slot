@@ -18,12 +18,23 @@ class MissionControlCampaignPboIndicatorTest extends TestCase
             "'pboReady' => \$isCampaign ? \$campaignPboReady : (bool) \$pboReady,",
             $source
         );
+        // A persistent campaign still needs its own registered PBO and saved progress.
         $this->assertStringContainsString(
             "\$campaignReady = \$campaign && ! empty(\$campaign['pbo_existe']) && ! empty(\$campaign['progreso']);",
             $source
         );
+        // Hotfix 086: activity type is no longer a launch gate. Addons and the
+        // appropriate PBO/campaign readiness checks remain mandatory.
         $this->assertStringContainsString(
-            "'launchable' => \$this->isOperation(\$activity) && \$addonsReady && (\$isCampaign ? (bool) \$campaignReady : (bool) \$pboReady),",
+            "'launchable' => \$addonsReady && (\$isCampaign ? (bool) \$campaignReady : (bool) \$pboReady),",
+            $source
+        );
+        $this->assertStringContainsString(
+            "\$addonsReady = \$addonIds !== [] && \$deletedIds === [] && \$missing === [];",
+            $source
+        );
+        $this->assertStringNotContainsString(
+            "'launchable' => \$this->isOperation(\$activity)",
             $source
         );
     }
