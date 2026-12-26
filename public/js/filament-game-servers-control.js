@@ -264,7 +264,9 @@
         return `${this.addonNames.length} addons, todos en el servidor`;
       },
       get addonStatusDescription() {
-        return this.displayActivity.addonsFromActivity
+        return this.displayActivity.directLaunch
+          ? 'Addons definidos en Laravel; Mission Control comprobará su instalación antes de arrancar.'
+          : this.displayActivity.addonsFromActivity
           ? 'Mission Control no ha confirmado estos addons para este PBO; revisa el lanzamiento antes de iniciarlo.'
           : this.missingAddons.length
           ? this.missingAddons.join(', ')

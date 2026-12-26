@@ -51,9 +51,9 @@ final class MissionControlDashboard
                 $result['servers'][] = $row;
             }
             try {
-                // No local catalogue/re-checks: display exactly the entries supplied by MC.
+                // Keep MC's mission inventory; only website-owned ordinary PBOs use direct launch.
                 $panel = $this->client->panelMissions($refreshCatalog);
-                $result['activities'] = self::panelEntries((array) ($panel['misiones'] ?? []));
+                $result['activities'] = self::directLaunchEntries(self::panelEntries((array) ($panel['misiones'] ?? [])), (array) ($panel['misiones'] ?? []));
                 $result['catalogError'] = is_string($panel['error_web'] ?? null) ? $panel['error_web'] : null;
                 $result['catalogReadAt'] = $panel['leido_web'] ?? null;
             } catch (\Throwable $e) {
@@ -70,6 +70,85 @@ final class MissionControlDashboard
         }
 
         return $result;
+    }
+
+    /**
+     * Enrich only ordinary PBOs positively present in MC's inventory. MC's
+     * stale public-calendar warnings must not prevent a direct signed launch.
+     * Campaigns retain the agent's dedicated saved-profile launch mechanism.
+     * @param list<array<string,mixed>> $entries
+     * @param list<array<string,mixed>> $missions
+     * @return list<array<string,mixed>>
+     */
+    public static function directLaunchEntries(array $entries, array $missions): array
+    {
+        // A PBO in MC's *physical* inventory is evidence of Windows presence;
+        // its public-calendar association is not a launch authorization source.
+        $files = [];
+        foreach ($missions as $row) {
+            $name = is_array($row) ? MissionControlOdinSource::folderFilename($row) : null;
+            if ($name !== null && ! empty($row['archivo']['pbo_existe'])) {
+                $files[strtolower($name)] = $name;
+            }
+        }
+        if ($files === []) { return $entries; }
+
+        // The user explicitly selects an activity ID. Multiple activities may
+        // legitimately use one PBO with different addons, so do not guess an owner.
+        $byPbo = [];
+        foreach (Activity::query()->with(['activityType','platform','campaign','pboExport'])
+            ->whereNotNull('pbo_path')->orderByDesc('id')->get() as $activity) {
+            if ($activity->campaign?->persistent) { continue; }
+            $catalogue = MissionControlLaunchCatalog::entry($activity);
+            if ($catalogue === null) { continue; }
+            $pboName = (string) $catalogue['pbo'];
+            if (! isset($files[strtolower($pboName)])) { continue; }
+            $byPbo[strtolower($pboName)][] = [$activity, $catalogue];
+        }
+
+        $out = [];
+        foreach ($entries as $entry) {
+            $id = (string) ($entry['id'] ?? '');
+            $pbo = str_starts_with($id, 'archivo:') ? strtolower(substr($id, 8)) : '';
+            if ($pbo === '' || ! isset($byPbo[$pbo])) {
+                $out[] = $entry;
+                continue;
+            }
+            foreach ($byPbo[$pbo] as [$activity, $catalogue]) {
+                $addonIds = ActivityAddons::ids($activity);
+                $addonNames = ActivityAddons::names($activity);
+                $ready = $addonIds !== [] && count($addonIds) === count($addonNames)
+                    && ActivityAddons::missingIds($activity) === [];
+                $event = $catalogue['evento_proximo'];
+                $direct = $entry;
+                $direct['id'] = 'activity:'.$activity->id;
+                $direct['name'] = (string) $activity->name;
+                $direct['activityId'] = $activity->id;
+                $direct['activityName'] = (string) $activity->name;
+                $direct['activityLink'] = url('/admin/activities/'.$activity->id.'/edit');
+                $direct['linkedEventId'] = $event['id'] ?? null;
+                $direct['linkedEventName'] = $event['nombre'] ?? null;
+                $direct['date'] = $event['fecha'] ?? null;
+                $direct['event'] = $event ? 'Próximo evento · '.($event['nombre'] ?? '').' ('.($event['estado'] ?? '').')' : 'Sin evento asociado';
+                $direct['group'] = $event ? (Carbon::parse($event['fecha'], 'Europe/Madrid')->isToday() ? 'today' : 'upcoming') : 'folder';
+                $direct['addonNames'] = $addonNames;
+                $direct['addons'] = count($addonNames);
+                $direct['addonsFromActivity'] = true;
+                $direct['directLaunch'] = true;
+                $direct['missingAddons'] = [];
+                $direct['odin'] = (bool) $activity->odin_enabled;
+                $direct['odinDefault'] = (bool) $activity->odin_enabled;
+                $direct['odinConfigured'] = (bool) $activity->odin_enabled;
+                $direct['pboReady'] = true;
+                $direct['launchable'] = $ready;
+                $direct['reason'] = $ready ? null : 'La actividad no tiene una selección válida de addons. Revisa Filament.';
+                $direct['sync'] = $ready ? 'ok' : 'partial';
+                $direct['mode'] = 'Actividad';
+                $direct['profile'] = 'estandar';
+                $out[] = $direct;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -390,6 +469,7 @@ final class MissionControlDashboard
             'parar_academias' => $stopAcademies,
             'actor' => ['id' => $actorId, 'nombre' => $actorName],
         ];
+        if (! $event) { $event = MissionControlLaunchCatalog::nextEvent($activity); }
         if ($event) {
             $payload['evento'] = ['id' => (int) $event->id, 'nombre' => $event->name, 'fecha' => $event->date?->toIso8601String()];
         }

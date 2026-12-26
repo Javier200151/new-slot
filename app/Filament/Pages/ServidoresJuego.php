@@ -443,7 +443,70 @@ class ServidoresJuego extends Page
                 throw new MissionControlException('El estado del servidor ha cambiado. Actualiza la página antes de repetir.', 'estado_invalido');
             }
 
-            if ($action === 'lanzar') {
+            if ($action === 'lanzar' && preg_match('/\Aactivity:([1-9][0-9]{0,9})\z/D', $selection, $directMatch)) {
+                // Recompute from the DB, never from browser data. Check physical PBO presence
+                // against MC inventory, but do not require its public activity catalogue.
+                $activityId = (int) $directMatch[1];
+                $activity = \App\Models\Activity::query()->with(['activityType','platform','campaign','pboExport'])
+                    ->findOrFail($activityId);
+                if ($activity->campaign?->persistent) {
+                    throw new MissionControlException('Lanza las campañas persistentes desde su entrada de campaña.', 'campana_requiere_perfil');
+                }
+                $payload = app(MissionControlDashboard::class)->launchPayload(
+                    $selection, $stopAcademies, (int) $actor['id'], (string) $actor['nombre']
+                );
+                $pboName = $payload['pbo']['nombre'] ?? null;
+                $panel = $client->panelMissions();
+                $physical = array_values(array_filter((array) ($panel['misiones'] ?? []),
+                    static fn ($row): bool => is_array($row)
+                        && \App\Services\MissionControl\MissionControlOdinSource::folderFilename($row) === $pboName
+                        && ! empty($row['archivo']['pbo_existe'])));
+                if (count($physical) !== 1) {
+                    throw new MissionControlException('El PBO no está confirmado en la carpeta de misiones de Mission Control.', 'pbo_no_confirmado');
+                }
+                // Explicit activity IDs are authoritative, including shared PBOs.
+                // A registered persistent campaign PBO must *never* start as standard.
+                if (\App\Models\Campaign::query()->where('persistent', true)
+                    ->whereRaw('LOWER(pbo) = ?', [strtolower((string) $pboName)])->exists()) {
+                    throw new MissionControlException('El PBO pertenece a una campaña persistente. Selecciona la campaña.', 'campana_requiere_perfil');
+                }
+                $effectiveOdinOverride = $odinOverride ?? (bool) $activity->odin_enabled;
+                if (config('odin.launch_enabled')) {
+                    $payload['odin'] = $effectiveOdinOverride;
+                }
+                $preflight = $client->checkLaunch($payload);
+                if (! ($preflight['ok'] ?? false)) {
+                    throw new MissionControlException('Mission Control no ha validado el PBO, los addons o el estado del servidor. Revisa su diagnóstico.', 'comprobacion_fallida');
+                }
+                $mission = ['nombre' => $activity->name];
+                $file = $pboName;
+                $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
+                $odinLaunchId = null;
+                $auditContext += [
+                    'activity_id' => $activityId,
+                    'activity_name' => $activity->name,
+                    'event_id' => $payload['evento']['id'] ?? null,
+                    'event_name' => $payload['evento']['nombre'] ?? null,
+                    'event_date' => $payload['evento']['fecha'] ?? null,
+                    'pbo_name' => $pboName,
+                    'odin_override' => $odinOverride,
+                    'mission_id' => $selection,
+                    'launch_api' => 'direct',
+                ];
+                $odinLaunchId = $odinPolicy->request(
+                    $payload, config('odin.launch_enabled') ? $effectiveOdinOverride : null, $client
+                );
+                $auditContext['odin_launch_id'] = $odinLaunchId;
+                $auditContext['odin_requested'] = $odinLaunchId === null ? null : (bool) \Illuminate\Support\Facades\DB::table('odin_launches')->where('id', $odinLaunchId)->value('enabled');
+                try {
+                    $client->launch($payload);
+                } catch (MissionControlException $error) {
+                    if ($odinLaunchId !== null && $error->httpStatus >= 400 && $error->httpStatus < 500 && $error->httpStatus !== 408) {
+                        $odinPolicy->cancel($odinLaunchId);
+                    }
+                    throw $error;
+                }
+            } elseif ($action === 'lanzar') {
                 // The exact same Mission Control list drives the web and local launchers.
                 // Browser ID is untrusted: re-fetch the authoritative list before issuing an order.
                 $panel = $client->panelMissions();

@@ -52,6 +52,9 @@ final class MissionControlPanel077Test extends TestCase
         $this->assertStringContainsString('$client->panelLaunch($selection', $page);
         $this->assertStringContainsString("'/panel/misiones'", $client);
         $this->assertStringContainsString("'/panel/lanzar'", $client);
-        $this->assertStringNotContainsString('$client->checkLaunch(', $page);
+        // Hotfix 087: direct activity launches are preflighted and dispatched
+        // through the existing signed endpoint; legacy campaign entries remain.
+        $this->assertStringContainsString('$client->checkLaunch(', $page);
+        $this->assertStringContainsString('$client->launch($payload)', $page);
     }
 }
