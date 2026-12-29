@@ -115,7 +115,7 @@ final class MissionControlDashboard
                 continue;
             }
             foreach ($byPbo[$pbo] as [$activity, $catalogue]) {
-                $addonIds = ActivityAddons::ids($activity);
+                $addonIds = ActivityAddons::activeIds($activity);
                 $addonNames = ActivityAddons::names($activity);
                 $ready = $addonIds !== [] && count($addonIds) === count($addonNames)
                     && ActivityAddons::missingIds($activity) === [];
@@ -394,7 +394,7 @@ final class MissionControlDashboard
         // Registered persistent campaigns preserve their special saved-progress launch.
         // Their PBO indicator also recognizes a verified activity PBO in Windows.
         $campaignPboReady = (bool) ($campaign['pbo_existe'] ?? false) || (bool) $pboReady;
-        $addonIds = ActivityAddons::ids($activity);
+        $addonIds = ActivityAddons::activeIds($activity);
         $addonNames = ActivityAddons::names($activity);
         $deletedIds = ActivityAddons::missingIds($activity);
         $missing = array_values(array_filter($addonNames, fn ($name) => ! isset($installedMods[mb_strtolower($name)])));
@@ -504,12 +504,12 @@ final class MissionControlDashboard
         }
         // A persistent campaign's latest chapter owns its launch configuration.
         $configuration = CampaignLaunchConfiguration::source($activity);
-        $addonIds = ActivityAddons::ids($configuration);
+        $addonIds = ActivityAddons::activeIds($configuration);
         if ($addonIds === []) {
             throw new MissionControlException('Selecciona los addons de la actividad desde Filament.', 'faltan_addons');
         }
         $addonNames = $configuration === $activity ? ActivityAddons::names($activity) : ActivityAddons::names($configuration);
-        if (count($addonNames) !== count($addonIds)) {
+        if (count($addonNames) !== count($addonIds) || ActivityAddons::missingIds($configuration) !== []) {
             throw new MissionControlException('Alguno de los addons configurados ya no existe.', 'faltan_addons');
         }
         $payload['addons'] = $addonNames;

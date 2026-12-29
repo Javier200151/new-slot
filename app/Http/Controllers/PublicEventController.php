@@ -506,6 +506,7 @@ class PublicEventController extends Controller
         $addons = ($usesAddons && ! $isReforger)
             ? Addon::query()
                 ->whereIn('id', $addonActivity->addons['addon_ids'] ?? [])
+                ->where('active', true)
                 ->orderBy('name')
                 ->get()
             : collect();

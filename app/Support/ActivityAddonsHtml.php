@@ -118,7 +118,7 @@ HTML;
     public static function fromIds(array $addonIds): string
     {
         $ids = collect($addonIds)->map(fn ($id): int => (int) $id)->filter()->unique()->all();
-        $addons = Addon::query()->whereIn('id', $ids)->orderBy('name')->get(['name', 'download_url']);
+        $addons = Addon::query()->whereIn('id', $ids)->where('active', true)->orderBy('name')->get(['name', 'download_url']);
 
         return self::fromAddons($addons);
     }

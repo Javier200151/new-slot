@@ -45,6 +45,8 @@ use App\Support\FactionOptionLabel;
 use App\Support\ActivityTypeConfiguration;
 use App\Support\ActivityPbo;
 use App\Support\ActivityAddonsHtml;
+use App\Support\ActivityAddons;
+use App\Support\ActivityAddonMemory;
 use App\Services\ActivityPboExportService;
 use App\Services\PersistentCampaignPbo;
 use Illuminate\Support\Facades\DB;
@@ -2344,11 +2346,42 @@ class EditActivity extends EditRecord
                 ->modalSubmitActionLabel('Guardar addons')
                 ->modalWidth('3xl')
                 ->fillForm(fn (): array => [
-                    'addon_ids' => $this->record->fresh()->addons['addon_ids'] ?? [],
+                    'addon_ids' => ActivityAddons::activeIds($this->record->fresh()),
                     'addon_preset_id' => null,
                     'addons_text' => '',
                 ])
                 ->form([
+                    Placeholder::make('remembered_addons')
+                        ->hiddenLabel()
+                        ->content(fn (): HtmlString => ActivityAddonMemory::notice($this->record->fresh()))
+                        ->visible(fn (): bool => ActivityAddonMemory::remembered($this->record->fresh()) !== [])
+                        ->columnSpanFull(),
+
+                    Actions::make([
+                        Action::make('forgetRememberedAddons')
+                            ->label('Olvidar addons')
+                            ->color('danger')
+                            ->visible(fn (): bool => ActivityAddonMemory::remembered($this->record->fresh()) !== [])
+                            ->requiresConfirmation()
+                            ->modalHeading('Olvidar addons de esta actividad')
+                            ->modalDescription('Se quitarán todos los addons recordados de esta actividad, incluso los ya reactivados. No volverán a seleccionarse automáticamente.')
+                            ->action(function (Get $get, Set $set): void {
+                                $forgotten = DB::transaction(function (): array {
+                                    $activity = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                                    $ids = ActivityAddonMemory::remembered($activity);
+                                    if ($ids !== []) {
+                                        $activity->forceFill(['addons' => ActivityAddonMemory::forgetData($activity)])->save();
+                                    }
+                                    return $ids;
+                                });
+                                $this->record->refresh();
+                                $set('addon_ids', array_values(array_diff(
+                                    ActivityAddonMemory::normalize((array) $get('addon_ids')), $forgotten
+                                )));
+                                Notification::make()->title('Addons olvidados')->success()->send();
+                            }),
+                    ])->columnSpanFull(),
+
                     Select::make('addon_preset_id')
                         ->label('Preset de addons')
                         ->options(fn (): array => AddonPreset::query()
@@ -2523,15 +2556,12 @@ class EditActivity extends EditRecord
                         ->columnSpanFull(),
                 ])
                 ->action(function (array $data): void {
-                    $addonIds = collect($data['addon_ids'] ?? [])
-                        ->map(fn ($addonId): int => (int) $addonId)
-                        ->filter()
-                        ->values()
-                        ->all();
-
-                    $this->record->forceFill([
-                        'addons' => ['addon_ids' => $addonIds],
-                    ])->save();
+                    DB::transaction(function () use ($data): void {
+                        $activity = $this->record->newQuery()->lockForUpdate()->findOrFail($this->record->id);
+                        $activity->forceFill([
+                            'addons' => ActivityAddonMemory::selectionData($activity, (array) ($data['addon_ids'] ?? [])),
+                        ])->save();
+                    });
                     $this->record->refresh();
                     Notification::make()->title('Addons guardados')->success()->send();
 

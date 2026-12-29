@@ -358,18 +358,19 @@ class Activity extends Model
 
     public function getAddonsSummaryHtml(): HtmlString
     {
-        $addonIds = $this->addons['addon_ids'] ?? [];
+        $addonIds = \App\Support\ActivityAddons::activeIds($this);
 
-        if (blank($addonIds) && filled($this->addons['content'] ?? null)) {
+        if (blank($this->addons['addon_ids'] ?? []) && filled($this->addons['content'] ?? null)) {
             return new HtmlString(e($this->addons['content']));
         }
 
         if (blank($addonIds)) {
-            return new HtmlString('<div style="color: #6b7280; font-size: 0.875rem;">Esta operación todavía no tiene addons.</div>');
+            return new HtmlString('<div style="color: #6b7280; font-size: 0.875rem;">Esta operación no tiene addons activos seleccionados.</div>');
         }
 
         $addons = Addon::query()
             ->whereIn('id', $addonIds)
+            ->where('active', true)
             ->orderBy('name')
             ->get();
 

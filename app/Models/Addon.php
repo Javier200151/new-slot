@@ -26,6 +26,16 @@ class Addon extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updated(static function (Addon $addon): void {
+            if ($addon->wasChanged('active')) {
+                // Both directions: capture prior inactive selections before they lose their notice.
+                \App\Support\ActivityAddonMemory::rememberForCatalogueIds([(int) $addon->id]);
+            }
+        });
+    }
+
     public function dependencies()
     {
         return $this->belongsToMany(self::class, 'addon_dependencies', 'addon_id', 'dependency_id');

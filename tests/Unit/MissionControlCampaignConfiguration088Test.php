@@ -38,7 +38,7 @@ final class MissionControlCampaignConfiguration088Test extends TestCase
             $t->id(); $t->unsignedBigInteger('activity_id'); $t->unsignedBigInteger('event_status_id');
             $t->string('name'); $t->dateTime('date'); $t->softDeletes();
         });
-        Schema::create('addons', static function (Blueprint $t): void { $t->id(); $t->string('name'); });
+        Schema::create('addons', static function (Blueprint $t): void { $t->id(); $t->string('name'); $t->boolean('active')->default(true); });
         DB::table('campaign')->insert(['id'=>10,'name'=>'Pacific Shield','persistent'=>1,'pbo'=>'Pacific.Tanoa.pbo']);
         DB::table('addons')->insert([['id'=>1,'name'=>'@SQA'],['id'=>2,'name'=>'@ACE'],['id'=>3,'name'=>'@CBA']]);
         DB::table('activities')->insert([
@@ -98,6 +98,18 @@ final class MissionControlCampaignConfiguration088Test extends TestCase
         $row = $this->mission();
         $row['campana']['pbo_existe'] = false;
         self::assertFalse(MissionControlDashboard::panelEntries([$row])[0]['launchable']);
+    }
+
+    public function test_deactivated_addon_is_not_sent_or_treated_as_missing(): void
+    {
+        DB::table('addons')->where('id', 2)->update(['active'=>false]);
+        $identity = Activity::findOrFail(1);
+        $payload = Configuration::payload(Configuration::source($identity), $identity, null, ['id'=>5], false, false);
+        self::assertSame(['@CBA'], $payload['addons']);
+        self::assertSame([2,3], Activity::findOrFail(2)->addons['addon_ids']);
+        DB::table('addons')->where('id', 2)->update(['active'=>true]);
+        $payload = Configuration::payload(Configuration::source($identity), $identity, null, ['id'=>5], false, false);
+        self::assertSame(['@ACE','@CBA'], $payload['addons']);
     }
 
     public function test_missing_current_addons_fail_closed(): void

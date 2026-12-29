@@ -21,12 +21,21 @@ final class ActivityAddons
         )));
     }
 
+    /** Current usable IDs; ids() deliberately retains the original historical selection. */
+    public static function activeIds(Activity $activity): array
+    {
+        $ids = self::ids($activity);
+        if ($ids === []) { return []; }
+        $active = Addon::query()->whereIn('id', $ids)->where('active', true)->pluck('id')->map('intval')->all();
+        return array_values(array_intersect($ids, $active));
+    }
+
     /** @return list<string> Names in the exact catalog spelling, alphabetically sorted. */
     public static function names(Activity $activity): array
     {
         $ids = self::ids($activity);
         if ($ids === []) { return []; }
-        return Addon::query()->whereIn('id', $ids)->orderBy('name')->pluck('name')->all();
+        return Addon::query()->whereIn('id', $ids)->where('active', true)->orderBy('name')->pluck('name')->all();
     }
 
     /** Resolve the exact catalog names for a page of activities in one query. */
@@ -40,7 +49,7 @@ final class ActivityAddons
             foreach ($ids as $id) { $allIds[$id] = true; }
         }
         $catalog = $allIds === [] ? collect() : Addon::query()
-            ->whereIn('id', array_keys($allIds))->orderBy('name')->pluck('name', 'id');
+            ->whereIn('id', array_keys($allIds))->where('active', true)->orderBy('name')->pluck('name', 'id');
         $result = [];
         foreach ($byActivity as $id => $ids) {
             $result[$id] = $catalog->filter(fn ($name, $key) => isset($ids[$key]))->values()->all();

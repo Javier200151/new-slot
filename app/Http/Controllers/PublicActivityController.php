@@ -1347,6 +1347,7 @@ class PublicActivityController extends Controller
                         ->addons['addon_ids']
                         ?? []
                 )
+                ->where('active', true)
                 ->orderBy('name')
                 ->get()
             : collect();

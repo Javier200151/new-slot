@@ -70,6 +70,7 @@ class AddonForm
 
                 Toggle::make('active')
                     ->label('Activo')
+                    ->helperText('Al desactivar, se suspende en las actividades sin borrar su selección histórica. Al reactivar, se recupera salvo que el editor lo haya olvidado.')
                     ->default(true)
                     ->required(),
             ]);

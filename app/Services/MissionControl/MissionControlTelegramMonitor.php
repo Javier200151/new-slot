@@ -382,7 +382,7 @@ final class MissionControlTelegramMonitor
 
         // Campaign configuration is independent of the calendar chapter.
         $source = CampaignLaunchConfiguration::source($activity);
-        $addonIds = ActivityAddons::ids($source);
+        $addonIds = ActivityAddons::activeIds($source);
         $addonNames = ActivityAddons::names($source);
         $deletedIds = ActivityAddons::missingIds($source);
         $addonsReady = $addonIds !== [] && $deletedIds === [];

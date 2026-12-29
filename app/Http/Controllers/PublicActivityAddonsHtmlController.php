@@ -35,7 +35,7 @@ class PublicActivityAddonsHtmlController extends Controller
             ->unique()
             ->all();
 
-        abort_unless($ids && Addon::query()->whereIn('id', $ids)->exists(), 404);
+        abort_unless($ids && Addon::query()->whereIn('id', $ids)->where('active', true)->exists(), 404);
 
         $filename = Str::slug($activity->name ?: 'actividad') . '-addons.html';
 

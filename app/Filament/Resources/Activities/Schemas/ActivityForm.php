@@ -823,6 +823,7 @@ class ActivityForm
                             }
                             return new HtmlString('<p>Selección histórica. Fuente de lanzamiento de la campaña: '.$label.'.</p>');
                         }),
+                        Html::make(fn ($record) => $record ? \App\Support\ActivityAddonMemory::notice($record->fresh()) : new HtmlString('')),
                         Html::make(fn ($record) => $record?->getAddonsSummaryHtml()),
                     ])
                     ->visible(function (Get $get): bool {
