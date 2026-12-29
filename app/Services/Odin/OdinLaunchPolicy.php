@@ -111,7 +111,7 @@ final class OdinLaunchPolicy
             throw new MissionControlException('No se puede determinar el PBO y terreno exactos para ODIN.', 'odin_mision_no_identificada');
         }
         $world = strtolower($match[1]);
-        $default = (bool) $activity->odin_enabled;
+        $default = (bool) \App\Services\MissionControl\CampaignLaunchConfiguration::source($activity)->odin_enabled;
         $fields = [
             'server_id' => config('odin.server'), 'profile' => $profile, 'collector_profile' => $profiles[$profile],
             'mission' => self::mission($pbo, $world), 'world' => $world,
@@ -249,7 +249,7 @@ final class OdinLaunchPolicy
                         $event = $sameOrStoppedProcess ? null : OdinManagedServer::eligibleEvent($live);
                         if ($event) {
                             $automaticId = (string) Str::uuid();
-                            $default = (bool) $event->activity->odin_enabled;
+                            $default = (bool) \App\Services\MissionControl\CampaignLaunchConfiguration::source($event->activity)->odin_enabled;
                             $enabled = $default && ($live['odin_loaded'] ?? null) !== false;
                             // No human actor: zero is the reserved system sentinel, not a user account.
                             $fields = [

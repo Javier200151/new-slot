@@ -2,10 +2,12 @@
     @if ($configuraciones)
         @include('filament.pages.servidores-juego-configuraciones')
     @else
-    <div class="sqa-server-panel" x-data="sqaMissionControl()" x-cloak wire:ignore.self>
+    <div class="sqa-server-panel" x-data="sqaMissionControl(@js($this->canViewServerLogs()))" x-cloak wire:ignore.self>
         <nav class="sqa-server-panel__navigation" aria-label="Secciones de Mission Control" wire:ignore>
             <button type="button" :class="{'is-active':activeView === 'servers'}" @click="closeLogs()">Servidores</button>
+            @if ($this->canViewServerLogs())
             <button type="button" x-show="canViewLogs" :class="{'is-active':activeView === 'logs'}" @click="openLogs(logServer || 'operativos')">Logs</button>
+            @endif
         </nav>
         <div class="sqa-server-panel__intro" wire:ignore>
             <div>
@@ -71,6 +73,12 @@
                             </div>
 
 
+                            @if ($this->canViewServerLogs())
+                                <div class="sqa-server-panel__logs-action" x-show="canViewLogs">
+                                    <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs(academy.id)">Logs</button>
+                                </div>
+                            @endif
+
                             <template x-if="academy.hasDaily">
                                 <div>
                                     <div class="sqa-server-panel__restart">
@@ -118,6 +126,11 @@
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--stop" :disabled="!allowAction(operation,'parar')" @click="command('operativos', 'operativos', 'parar')" x-text="isBusy('operativos') ? 'Enviando…' : 'Parar'"></button>
                             <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" :disabled="!allowAction(operation,'reiniciar')" @click="command('operativos', 'operativos', 'reiniciar')" x-text="isBusy('operativos') ? 'Enviando…' : 'Reiniciar'"></button>
                         </div>
+                        @if ($this->canViewServerLogs())
+                            <div class="sqa-server-panel__logs-action" x-show="canViewLogs">
+                                <button type="button" class="sqa-server-panel__btn sqa-server-panel__btn--neutral" @click="openLogs('operativos')">Logs · servidor y HC</button>
+                            </div>
+                        @endif
                         @if (config('odin.automatic_policy_enabled') && config('odin.require_web_policy') && (auth()->user()?->hasRole('admin') || auth()->user()?->can('game-servers.launch')))
                             <details class="sqa-server-panel__hint-box" x-show="connected && canLaunch && operation.state === 'en_marcha'">
                                 <summary>Recuperar ODIN en caliente</summary>
@@ -218,6 +231,13 @@
                                 <a x-show="displayActivity.webLink" :href="displayActivity.webLink" target="_blank" rel="noopener noreferrer">Ver en la web</a>
                             </div>
 
+                            <p x-show="displayActivity.configurationSource" class="sqa-server-panel__profile-info">
+                                <strong>Configuración de campaña:</strong> <span x-text="displayActivity.configurationSource"></span>
+                            </p>
+                            <p x-show="displayActivity.configurationSource && displayActivity.linkedEventId" class="sqa-server-panel__profile-info">
+                                Próximo evento: <a :href="'/eventos/' + displayActivity.linkedEventId" x-text="displayActivity.linkedEventName" target="_blank" rel="noopener noreferrer"></a>
+                                <span x-text="displayActivity.linkedEventStatus"></span>
+                            </p>
                             <p class="sqa-server-panel__mission-warning" x-show="displayActivity.reason" x-text="displayActivity.reason"></p>
                             <p class="sqa-server-panel__campaign-progress" x-show="!!displayActivity.saveInfo" x-text="displayActivity.saveInfo"></p>
                             <p class="sqa-server-panel__profile-info" x-show="displayActivity.mode !== 'Campaña'" x-text="'Perfil del servidor: '+(displayActivity.profile === 'multiclanes' ? 'multiclanes' : 'estándar (martes, viernes…)')"></p>

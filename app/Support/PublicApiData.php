@@ -183,6 +183,14 @@ final class PublicApiData
     {
         $event->loadMissing(['eventStatus', 'activity.activityType', 'activity.platform', 'activity.map', 'activity.campaign']);
         $activity = $event->activity;
+        $gameOptions = self::activityGameOptions($activity);
+        if ($activity && $event->eventStatus?->name === 'ACTIVO' && $activity->campaign?->persistent) {
+            $source = \App\Services\MissionControl\CampaignLaunchConfiguration::source($activity);
+            $addons = ActivityAddons::names($source);
+            $gameOptions['odin'] = (bool) $source->odin_enabled;
+            $gameOptions['respawn'] = (bool) $source->respawn;
+            $gameOptions['jip'] = (bool) $source->jip;
+        }
         $row = [
             'id' => (int) $event->id,
             'nombre' => (string) $event->name,
@@ -190,12 +198,12 @@ final class PublicApiData
             'fecha_fin' => $event->end_date?->toIso8601String(),
             'estado' => self::status($event->eventStatus),
             'multiclan' => (bool) $event->multiclans,
-            ...self::activityGameOptions($activity),
+            ...$gameOptions,
             'actividad' => $activity ? [
                 'id' => (int) $activity->id,
                 'nombre' => (string) $activity->name,
                 'tipo' => self::named($activity->activityType),
-                ...self::activityGameOptions($activity),
+                ...$gameOptions,
                 ...($addons !== null ? ['addons' => $addons] : []),
             ] : null,
             'imagen_url' => self::image($activity?->image),
@@ -337,9 +345,18 @@ final class PublicApiData
     public static function activity(Activity $activity, bool $detailed = false, ?array $addons = null): array
     {
         $activity->loadMissing(['activityType','platform','map','pboExport']);
+        $gameOptions = self::activityGameOptions($activity);
+        if ($activity->campaign_id && $activity->campaign?->persistent
+            && $activity->events()->whereHas('eventStatus', fn ($q) => $q->where('name', 'ACTIVO'))->exists()) {
+            $source = \App\Services\MissionControl\CampaignLaunchConfiguration::source($activity);
+            $addons = ActivityAddons::names($source);
+            $gameOptions['odin'] = (bool) $source->odin_enabled;
+            $gameOptions['respawn'] = (bool) $source->respawn;
+            $gameOptions['jip'] = (bool) $source->jip;
+        }
         $row = [
             'id' => (int) $activity->id, 'nombre' => $activity->name,
-            ...self::activityGameOptions($activity),
+            ...$gameOptions,
             'resumen_publico' => self::activityDescription($activity, 350),
             'tipo' => self::named($activity->activityType),
             'plataforma' => self::named($activity->platform), 'mapa' => self::named($activity->map),

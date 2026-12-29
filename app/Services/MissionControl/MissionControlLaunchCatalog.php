@@ -40,13 +40,14 @@ final class MissionControlLaunchCatalog
             }
             $pboName = $pbo['pbo_nombre'];
         }
-        $event = self::nextEvent($activity);
+        $source = CampaignLaunchConfiguration::source($activity);
+        $event = $persistent ? CampaignLaunchConfiguration::nextEvent($source) : self::nextEvent($activity);
         return [
             'id' => (int) $activity->id,
             'nombre' => (string) $activity->name,
             'pbo' => $pboName,
-            'addons' => ActivityAddons::names($activity),
-            'odin' => (bool) $activity->odin_enabled,
+            'addons' => ActivityAddons::names($source),
+            'odin' => (bool) $source->odin_enabled,
             'ocap' => (bool) $activity->ocap,
             'campana' => $persistent ? ['id' => (int) $campaign->id, 'nombre' => (string) $campaign->name, 'persistente' => true] : null,
             'evento_proximo' => $event ? [

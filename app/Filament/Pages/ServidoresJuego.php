@@ -84,6 +84,11 @@ class ServidoresJuego extends Page
         return $this->allowed('game-servers.stop');
     }
 
+    public function canViewServerLogs(): bool
+    {
+        return static::canAccess() && $this->allowed('game-servers.logs');
+    }
+
     public function serverPlatformOptions(): array
     {
         return Platform::query()->orderBy('name')->pluck('name', 'id')->all();
@@ -297,7 +302,7 @@ class ServidoresJuego extends Page
         $result['canLaunch'] = $this->allowed('game-servers.launch');
         $result['canStop'] = $this->allowed('game-servers.stop');
         $result['canConfigure'] = $this->allowed('game-servers.stop');
-        $result['canViewLogs'] = $this->allowed('game-servers.logs');
+        $result['canViewLogs'] = $this->canViewServerLogs();
         $result['actorName'] = $this->actor()['nombre'];
         return $result;
     }
@@ -509,16 +514,13 @@ class ServidoresJuego extends Page
             } elseif ($action === 'lanzar') {
                 // The exact same Mission Control list drives the web and local launchers.
                 // Browser ID is untrusted: re-fetch the authoritative list before issuing an order.
-                $panel = $client->panelMissions();
+                $panel = $client->panelMissions(true);
                 $matches = array_values(array_filter((array) ($panel['misiones'] ?? []),
                     static fn ($row): bool => is_array($row) && ($row['id'] ?? null) === $selection));
                 if (count($matches) !== 1) {
                     throw new MissionControlException('La misión ha cambiado. Recarga la lista.', 'mision_no_existe', 404);
                 }
                 $mission = $matches[0];
-                if (is_string($mission['aviso'] ?? null) && trim($mission['aviso']) !== '') {
-                    throw new MissionControlException($mission['aviso'], 'mision_no_valida', 422);
-                }
                 $isEvent = preg_match('/\Aevento:([1-9][0-9]{0,9})\z/D', $selection, $eventMatch) === 1;
                 $activity = is_array($mission['actividad'] ?? null) ? $mission['actividad'] : null;
                 // For an unlinked folder file, recover the unique activity that owns
@@ -530,6 +532,37 @@ class ServidoresJuego extends Page
                 $campaign = is_array($mission['campana_web'] ?? null) ? $mission['campana_web'] : null;
                 if ($campaign === null && is_array($mission['campana'] ?? null) && isset($mission['campana']['web_id'])) {
                     $campaign = ['id' => (int) $mission['campana']['web_id'], 'nombre' => $mission['campana']['nombre'] ?? ''];
+                }
+                $configuration = \App\Services\MissionControl\CampaignLaunchConfiguration::forMission($mission, $odinOwner);
+                if ($odinOwner?->campaign?->persistent && $configuration === null) {
+                    throw new MissionControlException('La campaña persistente no está confirmada con su PBO en Mission Control.', 'campana_requiere_perfil', 422);
+                }
+                $obsoleteAddonWarning = $configuration && \App\Services\MissionControl\CampaignLaunchConfiguration::obsoleteAddonWarning(
+                    $mission, \App\Support\ActivityAddons::names($configuration)
+                );
+                // Only an obsolete addon warning may be replaced by a fresh signed preflight.
+                // All other agent warnings continue to stop the launch.
+                if (is_string($mission['aviso'] ?? null) && trim($mission['aviso']) !== ''
+                    && ! $obsoleteAddonWarning) {
+                    throw new MissionControlException($mission['aviso'], 'mision_no_valida', 422);
+                }
+                $calendarEvent = null;
+                $identity = $odinOwner;
+                if ($configuration) {
+                    if (! \App\Services\MissionControl\CampaignLaunchConfiguration::readyProfile($mission)) {
+                        throw new MissionControlException('La campaña no tiene su PBO o progreso disponible.', 'campana_no_preparada', 422);
+                    }
+                    if ($isEvent) {
+                        $calendarEvent = \App\Models\Event::query()->with(['activity','eventStatus'])->find((int) $eventMatch[1]);
+                        if (! $calendarEvent?->activity
+                            || (int) $calendarEvent->activity->campaign_id !== (int) $configuration->campaign_id
+                            || ! in_array($calendarEvent->eventStatus?->name, ['ACTIVO','BORRADOR','FINALIZADO'], true)) {
+                            throw new MissionControlException('El evento de la campaña ha cambiado.', 'mision_no_valida', 422);
+                        }
+                        $identity = $calendarEvent->activity;
+                    } else {
+                        $calendarEvent = \App\Services\MissionControl\MissionControlOdinSource::activeEventForActivity($odinOwner);
+                    }
                 }
                 $file = $mission['campana']['pbo'] ?? $mission['archivo']['pbo'] ?? $mission['pbo_web'] ?? null;
                 $payload = [
@@ -559,6 +592,23 @@ class ServidoresJuego extends Page
                 // explicitly changed the ODIN checkbox in the panel.
                 $effectiveOdinOverride = $odinOwner !== null && $odinOverride === null
                     ? (bool) $odinOwner->odin_enabled : $odinOverride;
+                $signedCampaign = $configuration !== null;
+                $preflight = [];
+                if ($signedCampaign) {
+                    $effectiveOdinOverride = $odinOverride ?? (bool) $configuration->odin_enabled;
+                    $payload = \App\Services\MissionControl\CampaignLaunchConfiguration::payload(
+                        $configuration, $identity, $calendarEvent, $actor, $stopAcademies,
+                        config('odin.launch_enabled') ? $effectiveOdinOverride : null
+                    );
+                    if ($force) { $payload['forzar'] = true; }
+                    // The existing signed endpoint receives the exact DB addon list
+                    // plus campana.id. Never launch a persistent profile as an ordinary PBO.
+                    $preflight = $client->checkLaunch($payload);
+                    if (! ($preflight['ok'] ?? false)) {
+                        $missing = implode(', ', array_filter((array) ($preflight['addons']['faltan'] ?? []), 'is_string'));
+                        throw new MissionControlException('No se puede lanzar la campaña: '.($missing !== '' ? 'faltan addons: '.$missing : 'Mission Control no ha validado el perfil, PBO o progreso.'), 'comprobacion_fallida');
+                    }
+                }
                 $auditContext += [
                     'activity_id' => $payload['actividad']['id'] ?: null,
                     'activity_name' => $payload['actividad']['nombre'],
@@ -569,11 +619,16 @@ class ServidoresJuego extends Page
                     'pbo_name' => $file,
                     'odin_override' => $odinOverride,
                     'mission_id' => $selection,
+                    'configuration_activity_id' => $configuration?->id,
+                    'launch_api' => $signedCampaign ? 'signed_campaign' : 'panel',
                 ];
                 // The reference warns when a saved campaign used addons no longer present.
-                $removed = array_values(array_filter((array) ($mission['campana']['addons_quitados'] ?? []), 'is_string'));
+                $removed = array_values(array_unique(array_filter(array_merge(
+                    (array) ($mission['campana']['addons_quitados'] ?? []),
+                    (array) ($preflight['campana']['addons_quitados'] ?? [])
+                ), 'is_string')));
                 if ($removed !== []) {
-                    $digest = hash('sha256', json_encode([$fingerprint, $removed], JSON_UNESCAPED_UNICODE));
+                    $digest = hash('sha256', json_encode([$fingerprint, $removed, $payload['addons'] ?? null], JSON_UNESCAPED_UNICODE));
                     $authorized = Cache::get($campaignWarningKey);
                     if (! is_array($authorized) || ! hash_equals((string) ($authorized['token'] ?? ''), $campaignWarningToken)
                         || ! hash_equals((string) ($authorized['digest'] ?? ''), $digest)) {
@@ -590,13 +645,22 @@ class ServidoresJuego extends Page
                 $odinPolicy = app(\App\Services\Odin\OdinLaunchPolicy::class);
                 $odinLaunchId = null;
                 if ($payload['actividad']['id'] > 0 && is_string($file) && $file !== '') {
-                    $odinLaunchId = $odinPolicy->request($payload, $effectiveOdinOverride, $client);
+                    $policyOverride = $signedCampaign && ! config('odin.launch_enabled') ? null : $effectiveOdinOverride;
+                    if ($signedCampaign) {
+                        $odinLaunchId = $odinPolicy->request($payload, $policyOverride, $client);
+                    } else {
+                        $odinLaunchId = $odinPolicy->request($payload, $effectiveOdinOverride, $client);
+                    }
                 }
                 $auditContext['odin_launch_id'] = $odinLaunchId;
                 $auditContext['odin_requested'] = $odinLaunchId === null ? null : (bool) \Illuminate\Support\Facades\DB::table('odin_launches')->where('id', $odinLaunchId)->value('enabled');
                 try {
                     // Do not send OCAP. MC performs the exact same preflight as its local page.
-                    $client->panelLaunch($selection, $actor, $stopAcademies, $effectiveOdinOverride);
+                    if ($signedCampaign) {
+                        $client->launch($payload);
+                    } else {
+                        $client->panelLaunch($selection, $actor, $stopAcademies, $effectiveOdinOverride);
+                    }
                 } catch (MissionControlException $error) {
                     // Definite rejection cannot leave an orphan ODIN launch reservation.
                     if ($odinLaunchId !== null && $error->httpStatus >= 400 && $error->httpStatus < 500 && $error->httpStatus !== 408) {

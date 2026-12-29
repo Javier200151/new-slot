@@ -501,9 +501,11 @@ class PublicEventController extends Controller
         $usesAddons = $activity->activityType?->usesAddons() ?? true;
         $isReforger = $activity->platform?->isReforger() ?? false;
 
+        $addonActivity = in_array($eventStatusName, ['ACTIVO', 'BORRADOR'], true)
+            ? \App\Services\MissionControl\CampaignLaunchConfiguration::source($activity) : $activity;
         $addons = ($usesAddons && ! $isReforger)
             ? Addon::query()
-                ->whereIn('id', $activity->addons['addon_ids'] ?? [])
+                ->whereIn('id', $addonActivity->addons['addon_ids'] ?? [])
                 ->orderBy('name')
                 ->get()
             : collect();

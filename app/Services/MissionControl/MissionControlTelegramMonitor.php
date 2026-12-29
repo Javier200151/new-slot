@@ -380,10 +380,11 @@ final class MissionControlTelegramMonitor
         $activity = $event->activity;
         if (! $activity) { return [['[FALTA] No se encontró la actividad vinculada.'], 'missing']; }
 
-        // Both automatic and manual launches use the *activity's* addon selection.
-        $addonIds = ActivityAddons::ids($activity);
-        $addonNames = ActivityAddons::names($activity);
-        $deletedIds = ActivityAddons::missingIds($activity);
+        // Campaign configuration is independent of the calendar chapter.
+        $source = CampaignLaunchConfiguration::source($activity);
+        $addonIds = ActivityAddons::ids($source);
+        $addonNames = ActivityAddons::names($source);
+        $deletedIds = ActivityAddons::missingIds($source);
         $addonsReady = $addonIds !== [] && $deletedIds === [];
         $addonLines = [];
         if ($addonIds === []) {

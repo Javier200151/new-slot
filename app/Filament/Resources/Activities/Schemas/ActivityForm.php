@@ -722,7 +722,7 @@ class ActivityForm
                                 $others = $shared->map(fn ($a) => e((string) $a->name))->implode(', ');
                                 $sharing = $others !== '' ? '<div><strong>Lo usan también:</strong> ' . $others . '</div>' : '';
                                 $addonsInfo = $shared->contains(fn ($a) => ($a->addons ?? []) !== ($record->addons ?? []))
-                                    ? '<div class="text-amber-600">Las actividades tienen addons diferentes. Cada evento cargará los suyos desde la web.</div>' : '';
+                                    ? '<div class="text-amber-600">Las actividades tienen addons diferentes. El servidor usa la última actividad de la campaña.</div>' : '';
                                 return new HtmlString('<div class="rounded-lg border border-gray-700 p-4 text-sm">' 
                                     . '<div><strong>Archivo:</strong> <span class="break-all">' . $name . '</span></div>'
                                     . '<div><strong>Fecha de subida:</strong> ' . e($date) . '</div>'
@@ -739,7 +739,7 @@ class ActivityForm
                                 ->requiresConfirmation()
                                 ->modalHeading('Actualizar addons de la campaña')
                                 ->modalDescription(fn (?Activity $record): string => $record
-                                    ? 'Se copiarán los addons de esta actividad a las demás actividades de la campaña persistente. El PBO no cambiará.' : '')
+                                    ? 'Se sobrescribirá el histórico de addons de las demás actividades. No es necesario para lanzar: el servidor usa solo la última actividad. El PBO no cambiará.' : '')
                                 ->visible(fn (?Activity $record): bool => $record && $record->pbo_path
                                     && (bool) PersistentCampaignPbo::campaignKey($record->campaign_id)
                                     && Activity::query()->where('campaign_id', $record->campaign_id)
@@ -809,6 +809,20 @@ class ActivityForm
 
                 Section::make('Addons')
                     ->schema([
+                        Html::make(function (?Activity $record): HtmlString {
+                            if (! $record?->campaign?->persistent) { return new HtmlString(''); }
+                            $source = \App\Services\MissionControl\CampaignLaunchConfiguration::source($record);
+                            if ($source->is($record)) {
+                                return new HtmlString('<p>Esta actividad es la fuente de addons de la campaña para el servidor.</p>');
+                            }
+                            $label = e($source->name);
+                            if (ActivityTypeAccess::can(auth()->user(), 'activities', 'view', $source->activity_type_id)
+                                && ActivityTypeAccess::can(auth()->user(), 'activities', 'update', $source->activity_type_id)) {
+                                $url = \App\Filament\Resources\Activities\ActivityResource::getUrl('edit', ['record' => $source], panel: 'admin');
+                                $label = '<a class="underline" href="'.e($url).'">'.$label.'</a>';
+                            }
+                            return new HtmlString('<p>Selección histórica. Fuente de lanzamiento de la campaña: '.$label.'.</p>');
+                        }),
                         Html::make(fn ($record) => $record?->getAddonsSummaryHtml()),
                     ])
                     ->visible(function (Get $get): bool {

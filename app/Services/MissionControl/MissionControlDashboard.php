@@ -192,12 +192,41 @@ final class MissionControlDashboard
             $activityAddons = $activityLinked ? ActivityAddons::names($odinOwner) : [];
             $addonsFromActivity = $activityLinked && $addons === [] && $activityAddons !== [];
             if ($addonsFromActivity) { $addons = $activityAddons; }
+            // Keep the actual event/ODIN owner and the agent's mission ID.
+            // Resolve configuration separately from the latest campaign chapter.
+            $configuration = CampaignLaunchConfiguration::forMission($row, $odinOwner);
+            $configurationMismatch = false;
+            if ($configuration) {
+                $configuredNames = ActivityAddons::names($configuration);
+                $configurationMismatch = ! CampaignLaunchConfiguration::sameAddons($configuredNames, (array) ($campaign['addons'] ?? []));
+                $addons = $configuredNames;
+                $linkedEvent = CampaignLaunchConfiguration::nextEvent($configuration);
+                $odinDefault = $odinConfigured = (bool) $configuration->odin_enabled;
+                if ($configurationMismatch) {
+                    // The signed preflight validates the current names on click.
+                    // Do not display stale missing/installed results as real facts.
+                    $missing = [];
+                    $addonsFromActivity = true;
+                }
+                if (! CampaignLaunchConfiguration::readyProfile($row)) {
+                    $reason = $reason ?? 'Campaña sin PBO o progreso disponible en Mission Control.';
+                } elseif ($configuredNames === [] || ActivityAddons::missingIds($configuration) !== []) {
+                    $reason = 'La última actividad de la campaña no tiene una selección válida de addons.';
+                } elseif (CampaignLaunchConfiguration::obsoleteAddonWarning($row, $configuredNames)) {
+                    // The old addon warning is superseded by a fresh signed preflight,
+                    // not by trusting the browser. The campaign profile stays mandatory.
+                    $reason = null;
+                }
+            }
             $out[] = [
                 'id' => $row['id'], 'name' => $activityLinked && $group === 'folder' ? (string) $odinOwner->name : (string) ($row['nombre'] ?? $row['id']), 'date' => $row['fecha'] ?? null,
-                'activityName' => $activityLinked ? (string) $odinOwner->name : null,
-                'activityLink' => $activityLinked ? url('/admin/activities/'.$odinOwner->id.'/edit') : null,
+                'activityName' => $configuration ? (string) $configuration->name : ($activityLinked ? (string) $odinOwner->name : null),
+                'configurationSource' => $configuration ? $configuration->campaign->name.' · '.$configuration->name : null,
+                'configurationMismatch' => $configurationMismatch,
+                'activityLink' => $configuration ? url('/admin/activities/'.$configuration->id.'/edit') : ($activityLinked ? url('/admin/activities/'.$odinOwner->id.'/edit') : null),
                 'linkedEventId' => $linkedEvent?->id,
                 'linkedEventName' => $linkedEvent?->name,
+                'linkedEventStatus' => $linkedEvent?->eventStatus?->name,
                 'addonsFromActivity' => $addonsFromActivity,
                 'whenLabel' => $date?->format('d/m H:i') ?? '', 'type' => $row['tipo'] ?? null,
                 'group' => $group, 'pbo' => $pbo, 'pboReady' => $ready,
@@ -473,13 +502,13 @@ final class MissionControlDashboard
         if ($event) {
             $payload['evento'] = ['id' => (int) $event->id, 'nombre' => $event->name, 'fecha' => $event->date?->toIso8601String()];
         }
-        // The server uses this activity's addon list, even when a campaign has
-        // its own persistent PBO and saved progress on Windows.
-        $addonIds = ActivityAddons::ids($activity);
+        // A persistent campaign's latest chapter owns its launch configuration.
+        $configuration = CampaignLaunchConfiguration::source($activity);
+        $addonIds = ActivityAddons::ids($configuration);
         if ($addonIds === []) {
             throw new MissionControlException('Selecciona los addons de la actividad desde Filament.', 'faltan_addons');
         }
-        $addonNames = ActivityAddons::names($activity);
+        $addonNames = $configuration === $activity ? ActivityAddons::names($activity) : ActivityAddons::names($configuration);
         if (count($addonNames) !== count($addonIds)) {
             throw new MissionControlException('Alguno de los addons configurados ya no existe.', 'faltan_addons');
         }

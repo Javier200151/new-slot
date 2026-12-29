@@ -1,0 +1,40 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.resolve(__dirname, '../..');
+const js = fs.readFileSync(path.join(root, 'public/js/filament-game-servers-control.js'), 'utf8');
+const window = {};
+vm.runInNewContext(js, {window, console});
+test('logs permission is rendered before the first poll, and undefined does not revoke it', async () => {
+    const panel = window.sqaMissionControl(true);
+    assert.equal(panel.canViewLogs, true);
+    panel.$wire = {loadPanel: async () => ({connected:false})};
+    await panel.refresh();
+    assert.equal(panel.canViewLogs, true);
+    panel.$wire.loadPanel = async () => ({connected:false,canViewLogs:false});
+    await panel.refresh();
+    assert.equal(panel.canViewLogs, false);
+    assert.equal(window.sqaMissionControl().canViewLogs, false);
+});
+test('logs for a stopped server open independently of launch permission or connection', async () => {
+    const panel = window.sqaMissionControl(true);
+    panel.$refs = {};
+    panel.$nextTick = fn => fn();
+    let called;
+    panel.$wire = {loadLogs: async id => {called=id; return {ok:true,data:{}};}};
+    await panel.openLogs('operativos');
+    assert.equal(called,'operativos');
+    assert.equal(panel.activeView,'logs');
+    panel.canViewLogs=false;
+    called=null;
+    await panel.openLogs('academia');
+    assert.equal(called,null);
+});
+test('per-server buttons and server-side permission are present', () => {
+    const view = fs.readFileSync(path.join(root,'resources/views/filament/pages/servidores-juego.blade.php'),'utf8');
+    assert.match(view,/openLogs\('operativos'\)/);
+    assert.match(view,/openLogs\(academy.id\)/);
+    assert.match(view,/canViewServerLogs\(\)/);
+});

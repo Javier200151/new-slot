@@ -6,11 +6,14 @@ use App\Models\Activity;
 use App\Models\Addon;
 use App\Support\ActivityAddonsHtml;
 use Illuminate\Http\Response;
+use Illuminate\Http\Request;
+use App\Models\Event;
+use App\Services\MissionControl\CampaignLaunchConfiguration;
 use Illuminate\Support\Str;
 
 class PublicActivityAddonsHtmlController extends Controller
 {
-    public function __invoke(Activity $activity): Response
+    public function __invoke(Activity $activity, Request $request): Response
     {
         $activity->loadMissing(['activityType', 'platform']);
         abort_unless(
@@ -19,7 +22,14 @@ class PublicActivityAddonsHtmlController extends Controller
             404,
         );
 
-        $ids = collect($activity->addons['addon_ids'] ?? [])
+        $source = $activity;
+        if ($request->filled('event')) {
+            $event = Event::query()->where('activity_id', $activity->id)
+                ->whereKey($request->integer('event'))
+                ->whereHas('eventStatus', fn ($q) => $q->whereIn('name', ['ACTIVO', 'BORRADOR']))->first();
+            if ($event) { $source = CampaignLaunchConfiguration::source($activity); }
+        }
+        $ids = collect($source->addons['addon_ids'] ?? [])
             ->map(fn ($id): int => (int) $id)
             ->filter()
             ->unique()

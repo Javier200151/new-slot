@@ -52,7 +52,7 @@
   }
   function plural(n, singular, plural) { return n === 1 ? singular : plural; }
 
-  window.sqaMissionControl = function () {
+  window.sqaMissionControl = function (initialCanViewLogs = false) {
     return {
       init() {
         this.$watch('activitySearch', () => { this.activeActivityIndex = 0; });
@@ -73,7 +73,7 @@
       },
       pollTimer:null, clockTimer:null, nowMs:Date.now(),
       loading:false, ready:false, connected:false, readOnly:true, stale:false,
-      canLaunch:false, canStop:false, canConfigure:false, canViewLogs:false,
+      canLaunch:false, canStop:false, canConfigure:false, canViewLogs:initialCanViewLogs === true,
       logServer:'', logFiles:[], logIndex:-1, logFilter:'', logErrorsOnly:false,
       logFollow:true, logText:'', logOffset:null, logBusy:false, logStatus:'',
       logTimer:null, logEpoch:0, logCatalogLoading:false,
@@ -264,7 +264,9 @@
         return `${this.addonNames.length} addons, todos en el servidor`;
       },
       get addonStatusDescription() {
-        return this.displayActivity.directLaunch
+        return this.displayActivity.configurationMismatch
+          ? 'Selección actual de Laravel; se comprobará en Mission Control antes de arrancar.'
+          : this.displayActivity.directLaunch
           ? 'Addons definidos en Laravel; Mission Control comprobará su instalación antes de arrancar.'
           : this.displayActivity.addonsFromActivity
           ? 'Mission Control no ha confirmado estos addons para este PBO; revisa el lanzamiento antes de iniciarlo.'
@@ -281,7 +283,7 @@
         const words = this.foldActivityText(this.activitySearch).split(/\s+/).filter(Boolean);
         return this.selectableActivityGroups.map(group => ({ ...group,
           items:group.items.filter(a => words.every(word => this.foldActivityText(
-            [group.title,a.name,a.activityName,a.whenLabel,a.event,a.fileLabel,a.pbo,a.map,a.mode].filter(Boolean).join(' ')
+            [group.title,a.name,a.activityName,a.configurationSource,a.linkedEventName,a.whenLabel,a.event,a.fileLabel,a.pbo,a.map,a.mode].filter(Boolean).join(' ')
           ).includes(word)))
         })).filter(group => group.items.length);
       },
@@ -369,7 +371,7 @@
           this.canLaunch = !!data.canLaunch;
           this.canStop = !!data.canStop;
           this.canConfigure = !!data.canConfigure;
-          this.canViewLogs = !!data.canViewLogs;
+          if (typeof data.canViewLogs === 'boolean') this.canViewLogs = data.canViewLogs;
           if (!this.canViewLogs && this.activeView === 'logs') this.closeLogs();
           this.actorName = data.actorName || this.actorName;
           this.error = data.error || '';

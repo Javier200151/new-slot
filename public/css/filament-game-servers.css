@@ -335,7 +335,7 @@
 }
 
 /* Private read-only Mission Control .rpt viewer. */
-.sqa-server-panel__logs-action{display:flex;justify-content:flex-end;margin:12px 0 0}
+.sqa-server-panel__logs-action{display:flex;justify-content:flex-start;margin:12px 0 0}
 .sqa-server-panel__logs-action .sqa-server-panel__btn{min-height:36px;padding:7px 15px;font-size:13px}
 .sqa-server-panel__logs-dialog{
     width:min(1100px,calc(100vw - 28px));

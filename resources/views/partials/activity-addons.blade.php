@@ -14,7 +14,7 @@
             </strong>
             <a
                 class="event-detail__addons-download"
-                href="{{ route('activities.addons.download', $activity) }}"
+                href="{{ route('activities.addons.download', isset($event) ? ['activity' => $activity, 'event' => $event->id] : ['activity' => $activity]) }}"
                 download
                 aria-label="Descargar HTML de los addons"
                 onclick="event.stopPropagation()"

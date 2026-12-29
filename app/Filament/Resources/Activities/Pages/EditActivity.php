@@ -94,6 +94,8 @@ class EditActivity extends EditRecord
         $data = ActivityTypeConfiguration::normalizeActivityData($data);
         // El valor legado de OCAP es histórico e inmutable desde Filament.
         unset($data['ocap']);
+        // Addons are saved independently by the modal, never by stale form state.
+        unset($data['addons']);
         $campaignId = isset($data['campaign_id']) ? (int) $data['campaign_id'] : $this->record->campaign_id;
         $conflict = PersistentCampaignPbo::hasLinkConflict($this->record, $campaignId);
         $source = PersistentCampaignPbo::source($campaignId, $this->record->id);
@@ -2332,10 +2334,17 @@ class EditActivity extends EditRecord
                         'operation-header-action--secondary',
                 ])
                 ->modalHeading('Editor de addons')
+                ->modalDescription(function (): ?string {
+                    if (! $this->record->campaign?->persistent) { return null; }
+                    $source = \App\Services\MissionControl\CampaignLaunchConfiguration::source($this->record);
+                    return $source->is($this->record)
+                        ? 'Esta es la actividad fuente de la campaña.'
+                        : 'Edita «'.$source->name.'» para cambiar los addons de lanzamiento. Esta actividad conserva su selección histórica.';
+                })
                 ->modalSubmitActionLabel('Guardar addons')
                 ->modalWidth('3xl')
                 ->fillForm(fn (): array => [
-                    'addon_ids' => $this->record->addons['addon_ids'] ?? [],
+                    'addon_ids' => $this->record->fresh()->addons['addon_ids'] ?? [],
                     'addon_preset_id' => null,
                     'addons_text' => '',
                 ])
@@ -2523,6 +2532,8 @@ class EditActivity extends EditRecord
                     $this->record->forceFill([
                         'addons' => ['addon_ids' => $addonIds],
                     ])->save();
+                    $this->record->refresh();
+                    Notification::make()->title('Addons guardados')->success()->send();
 
                 }),
 
